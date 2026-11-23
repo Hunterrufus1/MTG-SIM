@@ -1,0 +1,80 @@
+# Forge notes (Phase 0 spike)
+
+Forge pinned for the spike: `Card-Forge/forge` @ `e8a73c8f` (2026-11-24, version 2.0.17-SNAPSHOT). Licence GPL-3.0.
+
+## Build and run
+
+- Build: `mvn -B -DskipTests -Dcheckstyle.skip -pl forge-gui-desktop -am install` (~8 min cold on 4 vCPU). Compiles at `--release 17`; ran fine on JDK 21.
+- Sim: run from `forge-gui/` (it finds `res/` relative to the working dir):
+  `java -Xmx6g -jar ../forge-gui-desktop/target/forge-gui-desktop-*-jar-with-dependencies.jar sim -d a.dck b.dck c.dck d.dck -D <deckdir> -f Commander -n 20 -s 42 -c 900 -q`
+- `-c` is a wall-clock timeout per game that ends it as a **draw**; default 120 s. Always pass a generous value, or timeouts silently become draws.
+- Startup (card DB load of ~34k cards) is ~5 s and ~1–2 GB heap. This is what the warm bridge pool saves.
+- Forge ships 184 Commander precons as `.dck` in `forge-gui/res/quest/commanderprecons/`. Useful as a fixed benchmark pod.
+
+## Timings (4 vCPU sandbox, 1 game at a time, default AI, no Monte Carlo)
+
+Pod: Elven Empire [KHC], Arcane Wizardry [C17], Draconic Domination [C17], Death Toll [DSC]. Seed 42.
+
+| Format | Games | Mean s/game | Max s/game | Mean Forge turns | Draws/timeouts | Crashes |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1v1 (Elves vs Wizards) | 20 | **3.0** | 8.0 | 10.1 | 0 | 0 |
+| 4-player | 20 | **29.4** | 61.4 | 27.3 | 0 | 0 |
+
+Implications: a 1,000-game 4-player run is ~8.2 CPU-hours single-threaded, about 2 hours on a 4-core worker running 4 bridges in parallel (assumes roughly linear scaling, not yet measured). 1,000 1v1 games is ~50 CPU-minutes. Flat Monte Carlo AI (`-mc on`) will be slower; not timed yet.
+
+4-player results were lopsided (Death Toll 11, Dragons 6, Elves 2, Wizards 1 of 20) and seat order did **not** rotate: `SimulateMatch` keeps the same seat order and lets Forge pick who starts. Our bridge must set seat order itself.
+
+## Determinism
+
+Same seed + same decks gave byte-identical logs for a 4-player game run twice in parallel (seed 7, 1,655 log lines). `MyRandom` is an `InheritableThreadLocal`, seeded via `MyRandom.setRandom(new Random(seed))`, so parallel games in one JVM don't share a stream.
+
+Risk: `AiController` (~line 3382) and `AvailableActions` use **wall-clock deadlines** (`System.nanoTime()`) for some AI decisions. Under load a decision can time out differently and the game diverges. The bridge should make these deadlines very large (or patch them to count actions) for batch runs, and the Phase 1 determinism test should run under load.
+
+## Classes to use
+
+| Need | Class (package) | Notes |
+| --- | --- | --- |
+| Engine init | `forge.model.FModel.initialize(null, null)` (forge-gui) | Loads card DB, formats, AI profiles. Needs `res/`. The bridge depends on forge-gui, not only forge-game + forge-ai as the plan assumed. |
+| Headless entry | `forge.view.Main` with arg `sim` -> `forge.view.SimulateMatch` (forge-gui-desktop) | Reference only. Our `GameRunner` replaces it. |
+| Rules | `forge.game.GameRules(GameType.Commander)`, `setAppliedVariants(EnumSet.of(GameType.Commander))` | Holds poison threshold, mana burn, sim timeout. No life/commander-damage/mulligan fields. |
+| Format enum | `forge.game.GameType.Commander` (wraps `forge.deck.DeckFormat.Commander`) | |
+| Players | `forge.game.player.RegisteredPlayer.forCommander(deck)` then `setStartingLife(n)`, `setPlayer(lobbyPlayer)` | `forCommander` sets 40 life; override after. |
+| AI player | `forge.player.GamePlayerUtil.createAiPlayer(name, avatar, profile)` -> `forge.ai.LobbyPlayerAi` -> `forge.ai.PlayerControllerAi` | Profiles in `res/ai/*.ai`: Default, Cautious, Reckless, Experimental, Hard, Hardest. |
+| Match / game | `forge.game.Match(rules, players, title)`, `match.createGame()`, `game.setNoGUIUser()`, `match.startGame(game)` | `startGame` runs the whole game synchronously on the calling thread. |
+| Seat order / first player | `Game` keeps players in `RegisteredPlayer` list order; starting player chosen in `GameAction.startGame` | Pass decks in seat order; check how to force the starting player (Phase 1). |
+| Deck loading | `forge.deck.io.DeckSerializer.fromFile(File)` | `.dck` format: `[metadata] Name=…`, `[commander] 1 Name|SET`, `[main] 1 Name|SET`. Our parser emits this. |
+| Event bus | `game.subscribeToEvents(obj)` (Guava `EventBus`, synchronous, game thread) | ~60 event records in `forge.game.event`, e.g. `GameEventTurnBegan(turnOwner, turnNumber)`, `GameEventTurnPhase`, `GameEventSpellAbilityCast`, `GameEventSpellResolved`, `GameEventCardChangeZone`, `GameEventAttackersDeclared`, `GameEventBlockersDeclared`, `GameEventPlayerDamaged(target, source, amount, combat, infect)`, `GameEventPlayerLivesChanged`, `GameEventLandPlayed`, `GameEventMulligan`, `GameEventGameOutcome`. Visitor interface `IGameEventVisitor`. |
+| Game end | `game.setGameOver(GameEndReason)`, `game.getOutcome()` | `GameEndReason`: AllOpponentsLost, Draw, WinsGameSpellEffect, …. Per-player `GameLossReason`: Conceded, LifeReachedZero, Milled, Poisoned, SpellEffect, CommanderDamage. |
+| State views | `forge.game.GameView`, `PlayerView`, `CardView` (trackable) | Built for network play; carry per-viewer visibility. Good base for the server-side hidden-info filter. |
+| Text log | `game.getGameLog()` | Fallback only; we build structured events from the bus. |
+| Mulligans | `forge.game.mulligan.MulliganService`, `LondonMulligan` | Called from `GameAction.startGame` (line ~2389). |
+| RNG | `forge.util.MyRandom.setRandom(new Random(seed))` | Per thread. |
+
+## Rules variants: what Forge can and can't express
+
+| Setting | Status | How |
+| --- | --- | --- |
+| Starting life 20/30/40/custom | **Supported** | `RegisteredPlayer.setStartingLife(n)` |
+| Commander damage 21 | Supported (default) | Hard-coded |
+| Commander damage **Off / custom** | **Not expressible** | `Player` state-based check hard-codes `>= 21` (`Player.java` ~line 2132). Needs a small Forge patch (rules field). |
+| London mulligan | Supported | Global `StaticData.instance().setMulliganRule(London)` (process-wide, not per game) |
+| First mulligan free **on/off** | **Not expressible** | `MulliganService` hard-codes free = (players > 2 or Brawl). 4-player default (on) and 1v1 default (off) match the plan's defaults, but the user can't flip either. Needs a patch. |
+| Turn cap (draw) | **Bridge** | No built-in turn limit. Subscribe to `GameEventTurnBegan` and call `game.setGameOver(GameEndReason.Draw)`. Forge's turn number counts every player's turn (a 4-player Forge "turn 25" is round 7). **Decided (John, 2026-11-23): the cap is per round.** The game ends as a draw when the starting player's 25th turn begins, so 24 full rounds are played. Don't derive this from Forge's turn number, since eliminated players shrink the rotation. The bridge counts rounds itself: on each `GameEventTurnBegan`, a new round starts when the active player's seat (counted from the starting player) is not after the previous active player's seat. This still works when the starting player has been eliminated. Draw when round 25 begins. |
+| Banned list, colour identity | Backend (as planned) | Forge has `DeckFormat.Commander` legality and `res/formats/Casual/Commander.txt`; **no Duel Commander list** ships with Forge, so the backend must own it. |
+| Win type | Partly | `LifeReachedZero` doesn't say combat vs non-combat. Infer from the last `GameEventPlayerDamaged.combat` before the loss. Combo/alt-win shows as `SpellEffect` / `WinsGameSpellEffect`. |
+
+Recommendation: run a **pinned Forge fork** with a small patch adding `commanderDamageToLose` (0 = off) and `firstMulliganFree` (nullable override) to `GameRules`. About 20 lines; fits the GPL / open-source plan. Alternative without a fork is reflection or bytecode tricks, which I don't recommend.
+
+## Differences from the plan
+
+1. The bridge needs **forge-gui** too (FModel init, `GamePlayerUtil`, `res/`), not only forge-game and forge-ai.
+2. `PlayerController` has **113 abstract methods**. Rather than writing `RemotePlayerController` from scratch, Phase 5 should reuse Forge's `PlayerControllerHuman` (forge-gui) and implement `forge.gui.interfaces.IGuiGame` (~340 lines) to turn its calls into our `prompt` messages. Forge's own network play does exactly this (`forge.gamemodes.net.ProtocolGuiGame`, `NetworkGuiGame`).
+3. Two rules settings need a Forge patch (above).
+4. `SimulateMatch` does not rotate seats; the bridge must.
+5. AI decisions have wall-clock deadlines that threaten determinism under load.
+
+## Open items for Phase 1
+- Force the starting player from `seat_order`.
+- Measure parallel scaling (N bridges on N cores) and memory per bridge.
+- Time with `-mc on` (Monte Carlo) to size later phases.
+- Turn cap is per round (see rules table). Report win turns per round too, not as Forge turn numbers.
