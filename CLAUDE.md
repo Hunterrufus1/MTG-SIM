@@ -6,6 +6,7 @@ Commander simulator wrapping Forge. Build plan phases: 0 Forge spike (done), 1 C
 - One phase at a time; acceptance checks pass before the next phase.
 - Where the plan disagrees with Forge's code, trust the code and record it in `docs/forge-notes.md`.
 - Never send hidden information to a client. Filter game state on the server. (Event logs and board snapshots include hands; they are server-side only.)
+- Log every bug, bad AI play or sim gap you find in `docs/known-issues.md` when you find it, and move it to Fixed (with the commit or PR) when it's resolved.
 - Budget is near zero: prefer self-hosted or free-tier pieces (Postgres, Redis, local disk, plain SMTP, Web Push, Google sign-in). Ask before adding a paid service or changing the licence (GPL-3.0).
 - Tests alongside code. Every stat and every AI change needs a test. Every AI change bumps `AI_VERSION` in `backend/app/runs/batch.py`.
 
