@@ -1,0 +1,131 @@
+"""The replay board: right after each log line, hands hidden unless the owner asks, small diffs."""
+
+import json
+from typing import Any
+
+from conftest import Env
+from test_api_runs import make_decks, play, start
+from test_playlog import EVENTS, HIDDEN, NAMES, card, lines
+
+from app.runs.playlog import public_log
+from app.runs.replay import full_boards, replay
+
+COMMANDERS = [["Lathril"], ["Shivan Dragon"]]
+
+
+def names_in(board: dict[str, Any], cards: dict[str, Any], seat: int, zone: str) -> list[str]:
+    return [cards[str(r)]["name"] for r in board["seats"][seat][zone]]
+
+
+def test_one_step_per_log_line_with_the_board_after_it() -> None:
+    r = replay(EVENTS, NAMES, COMMANDERS)
+    assert [s["text"] for s in r["steps"]] == lines(public_log(EVENTS, NAMES))
+    boards = full_boards(r["steps"])
+    by_text = {s["text"]: b for s, b in zip(r["steps"], boards, strict=True)}
+    cards = r["cards"]
+
+    first = boards[0]
+    assert names_in(first, cards, 0, "cz") == ["Lathril"] and names_in(first, cards, 1, "cz") == [
+        "Shivan Dragon"
+    ]
+    assert first["seats"][0]["hand"] == 1 and first["seats"][1]["hand"] == 0
+
+    forest = by_text["Elves plays Forest"]
+    assert names_in(forest, cards, 0, "bf") == ["Forest"]
+    assert names_in(by_text["Elves casts Llanowar Elves"], cards, 0, "bf") == ["Forest", "Llanowar Elves"]
+    assert cards[str(card("Llanowar Elves", 0)["id"])]["kind"] == "creature"
+
+    died = by_text["Llanowar Elves goes to the graveyard"]
+    assert names_in(died, cards, 0, "gy") == ["Llanowar Elves"]
+    assert names_in(died, cards, 0, "bf") == ["Forest"]
+    assert died["life"] == [40, 40]
+    assert by_text["Dragons gains 3 life (40 → 43)"]["life"] == [35, 43]
+
+    last = boards[-1]
+    assert names_in(last, cards, 1, "gy") == ["Lightning Bolt"]
+    face_down = [cards[str(r)] for r in last["seats"][1]["ex"]]
+    assert face_down == [{"name": None, "owner": 1, "face_down": True}]
+    assert last["seats"][0]["out"] is True and last["seats"][1]["out"] is False
+
+
+def test_hands_are_counts_unless_asked() -> None:
+    hidden = json.dumps(replay(EVENTS, NAMES, COMMANDERS))
+    assert HIDDEN not in hidden and "Face Down" not in hidden and "Effect" not in hidden
+    shown = replay(EVENTS, NAMES, COMMANDERS, hands=True)
+    boards = full_boards(shown["steps"])
+    hand = boards[-1]["seats"][0]["hand"]
+    assert isinstance(hand, list) and HIDDEN in [shown["cards"][str(r)]["name"] for r in hand]
+
+
+def test_tokens_vanish_and_commanders_keep_their_place() -> None:
+    token = card("Elf Warrior Token", 0)
+    lathril = card("Lathril", 0, commander=True)
+    events = [
+        {"type": "game_start", "turn": 0, "starting_seat": 0, "state": {"life": [40, 40]}},
+        {"type": "turn_start", "turn": 1, "seat": 0, "state": {"life": [40, 40]}},
+        {"type": "zone_change", "turn": 1, "card": lathril, "from": "Command", "to": "Stack"},
+        {"type": "spell_cast", "turn": 1, "source": lathril, "text": "Lathril - Legendary Creature 2 / 3"},
+        {"type": "zone_change", "turn": 1, "card": lathril, "from": "Stack", "to": "Battlefield"},
+        {"type": "zone_change", "turn": 1, "card": token, "to": "Battlefield"},
+        {"type": "zone_change", "turn": 1, "card": token, "from": "Battlefield", "to": "Hand"},
+        {"type": "zone_change", "turn": 1, "card": lathril, "from": "Battlefield", "to": "Graveyard"},
+        {"type": "zone_change", "turn": 1, "card": lathril, "from": "Graveyard", "to": "Command"},
+    ]
+    r = replay(events, NAMES, COMMANDERS)
+    boards = full_boards(r["steps"])
+    created = next(b for s, b in zip(r["steps"], boards, strict=True) if "is created" in s["text"])
+    assert names_in(created, r["cards"], 0, "bf") == ["Lathril", "Elf Warrior Token"]
+    assert r["cards"][str(lathril["id"])]["pt"] == "2/3"
+    end = boards[-1]
+    assert names_in(end, r["cards"], 0, "cz") == ["Lathril"]
+    assert end["seats"][0]["bf"] == [] and end["seats"][0]["hand"] == 0
+
+
+def test_steps_carry_only_what_changed() -> None:
+    r = replay(EVENTS, NAMES, COMMANDERS)
+    assert set(r["steps"][0]["board"]) >= {"life", "seats"}
+    quiet = [s for s in r["steps"] if s["text"] == "Dragons mulligans"][0]
+    assert "life" not in quiet["board"]
+
+
+def test_replay_routes(env: Env) -> None:
+    c = env.sign_in()
+    run = start(c, make_decks(c, 2), games=10).json()
+    assert play(env, run["id"]) == "finished"
+    got = c.get(f"/runs/{run['id']}/games/0/replay").json()
+    assert got["available"] and got["hands"] is False and got["steps"]
+    assert all(isinstance(z["hand"], int) for z in full_boards(got["steps"])[-1]["seats"])
+    assert "Spell" not in json.dumps(got)  # the fake engine's drawn cards stay hidden
+
+    mine = c.get(f"/runs/{run['id']}/games/0/replay?hands=true").json()
+    assert mine["hands"] is True and "Spell" in json.dumps(mine)
+
+    other = env.sign_in("other@example.com", env.new_client())
+    assert other.get(f"/runs/{run['id']}/games/0/replay").status_code == 404
+    assert c.get(f"/runs/{run['id']}/games/99/replay").status_code == 404
+
+    token = c.post(f"/runs/{run['id']}/share").json()["token"]
+    shared = env.new_client().get(f"/share/{token}/games/0/replay?hands=true").json()
+    assert shared["hands"] is False and "Spell" not in json.dumps(shared)
+
+
+def test_a_move_logged_before_its_line_belongs_to_that_line() -> None:
+    # Forge logs some moves just before the event a line describes: the land's zone change, then land_played
+    forest = card("Forest", 0, land=True)
+    events = [
+        {"type": "game_start", "turn": 0, "starting_seat": 0, "state": {"life": [40, 40]}},
+        {"type": "draw", "turn": 0, "seat": 0, "card": forest, "from": "Library", "to": "Hand"},
+        {"type": "mulligan", "turn": 0, "seat": 0},
+        {"type": "turn_start", "turn": 1, "seat": 0, "state": {"life": [40, 40]}},
+        {"type": "zone_change", "turn": 1, "card": forest, "from": "Hand", "to": "Battlefield"},
+        {"type": "land_played", "turn": 1, "seat": 0, "card": forest},
+    ]
+    r = replay(events, NAMES, COMMANDERS)
+    boards = full_boards(r["steps"])
+    assert [s["text"] for s in r["steps"]] == [
+        "Elves goes first. Everyone draws an opening hand.",
+        "Elves mulligans",
+        "Elves plays Forest",
+    ]
+    assert boards[1]["seats"][0]["bf"] == [] and boards[1]["seats"][0]["hand"] == 1
+    assert names_in(boards[2], r["cards"], 0, "bf") == ["Forest"] and boards[2]["seats"][0]["hand"] == 0

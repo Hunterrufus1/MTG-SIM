@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api import auth, decks, push, runs
@@ -42,6 +43,8 @@ def create_app(
         timeout=20, headers={"User-Agent": "mtg-sim"}, follow_redirects=True
     )
     app.state.card_index = CardIndexCache()
+    # game replays are large, repetitive JSON; gzip shrinks them about tenfold
+    app.add_middleware(GZipMiddleware, minimum_size=2000)
 
     @app.get("/health")
     def health() -> dict[str, str]:

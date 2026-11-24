@@ -70,8 +70,8 @@ export function GameList({
       <div>
         <h2 className="text-lg font-semibold">Game history</h2>
         <p className="text-sm text-ink-2">
-          Open any game to read what happened, turn by turn. Hands and drawn cards stay hidden, as they would at the
-          table.
+          Open any game to watch it played back on the board, or read its log turn by turn. Hands and drawn cards stay
+          hidden, as they would at the table.
         </p>
       </div>
       <ErrorNote error={error} />
@@ -79,7 +79,7 @@ export function GameList({
         {games.map((g) => (
           <li key={g.index}>
             <Link
-              href={`${linkBase}/games/${g.index}`}
+              href={`${linkBase}/games/${g.index}/replay`}
               className="flex min-h-[44px] items-center justify-between gap-3 py-2 hover:bg-surface-2"
             >
               <span className="tabular text-ink-2">Game {g.index + 1}</span>
@@ -103,7 +103,7 @@ export function GameList({
           onSubmit={(e) => {
             e.preventDefault();
             const n = Number(jump);
-            if (Number.isInteger(n) && n >= 1) router.push(`${linkBase}/games/${n - 1}`);
+            if (Number.isInteger(n) && n >= 1) router.push(`${linkBase}/games/${n - 1}/replay`);
           }}
         >
           <input
@@ -125,6 +125,7 @@ export function GameList({
 
 /** One game's public play log, grouped by turn. */
 export function PlayLog({ apiPath, backHref }: { apiPath: string; backHref: string }) {
+  const replayHref = `${backHref}/games/${apiPath.split("/games/")[1]?.split("/")[0] ?? "0"}/replay`;
   const [log, setLog] = useState<PlayLogData | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
@@ -147,6 +148,14 @@ export function PlayLog({ apiPath, backHref }: { apiPath: string; backHref: stri
           {winner
             ? `${winner.name} won${log.win_turn ? ` in round ${log.win_turn}` : ""}`
             : `No winner (${log.end_reason})`}
+          {log.available && (
+            <>
+              {" · "}
+              <Link href={replayHref} className="text-accent">
+                Watch the replay
+              </Link>
+            </>
+          )}
         </p>
       </header>
 
