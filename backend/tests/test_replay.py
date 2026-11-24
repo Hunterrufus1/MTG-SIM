@@ -129,3 +129,62 @@ def test_a_move_logged_before_its_line_belongs_to_that_line() -> None:
     ]
     assert boards[1]["seats"][0]["bf"] == [] and boards[1]["seats"][0]["hand"] == 1
     assert names_in(boards[2], r["cards"], 0, "bf") == ["Forest"] and boards[2]["seats"][0]["hand"] == 0
+
+
+def test_stolen_cards_sit_under_their_controller() -> None:
+    """Tinybones casts Elves' exiled card, then a control change and an older log's snapshot (KI-F14)."""
+    auth = card("Authority of the Consuls", 0)
+    bear = card("Grizzly Bears", 0)
+    old = card("Old Thief Target", 0)
+    events: list[dict[str, Any]] = [
+        {"type": "game_start", "turn": 0, "starting_seat": 1, "state": {"life": [40, 40]}},
+        {"type": "turn_start", "turn": 1, "seat": 1, "state": {"life": [40, 40]}},
+        {"type": "zone_change", "turn": 1, "card": auth, "from": "Exile", "to": "Stack", "seat": 1},
+        {"type": "spell_cast", "turn": 1, "seat": 1, "source": auth, "text": "Authority of the Consuls"},
+        {"type": "zone_change", "turn": 1, "card": auth, "from": "Stack", "to": "Battlefield", "seat": 1},
+        {"type": "zone_change", "turn": 1, "card": bear, "from": "Graveyard", "to": "Battlefield", "seat": 0},
+        {"type": "control_change", "turn": 1, "card": bear, "seat": 1, "from_seat": 0},
+        # a log from before control changes were logged: only the snapshot knows who controls it
+        {"type": "zone_change", "turn": 1, "card": old, "from": "Graveyard", "to": "Battlefield"},
+        {
+            "type": "end_step_snapshot",
+            "turn": 1,
+            "board": [{"seat": 1, "creatures": [{"card": "Old Thief Target", "id": old["id"], "power": 2}]}],
+        },
+        {"type": "game_end", "turn": 1, "winner_seat": 1, "end_reason": "win"},
+    ]
+    r = replay(events, NAMES, [[], []])
+    texts = [s["text"] for s in r["steps"]]
+    assert "Dragons casts Authority of the Consuls" in texts
+    assert "Grizzly Bears returns to the battlefield from the graveyard" in texts
+    assert "Dragons gains control of Grizzly Bears" in texts
+    last = full_boards(r["steps"])[-1]
+    assert sorted(names_in(last, r["cards"], 1, "bf")) == [
+        "Authority of the Consuls",
+        "Grizzly Bears",
+        "Old Thief Target",
+    ]
+    assert names_in(last, r["cards"], 0, "bf") == []
+    assert r["cards"][str(auth["id"])]["owner"] == 0  # still Elves' card
+
+
+def test_entering_under_another_players_control_says_so() -> None:
+    zombie = card("Gravedigger Target", 0)
+    events = [
+        {"type": "game_start", "turn": 0, "starting_seat": 1, "state": {"life": [40, 40]}},
+        {"type": "turn_start", "turn": 1, "seat": 1, "state": {"life": [40, 40]}},
+        {
+            "type": "zone_change",
+            "turn": 1,
+            "card": zombie,
+            "from": "Graveyard",
+            "to": "Battlefield",
+            "seat": 1,
+        },
+    ]
+    log = public_log(events, NAMES)
+    assert (
+        lines(log)[-1]
+        == "Gravedigger Target returns to the battlefield from the graveyard under the control of Dragons"
+    )
+    assert log["turns"][-1]["lines"][-1]["seat"] == 1

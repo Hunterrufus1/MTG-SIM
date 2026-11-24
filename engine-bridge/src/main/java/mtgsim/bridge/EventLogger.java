@@ -20,6 +20,7 @@ import forge.game.card.CardView;
 import forge.game.event.GameEvent;
 import forge.game.event.GameEventAttackersDeclared;
 import forge.game.event.GameEventBlockersDeclared;
+import forge.game.event.EventValueChangeType;
 import forge.game.event.GameEventCardChangeZone;
 import forge.game.event.GameEventGameStarted;
 import forge.game.event.GameEventLandPlayed;
@@ -30,6 +31,7 @@ import forge.game.event.GameEventSpellAbilityCast;
 import forge.game.event.GameEventSpellResolved;
 import forge.game.event.GameEventTurnBegan;
 import forge.game.event.GameEventTurnPhase;
+import forge.game.event.GameEventZone;
 import forge.game.keyword.Keyword;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
@@ -55,6 +57,9 @@ public final class EventLogger {
     private RoundCounter rounds;
     private int seq = 0;
     private String endReason = null;
+    // card id -> seat controlling it on the battlefield, to spot control changes (Forge moves a stolen
+    // permanent between battlefields without a GameEventCardChangeZone)
+    private final Map<Integer, Integer> battlefieldSeat = new HashMap<>();
 
     // per seat counters for the result
     final int[] mulligans;
@@ -253,10 +258,28 @@ public final class EventLogger {
             if (to != null) {
                 n.put("to", to.name());
             }
-            if (draw && e.to().player() != null) {
+            // the zone's player: for the battlefield that's the controller, which isn't always the owner
+            if (e.to() != null && e.to().player() != null) {
                 n.put("seat", seat(e.to().player()));
             }
+            if (from == ZoneType.Battlefield && to != ZoneType.Battlefield && e.card() != null) {
+                battlefieldSeat.remove(e.card().getId());
+            }
             emit(n);
+        } else if (ev instanceof GameEventZone e
+                && e.zoneType() == ZoneType.Battlefield
+                && e.mode() == EventValueChangeType.Added
+                && e.card() != null
+                && e.player() != null) {
+            int to = seat(e.player());
+            Integer was = battlefieldSeat.put(e.card().getId(), to);
+            if (was != null && was != to && to >= 0) {
+                ObjectNode n = base("control_change");
+                n.set("card", card(e.card()));
+                n.put("seat", to);
+                n.put("from_seat", was);
+                emit(n);
+            }
         }
         checkEliminations();
         if (seq >= rules.maxEvents && !game.isGameOver()) {

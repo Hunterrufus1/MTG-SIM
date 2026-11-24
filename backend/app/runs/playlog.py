@@ -195,7 +195,18 @@ def build_log(events: Iterable[Event], names: list[str]) -> dict[str, Any]:
             template = _PUBLIC_MOVES.get((str(frm) if frm else None, str(to)))
             card = e.get("card") or {}
             if template and not str(card.get("card", "")).endswith("'s Effect"):
-                log.add(template.format(card=_card(card)), card.get("owner"))
+                text, seat = template.format(card=_card(card)), card.get("owner")
+                # a permanent can enter under someone else's control (Tinybones, reanimating an
+                # opponent's creature); the event's seat is the controller
+                ctrl = e.get("seat")
+                if to == "Battlefield" and isinstance(ctrl, int):
+                    if ctrl != seat:
+                        text += f" under the control of {log.who(ctrl)}"
+                    seat = ctrl
+                log.add(text, seat)
+        elif kind == "control_change":
+            seat = e.get("seat")
+            log.add(f"{log.who(seat)} gains control of {_card(e.get('card'))}", seat)
         elif kind == "player_eliminated":
             seat = e.get("seat")
             cause = _CAUSES.get(str(e.get("cause")), str(e.get("cause", "")).lower())

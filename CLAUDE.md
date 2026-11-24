@@ -31,7 +31,7 @@ docker compose up -d postgres redis mailpit  # card sync, API and workers
 ## Run
 - Batch: `mtgsim run --decks a.txt b.txt c.txt d.txt --games 100 --rules standard [--seed N] [--workers N] [--set commander_damage=0]`. Writes `runs/run-<seed>/` (run.json, results.jsonl, games/*.jsonl.gz, report.json).
 - Puzzles: `mtgsim puzzles --dir ../data/puzzles --baseline ../data/puzzles/baseline.json`.
-- Cards: `MTGSIM_DATABASE_URL=postgresql+psycopg://mtgsim:mtgsim@localhost:5432/mtgsim mtgsim cards sync` (downloads Scryfall oracle cards; `--file` to use a local copy). Then `run` validates banned list and colour identity.
+- Cards: `MTGSIM_DATABASE_URL=postgresql+psycopg://mtgsim:mtgsim@localhost:5432/mtgsim mtgsim cards sync` (downloads Scryfall oracle cards, `--file` to use a local copy, then the unique-artwork file for renamed printings such as Secret Lair, `--aliases-file` / `--no-aliases`). Deck names are rewritten to oracle names on parse and save. Then `run` validates banned list and colour identity.
 - Migrations: `cd backend && alembic upgrade head`.
 - Web stack: `mtgsim api` (port 8000) and `mtgsim worker` (keeps `MTGSIM_BRIDGES` warm bridges; one RQ SimpleWorker, no fork per job), both reading `MTGSIM_DATABASE_URL`, `MTGSIM_REDIS_URL`, `MTGSIM_STORAGE_DIR`. Without `MTGSIM_SMTP_URL`, emails go to `MTGSIM_OUTBOX_DIR`. `mtgsim vapid` prints browser-push keys. Or `docker compose up -d` for everything.
 - Web: `cd web && npm ci && MTGSIM_API_URL=http://127.0.0.1:8000 npm run dev` (port 3000). The rewrite target is fixed at build time, so production builds take `MTGSIM_API_URL` as a build arg.

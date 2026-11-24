@@ -139,10 +139,10 @@ the run's decks and `bridge-logs/` if a game fails with "did not finish within".
 ### KI-18 · Replay · what the board view can't show yet
 Found 2026-11-24, Phase 3. The replay board is rebuilt from the event log, which doesn't record
 everything: (1) a card shows its latest name for the whole game, so a clone (Body Double) shows as the
-creature it copied from the moment it's cast (76 of 26,692 casts in 300 test games); (2) cards stay
-under their owner, so a stolen creature shows on its owner's side; (3) only creatures' tapped state and
-power are known, from the combat and end-step snapshots, so lands never show as tapped and toughness is
-the printed one. Fixing these needs the bridge to log controller changes, copies and tapping.
+creature it copied from the moment it's cast (76 of 26,692 casts in 300 test games); (2) only
+creatures' tapped state and power are known, from the combat and end-step snapshots, so lands never show
+as tapped and toughness is the printed one. Fixing these needs the bridge to log copies and tapping.
+(Stolen cards showing on their owner's side was item 2 here; fixed as KI-F14.)
 
 ### KI-19 · Sim · run page shows "Unexpected token 'I', "Internal S"... is not valid JSON"
 Found 2026-11-24, Phase 3. During a 100-game run (Tap vs Discard, standard rules, 34 games in) a poll of
@@ -153,6 +153,25 @@ naming the failing path). The server-side cause is unknown: no API logs were kep
 the message names the endpoint; get the traceback with `docker compose logs api`.
 
 ## Fixed
+
+### KI-F14 · Replay · stolen cards showed on their owner's side
+Found 2026-11-24 (in KI-18), fixed the same day. A card Tinybones' controller cast from exile, or any
+stolen or reanimated-from-an-opponent permanent, showed on its owner's battlefield. Forge moves a stolen
+permanent between battlefields without a zone-change event, so the bridge now logs the zone's player as
+`seat` on every `zone_change` (the controller on the battlefield) and emits `control_change` when a
+permanent moves to another player's battlefield. The replay board places cards by controller (and, for
+older logs, moves creatures to the side the combat and end-step snapshots list them on), the play log
+says "X gains control of Y" and "... under the control of X", and the board marks a card its seat doesn't
+own with ⇄. Games played before the fix only get the snapshot correction, so a stolen non-creature still
+shows on its owner's side there.
+
+### KI-F13 · Scryfall · Secret Lair renamed printings weren't recognised
+Found and fixed 2026-11-24, Phase 3. Printings that rename a card (Secret Lair and Universes Within,
+Scryfall's `flavor_name`) came up as unknown cards, and Forge only knows oracle names anyway. The
+oracle-cards file holds one printing per card, so `mtgsim cards sync` now also reads the unique-artwork
+file into a `card_aliases` table (migration 0004). Parsing and saving a deck rewrites those names to the
+oracle name (the API returns them as `renamed_cards`), and a deck saved before the fix gets an error
+saying which oracle name to use. Re-run `mtgsim cards sync` once to load the names.
 
 ### KI-F12 · Sim · play log names a card's owner as the caster (Tinybones looked like the owner casting from exile)
 Found and fixed 2026-11-24, Phase 3. Tinybones, Bauble Burglar exiled Tap's discarded Authority of the

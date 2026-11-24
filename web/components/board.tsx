@@ -147,8 +147,11 @@ function cardName(ctx: Ctx, ref: number) {
   return c?.name ?? "Face-down card";
 }
 
-function Chip({ ctx, refId, showPt }: { ctx: Ctx; refId: number; showPt?: boolean }) {
+function Chip({ ctx, refId, showPt, owners }: { ctx: Ctx; refId: number; showPt?: boolean; owners?: Owners }) {
   const c = ctx.cards[String(refId)];
+  // a permanent controlled by someone other than its owner (stolen, or cast from their exile)
+  const ownedBy =
+    owners && c?.owner != null && c.owner !== owners.seat ? (owners.names[c.owner] ?? "another player") : null;
   const tapped = ctx.tapped.has(refId);
   const attacking = ctx.attacking.has(refId);
   const power = ctx.power[String(refId)];
@@ -163,6 +166,7 @@ function Chip({ ctx, refId, showPt }: { ctx: Ctx; refId: number; showPt?: boolea
     tapped && "tapped",
     c?.token && "token",
     c?.commander && "commander",
+    ownedBy && `owned by ${ownedBy}`,
   ].filter(Boolean);
   return (
     <li
@@ -181,6 +185,11 @@ function Chip({ ctx, refId, showPt }: { ctx: Ctx; refId: number; showPt?: boolea
           ★
         </span>
       )}
+      {ownedBy && (
+        <span aria-label={`owned by ${ownedBy}`} className="text-muted">
+          ⇄
+        </span>
+      )}
       <Pick ctx={ctx} name={c?.name ?? null} token={c?.token}>
         <span className="truncate">{cardName(ctx, refId)}</span>
       </Pick>
@@ -189,7 +198,22 @@ function Chip({ ctx, refId, showPt }: { ctx: Ctx; refId: number; showPt?: boolea
   );
 }
 
-function Group({ label, refs, ctx, showPt }: { label: string; refs: number[]; ctx: Ctx; showPt?: boolean }) {
+/** The seat a battlefield group belongs to, and every seat's deck name, to mark cards it doesn't own. */
+type Owners = { seat: number; names: Record<number, string> };
+
+function Group({
+  label,
+  refs,
+  ctx,
+  showPt,
+  owners,
+}: {
+  label: string;
+  refs: number[];
+  ctx: Ctx;
+  showPt?: boolean;
+  owners?: Owners;
+}) {
   if (!refs.length) return null;
   return (
     <div>
@@ -198,7 +222,7 @@ function Group({ label, refs, ctx, showPt }: { label: string; refs: number[]; ct
       </h4>
       <ul className="flex flex-wrap gap-1">
         {refs.map((r) => (
-          <Chip key={r} ctx={ctx} refId={r} showPt={showPt} />
+          <Chip key={r} ctx={ctx} refId={r} showPt={showPt} owners={owners} />
         ))}
       </ul>
     </div>
@@ -250,6 +274,7 @@ function SeatPanel({
   active: boolean;
   seats: SeatInfo[];
 }) {
+  const owners: Owners = { seat: info.seat, names: Object.fromEntries(seats.map((s) => [s.seat, s.name])) };
   const kinds = (r: number) => ctx.cards[String(r)]?.kind;
   const lands = zones.bf.filter((r) => kinds(r) === "land");
   const creatures = zones.bf.filter((r) => kinds(r) === "creature" || ctx.power[String(r)] != null);
@@ -303,8 +328,8 @@ function SeatPanel({
         </p>
       )}
       <Group label="Command zone" refs={zones.cz} ctx={ctx} />
-      <Group label="Creatures" refs={creatures} ctx={ctx} showPt />
-      <Group label="Other permanents" refs={other} ctx={ctx} />
+      <Group label="Creatures" refs={creatures} ctx={ctx} showPt owners={owners} />
+      <Group label="Other permanents" refs={other} ctx={ctx} owners={owners} />
       <Lands refs={lands} ctx={ctx} />
       {Array.isArray(hand) && <Group label="Hand" refs={hand} ctx={ctx} />}
       <details className="text-xs">

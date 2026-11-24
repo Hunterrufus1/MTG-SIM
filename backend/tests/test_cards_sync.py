@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import create_engine
 
-from app.cards.scryfall import CardIndex, read_cards, sync_cards
+from app.cards.scryfall import CardIndex, read_cards, sync_aliases, sync_cards
 
 CARDS = [
     {
@@ -96,3 +96,42 @@ def test_read_cards_empty(tmp_path: Path) -> None:
     f = tmp_path / "empty"
     f.write_text("  \n")
     assert list(read_cards(f)) == []
+
+
+def test_aliases_from_renamed_printings(tmp_path: Path) -> None:
+    """Secret Lair renames (``flavor_name``, also on a face) become aliases of the oracle name (KI-F13)."""
+    oracle = tmp_path / "oracle.json"
+    oracle.write_text(json.dumps(CARDS))
+    printings = [
+        {**CARDS[0], "id": "p1", "flavor_name": "Ring of Power"},
+        {**CARDS[0], "id": "p2", "flavor_name": "Sol Ring"},  # same as the oracle name: ignored
+        {
+            **CARDS[1],
+            "id": "p3",
+            "card_faces": [{"name": "Fire", "flavor_name": "Flame On"}, {"name": "Ice"}],
+        },
+        {**CARDS[2], "id": "p4", "flavor_name": "Token Alias"},  # tokens aren't deck cards
+        {**CARDS[0], "id": "p5", "flavor_name": "Fire"},  # another card's name: ignored
+    ]
+    art = tmp_path / "unique-artwork.jsonl"
+    art.write_text("\n".join(json.dumps(p) for p in printings) + "\n")
+    engine = create_engine(f"sqlite:///{tmp_path / 'cards.db'}")
+    sync_cards(engine, oracle)
+    assert sync_aliases(engine, art) == 2
+    assert sync_aliases(engine, art) == 2  # a resync replaces them
+    index = CardIndex.from_engine(engine)
+    assert index.get("Ring of Power") is None  # Forge wouldn't know it
+    assert index.canonical("ring of power") == "Sol Ring"
+    assert index.canonical("Flame On") == "Fire // Ice"
+    assert index.canonical("Fire") == "Fire"
+    assert index.canonical("Token Alias") is None and index.canonical("Nope") is None
+
+
+def test_index_without_alias_table(tmp_path: Path) -> None:
+    """Before migration 0004 there's no alias table; lookups still work."""
+    oracle = tmp_path / "oracle.json"
+    oracle.write_text(json.dumps(CARDS))
+    engine = create_engine(f"sqlite:///{tmp_path / 'cards.db'}")
+    sync_cards(engine, oracle)
+    index = CardIndex.from_engine(engine)
+    assert index.get("Sol Ring") is not None and index.alias_of("Ring of Power") is None

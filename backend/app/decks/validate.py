@@ -29,6 +29,33 @@ ANY_NUMBER = {
 }
 
 
+def use_oracle_names(deck: ParsedDeck, cards: CardIndex) -> list[tuple[str, str]]:
+    """Rewrite alternate printed names (Secret Lair and Universes Within renames) to oracle names, in
+    place, since Forge only knows oracle names. Returns the ``(printed name, oracle name)`` pairs."""
+    renamed: dict[str, str] = {}
+
+    def fix(name: str) -> str:
+        if cards.get(name) is not None:
+            return name
+        oracle = cards.alias_of(name)
+        if oracle is None:
+            return name
+        renamed[name] = oracle
+        return oracle
+
+    deck.commanders = [fix(n) for n in deck.commanders]
+    for line in deck.cards:
+        line.name = fix(line.name)
+    return sorted(renamed.items())
+
+
+def _unknown(name: str, cards: CardIndex) -> str:
+    oracle = cards.alias_of(name)
+    if oracle is not None:
+        return f"{name} is a renamed printing of {oracle}; edit and save the deck to use the oracle name"
+    return f"unknown card: {name}"
+
+
 @dataclass
 class Validation:
     errors: list[str] = field(default_factory=list)
@@ -55,7 +82,7 @@ def validate_deck(
     for name in deck.commanders:
         info = cards.get(name)
         if info is None:
-            v.errors.append(f"unknown card: {name}")
+            v.errors.append(_unknown(name, cards))
             continue
         identity |= info.color_identity
         if fmt is not None and info.legality(fmt) == "banned":
@@ -72,7 +99,7 @@ def validate_deck(
     for name, qty in counts.items():
         info = cards.get(name)
         if info is None:
-            v.errors.append(f"unknown card: {name}")
+            v.errors.append(_unknown(name, cards))
             continue
         if (
             qty > 1

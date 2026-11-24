@@ -23,3 +23,15 @@ class Card(Base):
     cmc: Mapped[float] = mapped_column(Float)
     legalities: Mapped[dict[str, str]] = mapped_column(JSON)
     image_uris: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+
+class CardAlias(Base):
+    """Another printed name for an oracle card: Secret Lair and Universes Within printings that rename
+    a card (Scryfall's ``flavor_name``). Deck names are rewritten to the oracle name before Forge sees
+    them, because Forge only knows oracle names."""
+
+    __tablename__ = "card_aliases"
+
+    alias_key: Mapped[str] = mapped_column(Text, primary_key=True)  # lower-cased alias
+    alias: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)  # the oracle name

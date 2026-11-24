@@ -2,7 +2,7 @@
 
 mtgsim run --decks a.txt b.txt c.txt d.txt --games 100 --rules standard
 mtgsim puzzles [--dir data/puzzles]
-mtgsim cards sync [--file oracle-cards.jsonl]
+mtgsim cards sync [--file oracle-cards.jsonl] [--aliases-file unique-artwork.jsonl]
 mtgsim api | mtgsim worker | mtgsim vapid
 """
 
@@ -45,7 +45,7 @@ def _rules(args: argparse.Namespace, players: int) -> Rules:
 
 def _validate(decks: Sequence[ParsedDeck], rules: Rules, scryfall_json: str | None) -> bool:
     from app.cards.scryfall import CardIndex, read_cards
-    from app.decks.validate import validate_deck
+    from app.decks.validate import use_oracle_names, validate_deck
 
     index = None
     if scryfall_json:
@@ -59,6 +59,8 @@ def _validate(decks: Sequence[ParsedDeck], rules: Rules, scryfall_json: str | No
         errors = list(d.errors)
         warnings: list[str] = []
         if index is not None:
+            for printed, oracle in use_oracle_names(d, index):
+                print(f"  {d.name}: {printed} -> {oracle}", file=sys.stderr)
             v = validate_deck(d, index, rules.banned_list, rules.color_identity_check)
             errors, warnings = v.errors, v.warnings
         for w in warnings:
@@ -235,7 +237,7 @@ def cmd_puzzles(args: argparse.Namespace) -> int:
 
 
 def cmd_cards(args: argparse.Namespace) -> int:
-    from app.cards.scryfall import ScryfallError, download_oracle_cards, sync_cards
+    from app.cards.scryfall import ScryfallError, download_oracle_cards, sync_aliases, sync_cards
     from app.models.base import make_engine
 
     default = Path("data/scryfall/oracle-cards.json")
@@ -249,8 +251,29 @@ def cmd_cards(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    n = sync_cards(make_engine(), path)
+    engine = make_engine()
+    n = sync_cards(engine, path)
     print(f"synced {n} cards from {path}")
+    if args.no_aliases:
+        return 0
+    # renamed printings (Secret Lair, Universes Within) live in the larger unique-artwork file
+    try:
+        alias_file = (
+            Path(args.aliases_file)
+            if args.aliases_file
+            else download_oracle_cards(Path("data/scryfall/unique-artwork.json"), kind="unique_artwork")
+        )
+    except ScryfallError as e:
+        print(
+            f"couldn't download the renamed-printings list, so those names won't resolve: {e}",
+            file=sys.stderr,
+        )
+        print(
+            "Download 'Unique Artwork' from https://scryfall.com/docs/api/bulk-data and pass --aliases-file."
+        )
+        return 0
+    a = sync_aliases(engine, alias_file)
+    print(f"synced {a} renamed-printing names from {alias_file}")
     return 0
 
 
@@ -315,6 +338,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     cards_sub = cards.add_subparsers(dest="cards_cmd", required=True)
     sync = cards_sub.add_parser("sync", help="sync Scryfall oracle cards into Postgres")
     sync.add_argument("--file", help="use this bulk file instead of downloading")
+    sync.add_argument(
+        "--aliases-file", help="unique-artwork (or default-cards) bulk file for renamed printings"
+    )
+    sync.add_argument("--no-aliases", action="store_true", help="skip the renamed-printings names")
     sync.set_defaults(func=cmd_cards)
 
     api = sub.add_parser("api", help="serve the HTTP API")
