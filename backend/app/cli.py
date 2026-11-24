@@ -2,7 +2,7 @@
 
 mtgsim run --decks a.txt b.txt c.txt d.txt --games 100 --rules standard
 mtgsim puzzles [--dir data/puzzles]
-mtgsim cards sync [--file oracle-cards.json]
+mtgsim cards sync [--file oracle-cards.jsonl]
 mtgsim api | mtgsim worker | mtgsim vapid
 """
 
@@ -44,12 +44,12 @@ def _rules(args: argparse.Namespace, players: int) -> Rules:
 
 
 def _validate(decks: Sequence[ParsedDeck], rules: Rules, scryfall_json: str | None) -> bool:
-    from app.cards.scryfall import CardIndex
+    from app.cards.scryfall import CardIndex, read_cards
     from app.decks.validate import validate_deck
 
     index = None
     if scryfall_json:
-        index = CardIndex.from_scryfall_json(json.loads(Path(scryfall_json).read_text(encoding="utf-8")))
+        index = CardIndex.from_scryfall_json(read_cards(Path(scryfall_json)))
     elif os.environ.get("MTGSIM_DATABASE_URL"):
         from app.models.base import make_engine
 

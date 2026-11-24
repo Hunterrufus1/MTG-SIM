@@ -1,9 +1,11 @@
+import gzip
 import json
 from pathlib import Path
 
+import pytest
 from sqlalchemy import create_engine
 
-from app.cards.scryfall import CardIndex, sync_cards
+from app.cards.scryfall import CardIndex, read_cards, sync_cards
 
 CARDS = [
     {
@@ -60,3 +62,37 @@ def test_sync_into_database_and_lookup(tmp_path: Path) -> None:
     fire = index.get("Fire")
     assert fire is not None and fire.color_identity == frozenset({"R", "U"})
     assert index.get("Soldier") is None
+
+
+@pytest.mark.parametrize("fmt", ["array", "jsonl", "jsonl.gz", "array.gz", "jsonl-crlf"])
+def test_read_cards_formats(tmp_path: Path, fmt: str) -> None:
+    if fmt.startswith("array"):
+        data = json.dumps(CARDS, indent=1).encode()
+    else:
+        sep = "\r\n" if fmt.endswith("crlf") else "\n"
+        data = (sep.join(json.dumps(c) for c in CARDS) + sep + sep).encode()
+    if fmt.endswith(".gz"):
+        data = gzip.compress(data)
+    f = tmp_path / "bulk"
+    f.write_bytes(data)
+    assert [c["name"] for c in read_cards(f)] == [c["name"] for c in CARDS]
+
+
+def test_sync_from_jsonl(tmp_path: Path) -> None:
+    bulk = tmp_path / "oracle-cards.jsonl.gz"
+    bulk.write_bytes(gzip.compress("\n".join(json.dumps(c) for c in CARDS).encode()))
+    engine = create_engine("sqlite://")
+    assert sync_cards(engine, bulk) == 2
+
+
+def test_read_cards_bad_line(tmp_path: Path) -> None:
+    f = tmp_path / "bulk.jsonl"
+    f.write_text(json.dumps(CARDS[0]) + "\n{oops\n")
+    with pytest.raises(ValueError, match="line 2"):
+        list(read_cards(f))
+
+
+def test_read_cards_empty(tmp_path: Path) -> None:
+    f = tmp_path / "empty"
+    f.write_text("  \n")
+    assert list(read_cards(f)) == []

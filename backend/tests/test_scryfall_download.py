@@ -10,6 +10,7 @@ import pytest
 from app.cards.scryfall import BULK_INDEX, ORACLE_CARDS, ScryfallError, download_oracle_cards
 
 FILE = "https://data.scryfall.io/oracle-cards/oracle-cards-20261124.json"
+JSONL = "https://data.scryfall.io/oracle-cards/oracle-cards-20261124.jsonl.gz"
 BODY = b'[{"object": "card", "name": "Sol Ring"}]'
 
 
@@ -84,3 +85,22 @@ def test_failed_file_download_keeps_the_old_copy(tmp_path: Path) -> None:
     with pytest.raises(ScryfallError, match="HTTP 503"):
         download_oracle_cards(dest, client(routes, []))
     assert dest.read_bytes() == b"old"
+
+
+def test_jsonl_download_uri_seen_live(tmp_path: Path) -> None:
+    """Scryfall's live oracle_cards object on 2026-11-24 had only ``jsonl_download_uri``."""
+    live = {
+        "object": "bulk_data",
+        "id": "27bf3214-1271-490b-bdfe-c0be6c23d02e",
+        "type": "oracle_cards",
+        "uri": f"{BULK_INDEX}/27bf3214",
+        "name": "Oracle Cards",
+        "description": "One Scryfall card object for each Oracle ID.",
+        "updated_at": "2026-11-24T10:00:00.000+00:00",
+        "compressed_size": 30000000,
+        "jsonl_download_uri": JSONL,
+    }
+    seen: list[str] = []
+    routes = {ORACLE_CARDS: lambda: httpx.Response(200, json=live), JSONL: file_response}
+    assert download_oracle_cards(tmp_path / "o.json", client(routes, seen)).read_bytes() == BODY
+    assert seen == [ORACLE_CARDS, JSONL]
