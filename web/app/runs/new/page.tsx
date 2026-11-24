@@ -26,6 +26,7 @@ function NewRun() {
   const [rules, setRules] = useState<Rules | null>(null);
   const [size, setSize] = useState(100);
   const [notify, setNotify] = useState(true);
+  const [lookAhead, setLookAhead] = useState(false);
   const [seed, setSeed] = useState("");
   const [podName, setPodName] = useState("");
   const [error, setError] = useState<unknown>(null);
@@ -85,6 +86,7 @@ function NewRun() {
       rules: custom ? { ...rules, preset: "custom" } : { preset },
       seed: seed ? Number(seed) : undefined,
       notify: size >= 1000 ? true : size === WATCH ? false : notify,
+      look_ahead: lookAhead,
       force,
     };
     try {
@@ -295,6 +297,21 @@ function NewRun() {
             Email me when it finishes
           </label>
         )}
+        <label className="flex min-h-[44px] items-start gap-2 py-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-5 w-5 shrink-0"
+            checked={lookAhead}
+            onChange={(e) => setLookAhead(e.target.checked)}
+          />
+          <span>
+            <span className="block">Deep AI (look-ahead)</span>
+            <span className="block text-xs text-ink-2">
+              The AI tries out moves before making them, so it makes far fewer mistakes. Games take about 1.6 times as
+              long.
+            </span>
+          </span>
+        </label>
         <Field label="Seed (optional)" hint="The same seed and settings replay the same games.">
           <input inputMode="numeric" value={seed} onChange={(e) => setSeed(e.target.value.replace(/\D/g, ""))} />
         </Field>

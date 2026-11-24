@@ -186,6 +186,11 @@ def ai_version(flat_mc: bool = False) -> str:
     return AI_VERSION + ("+mc" if flat_mc else "")
 
 
+def uses_flat_mc(version: str) -> bool:
+    """Whether a run with this ai_version had Forge's look-ahead on (the run table keeps only the version)."""
+    return version.endswith("+mc")
+
+
 def live_path(out_dir: Path, index: int) -> Path:
     """Where a game in progress streams its events (raw: hands included, so server-side only)."""
     return out_dir / "games" / f"{index:04d}.live.jsonl"

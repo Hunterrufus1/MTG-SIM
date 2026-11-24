@@ -59,6 +59,7 @@ export type Run = {
   notify: boolean;
   error?: string | null;
   ai_version: string;
+  look_ahead?: boolean;
   engine_version: string | null;
   created_at: string;
   started_at: string | null;
