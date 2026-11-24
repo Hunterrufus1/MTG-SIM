@@ -173,8 +173,9 @@ with those decks and patch Forge where it happens.
 ### KI-F15 · Sim · cancelling a run waited for the games in progress
 Found 2026-11-24, fixed the same day. A cancel was only noticed after a game finished, and then the
 batch waited for every game still playing (up to 10 minutes each in 4-player). The batch now checks
-for a cancel every 2 s and kills the engines playing the current games; those games aren't saved, so
-resuming the run plays them again with the same seeds.
+for a cancel every 2 s and kills the engines playing the current games; those games aren't saved. On
+the run page, a cancel press waits 5 s and asks the user to confirm if any game acted meanwhile
+(`GET /runs/{id}/activity` reports how long ago a live log was last written).
 
 ### KI-F14 · Replay · stolen cards showed on their owner's side
 Found 2026-11-24 (in KI-18), fixed the same day. A card Tinybones' controller cast from exile, or any

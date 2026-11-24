@@ -9,6 +9,9 @@ import { GameList } from "@/components/games";
 import { Button, ButtonLink, Card, ErrorNote, PageTitle, RequireUser, StatusBadge } from "@/components/ui";
 
 const ACTIVE = new Set(["queued", "running", "cancelling"]);
+const CANCEL_WAIT_MS = 5000;
+
+type Activity = { status: Run["status"]; playing: number; seconds_since_action: number | null };
 
 function RunPage({ id }: { id: string }) {
   const [run, setRun] = useState<Run | null>(null);
@@ -16,6 +19,7 @@ function RunPage({ id }: { id: string }) {
   const [error, setError] = useState<unknown>(null); // from cancel or share
   const [pollError, setPollError] = useState<unknown>(null); // from loading; cleared by the next good poll
   const [share, setShare] = useState<string | null>(null);
+  const [cancelStep, setCancelStep] = useState<null | "checking" | { playing: number; ago: number }>(null);
 
   const load = useCallback(async () => {
     try {
@@ -40,10 +44,34 @@ function RunPage({ id }: { id: string }) {
     return () => clearInterval(t);
   }, [run, load]);
 
-  async function cancel() {
+  async function stopRun() {
+    setCancelStep(null);
     try {
       setRun(await api<Run>(`/runs/${id}/cancel`, { method: "POST" }));
     } catch (e) {
+      setError(e);
+    }
+  }
+
+  // A cancel press waits a few seconds first. If the games acted during the wait, the user confirms.
+  async function cancel() {
+    if (run?.status === "queued") return stopRun(); // nothing is playing yet
+    setCancelStep("checking");
+    const started = performance.now();
+    try {
+      await new Promise((done) => setTimeout(done, CANCEL_WAIT_MS));
+      const a = await api<Activity>(`/runs/${id}/activity`);
+      const waited = (performance.now() - started) / 1000;
+      if (!ACTIVE.has(a.status) || a.status === "cancelling") {
+        setCancelStep(null); // it finished or was cancelled meanwhile
+        await load();
+      } else if (a.seconds_since_action !== null && a.seconds_since_action < waited) {
+        setCancelStep({ playing: a.playing, ago: a.seconds_since_action });
+      } else {
+        await stopRun();
+      }
+    } catch (e) {
+      setCancelStep(null);
       setError(e);
     }
   }
@@ -81,7 +109,7 @@ function RunPage({ id }: { id: string }) {
               {run.status === "queued"
                 ? `Waiting in the queue${run.queue_position ? ` (${run.queue_position} ahead)` : ""}`
                 : run.status === "cancelling"
-                  ? "Stopping after the games in progress…"
+                  ? "Stopping the games in progress…"
                   : "Playing games"}
             </span>
             <span className="tabular text-ink-2">
@@ -108,12 +136,34 @@ function RunPage({ id }: { id: string }) {
               </ButtonLink>
             )}
             <PushToggle />
-            {run.status !== "cancelling" && (
+            {run.status !== "cancelling" && cancelStep === null && (
               <Button variant="danger" onClick={cancel}>
                 Cancel run
               </Button>
             )}
+            {cancelStep === "checking" && (
+              <Button variant="danger" disabled aria-live="polite">
+                Checking whether games are still playing…
+              </Button>
+            )}
           </div>
+          {cancelStep !== null && cancelStep !== "checking" && run.status !== "cancelling" && (
+            <div className="space-y-3 rounded-md border border-critical p-3" role="alertdialog" aria-live="assertive">
+              <p className="text-sm">
+                {cancelStep.playing === 1 ? "A game is" : `${cancelStep.playing} games are`} still being played (the
+                last action was {cancelStep.ago < 1 ? "under a second" : `${Math.round(cancelStep.ago)} s`} ago). Cancel
+                anyway? The games in progress are stopped and not counted.
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <Button variant="danger" onClick={stopRun}>
+                  Yes, cancel the run
+                </Button>
+                <Button variant="secondary" onClick={() => setCancelStep(null)}>
+                  Keep running
+                </Button>
+              </div>
+            </div>
+          )}
         </Card>
       )}
 

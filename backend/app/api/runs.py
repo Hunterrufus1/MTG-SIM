@@ -190,11 +190,30 @@ def cancel_run(run_id: int, db: DB, user: CurrentUser) -> dict[str, Any]:
         run.status = "cancelled"
         run.finished_at = utcnow()
     elif run.status == "running":
-        run.status = "cancelling"  # the worker stops after the games in progress
+        run.status = "cancelling"  # the worker kills the games in progress within a couple of seconds
     elif run.status not in ("cancelling", "cancelled"):
         raise HTTPException(409, f"the run is already {run.status}")
     db.commit()
     return run_out(run)
+
+
+@router.get("/runs/{run_id}/activity")
+def get_activity(run_id: int, db: DB, user: CurrentUser, cfg: Cfg) -> dict[str, Any]:
+    """How long ago a game in progress last did something, for the cancel button: the web page waits a
+    few seconds after a cancel press and asks the user to confirm if the games are still acting."""
+    run = own_run(db, user, run_id)
+    games = run_dir(cfg, run) / "games"
+    last: float | None = None
+    playing = 0
+    for p in games.glob("*.live.jsonl") if games.is_dir() else []:
+        try:
+            mtime = p.stat().st_mtime  # each event is flushed as it happens
+        except FileNotFoundError:  # the game finished as we looked
+            continue
+        playing += 1
+        last = mtime if last is None else max(last, mtime)
+    since = None if last is None else max(0.0, datetime.now(UTC).timestamp() - last)
+    return {"status": run.status, "playing": playing, "seconds_since_action": since}
 
 
 @router.delete("/runs/{run_id}", status_code=204)

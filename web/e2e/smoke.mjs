@@ -83,7 +83,15 @@ async function run(label, viewport) {
   await noSideScroll(page, `${label} run progress`);
   await shot(page, `${label}-run`);
   await page.getByRole("button", { name: "Cancel run" }).click();
-  await page.getByText("cancel", { exact: false }).first().waitFor();
+  // the page waits 5 s, then asks to confirm if the games are still acting
+  const confirm = page.getByRole("button", { name: "Yes, cancel the run" });
+  const stopping = page.getByText(/Stopping the games in progress|cancelled/i).first();
+  await confirm.or(stopping).first().waitFor({ timeout: 30000 });
+  if (await confirm.isVisible()) {
+    await noSideScroll(page, `${label} cancel confirm`);
+    await confirm.click();
+  }
+  await stopping.waitFor();
 
   await page.goto(`${BASE}/runs`);
   await page.getByText("elves vs dragons").first().waitFor();
