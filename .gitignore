@@ -1,5 +1,6 @@
 .forge/
-runs/
+/runs/
+/backend/runs/
 data/scryfall/
 **/target/
 **/__pycache__/

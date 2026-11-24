@@ -1,0 +1,139 @@
+"""Run a batch of AI games and keep everything needed to reproduce and report it.
+
+Output folder layout:
+    run.json              decks, rules, seed, engine and AI versions, seat note
+    results.jsonl         one bridge result per game (plus index and seat_order)
+    games/NNNN.jsonl.gz   full event log per game
+    report.json           stats report (written by the CLI)
+"""
+
+from __future__ import annotations
+
+import gzip
+import json
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from app.decks.parser import ParsedDeck
+from app.engine.bridge import BridgeError, BridgePool
+from app.runs.rules import Rules
+from app.runs.seats import game_seed, seat_orders
+from app.stats.blunders import GameBlunders, detect
+from app.stats.cards import CardUsage, card_usage
+
+# Bump on every AI change (profile, patch, bridge decision code). Reports compare same-version runs.
+AI_VERSION = "forge-default-1"
+
+
+@dataclass
+class GameRecord:
+    index: int
+    seed: int
+    seat_order: list[int]
+    result: dict[str, Any] | None
+    error: str | None
+    log_path: Path | None
+    blunders: GameBlunders | None = None
+    cards: CardUsage | None = None
+
+
+@dataclass
+class BatchResult:
+    out_dir: Path
+    records: list[GameRecord] = field(default_factory=list)
+    seat_note: str | None = None
+    engine_version: str = ""
+    wall_seconds: float = 0.0
+
+    @property
+    def finished(self) -> list[GameRecord]:
+        return [r for r in self.records if r.result is not None]
+
+
+def run_batch(
+    pool: BridgePool,
+    decks: Sequence[ParsedDeck],
+    rules: Rules,
+    games: int,
+    seed: int,
+    out_dir: Path,
+    ai_profile: str = "",
+    progress: Callable[[int, int, GameRecord], None] | None = None,
+) -> BatchResult:
+    players = len(decks)
+    plan = seat_orders(players, games)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "games").mkdir(exist_ok=True)
+    bridge_decks = [d.to_bridge() for d in decks]
+    (out_dir / "run.json").write_text(
+        json.dumps(
+            {
+                "format": "4p" if players == 4 else "1v1",
+                "games": games,
+                "seed": seed,
+                "rules": rules.to_json(),
+                "decks": bridge_decks,
+                "ai_version": AI_VERSION,
+                "ai_profile": ai_profile,
+                "engine_version": pool.engine_version,
+                "seat_note": plan.note,
+            },
+            indent=2,
+        )
+    )
+
+    requests = []
+    for i, order in enumerate(plan.orders):
+        requests.append(
+            {
+                "game_id": f"{i:04d}",
+                "decks": bridge_decks,
+                "seat_order": order,
+                "rules": rules.to_bridge(),
+                "seed": game_seed(seed, i),
+                "ai_profile": [ai_profile] * players,
+            }
+        )
+
+    logs: dict[str, list[dict[str, Any]]] = {}
+
+    def sink_for(req: dict[str, Any]) -> Callable[[dict[str, Any]], None]:
+        buf: list[dict[str, Any]] = []
+        logs[req["game_id"]] = buf
+        return buf.append
+
+    result = BatchResult(out_dir, seat_note=plan.note, engine_version=pool.engine_version)
+    start = time.monotonic()
+    with (out_dir / "results.jsonl").open("w") as results_file:
+        for done, (req, res) in enumerate(pool.map_games(requests, sink_for), start=1):
+            gid = req["game_id"]
+            events = logs.pop(gid, [])
+            idx = int(gid)
+            log_path = out_dir / "games" / f"{gid}.jsonl.gz"
+            with gzip.open(log_path, "wt", encoding="utf-8") as f:
+                for ev in events:
+                    f.write(json.dumps(ev, separators=(",", ":")) + "\n")
+            if isinstance(res, BridgeError):
+                rec = GameRecord(idx, req["seed"], req["seat_order"], None, str(res), log_path)
+            else:
+                res = {**res, "index": idx, "seat_order": req["seat_order"]}
+                results_file.write(json.dumps(res) + "\n")
+                results_file.flush()
+                commanders = [decks[slot].commanders for slot in req["seat_order"]]
+                rec = GameRecord(
+                    idx, req["seed"], req["seat_order"], res, None, log_path, detect(events),
+                    card_usage(events, commanders),
+                )
+            result.records.append(rec)
+            if progress:
+                progress(done, games, rec)
+    result.wall_seconds = time.monotonic() - start
+    return result
+
+
+def read_log(path: Path) -> list[dict[str, Any]]:
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        return [json.loads(line) for line in f]
