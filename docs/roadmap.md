@@ -31,6 +31,8 @@ Added since:
   - Free-text notes: shown on the deck page only; the AI can't use them.
   - Built so far (step 3): up to two **themes** per deck (tokens, +1/+1 counters, reanimator, storm, voltron, aristocrats, spellslinger, landfall, artifacts, tribal, stax, discard, lifegain; John asked for the more specific ones on 2026-11-24) and **card tags** (cast early, key card, keep, sacrifice first), edited in "How the AI plays it" on the deck page. Run pages say which decks played with hints. Next: mulligan rules and win conditions.
   - Each hint the AI reads needs a test showing it changes play, and bumps `AI_VERSION`. Reports say which runs used hints, so stats with and without hints aren't mixed.
+- **Threat scoring** (step 4). One public score per player each turn (board, hand size, life, combo pieces in play, commander damage dealt), used for removal, counterspells, board wipes and evasive attackers (the rest of an attack keeps Forge's choice of player, plus commander damage and lethal in reach); shown on the replay board. Hand-tuned weights; see `docs/forge-notes.md`. Benchmark: missed lethal down a third, games 13% faster, other blunders unchanged.
+- **Step 5 also covers** the rest of the deck hints: mulligan rules, win conditions, and free-text notes on a deck (John, 2026-11-24). Notes are shown on the deck page only; the AI can't read them.
 - **Deep AI option** (John, 2026-11-24). Forge's Monte Carlo look-ahead had been off in every run. It's now a "Deep AI (look-ahead)" checkbox on the new-run page, off by default because games take longer. Runs with it get `+mc` on their `ai_version`, so they aren't mixed with plain runs. Benchmark numbers for both are in `data/benchmarks/`.
 
 ## Phase 5: go live with a local runner
@@ -46,6 +48,7 @@ John's choice (2026-11-24): the site is hosted for free and plays only small sha
 
 ## Phase 7: later
 
+- **A deck's game plan in the owner's own words, followed by the AI** (John, 2026-11-24). Example: "get Tinybones out, empty opponents' hands, steal their cards, win by drain". Not now: a phase-based plan builder and fixed goal sentences were turned down, and turning text into AI settings needs a language model, which isn't free yet. Revisit once the local runner exists (a small model on the user's computer could do it). Until then, themes, card tags, mulligan rules, win conditions and notes cover it.
 From the plan:
 - Deck version A/B comparisons, pod history.
 - ~~Desktop local runner~~: moved up to Phase 5.

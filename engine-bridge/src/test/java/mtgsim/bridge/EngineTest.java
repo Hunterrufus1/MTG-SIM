@@ -235,4 +235,49 @@ class EngineTest {
         }
         assertTrue(changed > 0, "hints changed none of 4 games");
     }
+
+    static GameRunner.Request pod(long seed) {
+        GameRunner.Request r = new GameRunner.Request();
+        r.gameId = "pod-" + seed;
+        r.decks.add(precon("Elven Empire [KHC] [2021].dck"));
+        r.decks.add(precon("Arcane Wizardry [C17] [2017].dck"));
+        r.decks.add(precon("Draconic Domination [C17] [2017].dck"));
+        r.decks.add(precon("Death Toll [DSC] [2024].dck"));
+        r.seatOrder = List.of(0, 1, 2, 3);
+        r.seed = seed;
+        return r;
+    }
+
+    @Test
+    void threatScoresAreLoggedEachTurn() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        GameRunner.Request req = pod(3);
+        req.rules.turnCap = 2;
+        List<ObjectNode> events = new ArrayList<>();
+        new GameRunner().run(req, events::add);
+        ObjectNode first = events.stream().filter(e -> e.get("type").asText().equals("turn_start")).findFirst().get();
+        assertEquals(4, first.get("threats").size());
+        for (int seat = 0; seat < 4; seat++) {
+            // 40 life and a seven-card hand are worth 60 + 105 before anything is on the battlefield
+            assertTrue(first.get("threats").get(String.valueOf(seat)).asInt() >= 120, first.toString());
+        }
+    }
+
+    @Test
+    void threatScoringChangesPlay() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Same seeds with threat scoring off and on: whom the AI attacks and what it removes must differ somewhere.
+        int changed = 0;
+        for (long seed = 1; seed <= 3; seed++) {
+            GameRunner.Request off = pod(seed);
+            off.rules.turnCap = 7;
+            off.rules.aiThreatScoring = false;
+            GameRunner.Request on = pod(seed);
+            on.rules.turnCap = 7;
+            if (!play(off).equals(play(on))) {
+                changed++;
+            }
+        }
+        assertTrue(changed > 0, "threat scoring changed none of 3 games");
+    }
 }

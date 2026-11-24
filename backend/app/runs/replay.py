@@ -33,6 +33,8 @@ class _Board:
         self.tapped: set[int] = set()
         self.attacking: set[int] = set()
         self.power: dict[int, int] = {}
+        # each player's threat score at the start of the turn (public information: board, hand size, life)
+        self.threat: dict[str, int] = {}
         self._next_fake = -1_000_000
         # Commanders start in the command zone with no event; they get their real id when they first move.
         self._waiting: dict[tuple[int, str], int] = {}
@@ -185,6 +187,9 @@ class _Board:
         elif kind == "turn_start":
             self.attacking.clear()
             self.tapped.clear()
+            threats = e.get("threats")
+            if isinstance(threats, dict):
+                self.threat = {str(k): int(v) for k, v in threats.items()}
         elif kind == "life_change" and not state.get("life"):
             seat = e.get("seat")
             if isinstance(seat, int) and 0 <= seat < len(self.life):
@@ -208,6 +213,7 @@ class _Board:
             "tapped": sorted(self.tapped & on_board),
             "attacking": sorted(self.attacking & on_board),
             "power": {str(k): v for k, v in self.power.items() if k in on_board},
+            "threat": dict(self.threat),
         }
 
 

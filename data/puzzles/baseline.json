@@ -4,9 +4,15 @@
     "lethal-01-alpha-strike",
     "lethal-02-pump-spell",
     "lethal-03-burn-face",
+    "lethal-04-pick-the-open-player",
     "lethal-05-fly-over",
     "must-answer-01-kill-the-wurm",
-    "must-answer-02-multiplayer-threat"
+    "must-answer-02-multiplayer-threat",
+    "must-answer-03-bounce-the-flier",
+    "threat-01-attack-the-leader",
+    "threat-02-blade-the-leader",
+    "threat-03-fly-over-the-leader",
+    "threat-04-wipe-for-the-leader"
   ],
   "note": "Puzzles expected to pass. CI fails if one of these regresses; add new passes here."
 }

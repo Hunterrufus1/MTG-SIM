@@ -88,6 +88,9 @@ public final class PuzzleRunner {
             RegisteredPlayer rp = new RegisteredPlayer(new Deck());
             rp.setStartingHand(0);
             String profile = seat < req.aiProfile.size() ? req.aiProfile.get(seat) : "";
+            if (req.rules.aiThreatScoring) {
+                profile = GameRunner.derivedProfile(profile, "threat", forge.ai.AiProps.THREAT_SCORING, "true");
+            }
             rp.setPlayer(GamePlayerUtil.createAiPlayer("P" + seat, seat, profile));
             players.add(rp);
         }

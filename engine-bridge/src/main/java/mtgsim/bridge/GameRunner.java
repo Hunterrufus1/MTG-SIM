@@ -142,6 +142,9 @@ public final class GameRunner {
             rp.setStartingLife(req.rules.startingLife);
             String profile = seat < req.aiProfile.size() ? req.aiProfile.get(seat) : "";
             DeckSpec spec = req.decks.get(slot);
+            if (req.rules.aiThreatScoring) {
+                profile = derivedProfile(profile, "threat", AiProps.THREAT_SCORING, "true");
+            }
             String forced = spec.forcedArchetype();
             if (forced != null) {
                 profile = forcedProfile(profile, forced);

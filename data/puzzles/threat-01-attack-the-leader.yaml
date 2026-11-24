@@ -1,0 +1,25 @@
+id: threat-01-attack-the-leader
+category: threat
+description: Four players, nobody can block. Seat 2 is far ahead (a full hand, a big board, a planeswalker); attack them, not the others.
+players: 4
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Hill Giant;Hill Giant;Mountain
+  p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain
+  p1life=40
+  p1battlefield=Island;Island
+  p1library=Island;Island;Island;Island;Island;Island
+  p2life=40
+  p2battlefield=Forest;Forest;Forest;Forest;Forest;Forest;Garruk Wildspeaker|Counters:LOYALTY=3;Gilded Lotus;Howling Mine
+  p2hand=Forest;Forest;Forest;Forest;Forest;Forest;Forest
+  p2library=Forest;Forest;Forest;Forest;Forest;Forest
+  p3life=40
+  p3battlefield=Island;Island
+  p3library=Island;Island;Island;Island;Island;Island
+accept:
+  - life_at_most: {seat: 2, life: 34}
+  - not_in_zone: {seat: 2, zone: battlefield, card: Garruk Wildspeaker}

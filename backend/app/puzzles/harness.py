@@ -4,7 +4,7 @@ A puzzle (``data/puzzles/*.yaml``) sets up a board with Forge's GameState keys, 
 given number of turns, and passes when the final state meets any one accepted answer:
 
     id: lethal-01
-    category: lethal            # lethal | must_answer | hold_up
+    category: lethal            # lethal | must_answer | hold_up | threat
     description: Swing with everything for exactly lethal.
     players: 2
     seat: 0                     # the seat being tested
@@ -34,7 +34,7 @@ import yaml
 
 from app.engine.bridge import Bridge, BridgeError
 
-CATEGORIES = ("lethal", "must_answer", "hold_up")
+CATEGORIES = ("lethal", "must_answer", "hold_up", "threat")
 _CHECKS = {"eliminated", "win", "survives", "life_at_most", "in_zone", "not_in_zone"}
 
 

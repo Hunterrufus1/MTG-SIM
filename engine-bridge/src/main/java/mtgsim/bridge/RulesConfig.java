@@ -50,6 +50,10 @@ public final class RulesConfig {
     @JsonProperty("ai_flat_mc")
     public boolean aiFlatMc = false;
 
+    /** Our threat score (Forge patch 0005) for whom to attack, what to remove and what to counter. On by default. */
+    @JsonProperty("ai_threat_scoring")
+    public boolean aiThreatScoring = true;
+
     @JsonProperty("ai_timeout_s")
     public int aiTimeoutSeconds = 60;
 
