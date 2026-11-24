@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type Report, type Run } from "@/lib/api";
 import { ReportView } from "@/components/report";
 import { PushToggle } from "@/components/push";
+import { GameList } from "@/components/games";
 import { Button, Card, ErrorNote, PageTitle, RequireUser, StatusBadge } from "@/components/ui";
 
 const ACTIVE = new Set(["queued", "running", "cancelling"]);
@@ -130,6 +131,8 @@ function RunPage({ id }: { id: string }) {
       )}
 
       {rep && <ReportView rep={rep} />}
+
+      {done > 0 && <GameList apiBase={`/runs/${id}`} linkBase={`/runs/${id}`} decks={run.decks} />}
 
       <p className="text-xs text-muted">
         Seed {run.seed} · AI {run.ai_version} · engine {run.engine_version ?? "–"} · life {run.rules.starting_life},
