@@ -86,6 +86,22 @@ Found 2026-11-23, Phase 1. A game ended by the turn cap, `max_seconds` (600 s), 
 bridge error counts as a draw. The `end_reason` field in the report tells these apart, but a slow host
 could turn real games into timeout "draws". In the first 100-game run all 100 games ended in a win.
 
+### KI-12 · Sim · Moxfield and Archidekt import never run against the live sites
+Found 2026-11-24, Phase 2. The build sandbox can't reach either site, so the importers are tested only
+with fixture JSON shaped like their current responses. Both endpoints are unofficial, and Moxfield
+often blocks server requests. Pasting the list always works as a fallback. To do: try real links once
+the site is hosted.
+
+### KI-13 · Sim · a run is stuck "running" if its worker dies mid-run
+Found 2026-11-24, Phase 2. If the worker process is killed (a deploy, out of memory), its run stays
+`running` and nothing picks it up. To do: a heartbeat column and a sweep that requeues runs whose
+worker went quiet, continuing from the games already saved.
+
+### KI-14 · Stats · partial reports rebuild from every saved game
+Found 2026-11-24, Phase 2. While a run is going, each request to the progress page rebuilds the
+report from all games so far. That's fine at 1,000 games, but it should be cached if many people
+watch runs at once.
+
 ## Fixed
 
 ### KI-F1 · Forge AI · nondeterministic attacker order
@@ -112,6 +128,11 @@ match. The parser now strips it.
 Found and fixed 2026-11-24, Phase 1. The `runs/` ignore rule, meant for batch output, also matched
 `backend/app/runs/`, so CI couldn't import it. The rule is now anchored to `/runs/` and
 `/backend/runs/` (PR #3, merged).
+
+### KI-F8 · Sim · worker failed to start its engine pool
+Found and fixed 2026-11-24, Phase 2. The first real run through the API failed because the bridge log
+folder didn't exist yet. The worker now creates it. The failure path itself worked: the run was marked
+failed and the user was emailed.
 
 ### KI-F7 · Build/CI · Forge poms unresolvable outside Forge's build
 Found and fixed 2026-11-23, Phase 1. Forge's installed poms keep a literal `${revision}`.
