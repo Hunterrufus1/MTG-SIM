@@ -96,6 +96,9 @@ public final class GameRunner {
         }
         for (DeckSpec d : req.decks) {
             d.forcedArchetype(); // rejects an unknown archetype before the game starts
+            if (d.hints != null) {
+                d.hints.validate();
+            }
         }
 
         // The game thread owns the random stream; seed it there before anything draws from it.
@@ -138,9 +141,14 @@ public final class GameRunner {
             RegisteredPlayer rp = RegisteredPlayer.forCommander(forgeDecks.get(slot));
             rp.setStartingLife(req.rules.startingLife);
             String profile = seat < req.aiProfile.size() ? req.aiProfile.get(seat) : "";
-            String forced = req.decks.get(slot).forcedArchetype();
+            DeckSpec spec = req.decks.get(slot);
+            String forced = spec.forcedArchetype();
             if (forced != null) {
                 profile = forcedProfile(profile, forced);
+            }
+            String strategies = spec.hints == null ? null : spec.hints.forgeStrategies();
+            if (strategies != null) {
+                profile = derivedProfile(profile, "themes", AiProps.FLAT_MC_COMMANDER_STRATEGIES, strategies);
             }
             rp.setPlayer(GamePlayerUtil.createAiPlayer("Seat" + seat + "-" + req.decks.get(slot).name, seat, profile));
             players.add(rp);
@@ -160,6 +168,16 @@ public final class GameRunner {
 
         EventLogger logger = new EventLogger(game, req.rules, seatByPlayerId, events);
         game.subscribeToEvents(logger);
+        Map<Player, DeckHints> hintsOf = new HashMap<>();
+        for (Player p : game.getRegisteredPlayers()) {
+            DeckHints h = req.decks.get(req.seatOrder.get(seatOf.get(p.getRegisteredPlayer()))).hints;
+            if (h != null && !h.isEmpty()) {
+                hintsOf.put(p, h);
+            }
+        }
+        if (!hintsOf.isEmpty()) {
+            game.subscribeToEvents(new HintsAtStart(hintsOf));
+        }
 
         long start = System.nanoTime();
         String endReason = null;
@@ -323,9 +341,44 @@ public final class GameRunner {
 
     /** A profile like {@code base} whose deck plan is forced to {@code archetype} (Forge's FLAT_MC_DECK_PLAN). */
     static String forcedProfile(String base, String archetype) {
+        return derivedProfile(base, "plan", AiProps.FLAT_MC_DECK_PLAN, archetype);
+    }
+
+    /** A profile like {@code base} with one setting changed, named {@code base+key=value}. */
+    static String derivedProfile(String base, String key, AiProps prop, String value) {
         String from = base == null || base.isEmpty() ? "Default" : base;
-        String name = from + "+plan=" + archetype;
-        AiProfileUtil.registerDerivedProfile(name, from, Map.of(AiProps.FLAT_MC_DECK_PLAN, archetype));
+        String name = from + "+" + key + "=" + value;
+        AiProfileUtil.registerDerivedProfile(name, from, Map.of(prop, value));
         return name;
+    }
+
+    /** Puts each deck's hints on its cards when the game starts, before mulligans (the event fires on the game thread). */
+    public static final class HintsAtStart {
+        private final Map<Player, DeckHints> hintsOf;
+
+        HintsAtStart(Map<Player, DeckHints> hintsOf) {
+            this.hintsOf = hintsOf;
+        }
+
+        @com.google.common.eventbus.Subscribe
+        public void receive(forge.game.event.GameEvent ev) {
+            if (ev instanceof forge.game.event.GameEventGameStarted) {
+                hintsOf.forEach((p, h) -> h.apply(p));
+            } else if (ev instanceof forge.game.event.GameEventCardChangeZone e && e.card() != null) {
+                // Forge rebuilds a card from its script on every zone change, which drops settings put on it at
+                // run time, so put them back on the card in its new zone.
+                forge.game.card.Card c = null;
+                for (Player p : hintsOf.keySet()) {
+                    c = p.getGame().findById(e.card().getId());
+                    break;
+                }
+                if (c != null) {
+                    DeckHints h = hintsOf.get(c.getOwner());
+                    if (h != null) {
+                        h.applyTo(c);
+                    }
+                }
+            }
+        }
     }
 }

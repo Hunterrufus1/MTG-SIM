@@ -23,3 +23,40 @@ export function planText(plan: DeckPlan | null | undefined): string | null {
   if (plan.forced) return `${label} (set by you)`;
   return plan.strategies.length ? `${label} (${plan.strategies.join(", ")})` : label;
 }
+
+// Deck themes (at most two) and tags on single cards: the deck owner's hints to the AI.
+
+export type DeckHints = { themes: string[]; cards: Record<string, string[]> };
+
+export const MAX_THEMES = 2;
+
+export const THEMES: { id: string; label: string; text: string }[] = [
+  { id: "tokens", label: "Tokens", text: "makes lots of creature tokens" },
+  { id: "counters", label: "+1/+1 counters", text: "grows creatures with counters" },
+  { id: "reanimator", label: "Reanimator", text: "fills the graveyard and brings creatures back" },
+  { id: "storm", label: "Storm", text: "chains many spells in one turn" },
+  { id: "voltron", label: "Voltron", text: "suits up one creature with equipment and auras" },
+  { id: "aristocrats", label: "Aristocrats", text: "sacrifices creatures for value" },
+  { id: "spellslinger", label: "Spellslinger", text: "casts instants and sorceries" },
+  { id: "landfall", label: "Landfall", text: "plays extra lands for triggers" },
+  { id: "artifacts", label: "Artifacts", text: "builds around artifacts and treasure" },
+  { id: "tribal", label: "Tribal", text: "plays creatures that share the commander's type" },
+  { id: "stax", label: "Stax", text: "locks opponents out of casting and attacking" },
+  { id: "discard", label: "Discard", text: "makes opponents discard" },
+  { id: "lifegain", label: "Lifegain", text: "gains life and gets paid for it" },
+];
+
+export const TAGS: { id: string; label: string; text: string }[] = [
+  { id: "cast_early", label: "Cast early", text: "cast it as soon as it can" },
+  { id: "key", label: "Key card", text: "worth more, never discarded by choice" },
+  { id: "keep", label: "Keep", text: "never discarded by choice" },
+  { id: "sacrifice_first", label: "Sacrifice first", text: "the first thing to sacrifice" },
+];
+
+export function themeLabel(id: string): string {
+  return THEMES.find((t) => t.id === id)?.label ?? id;
+}
+
+export function tagLabel(id: string): string {
+  return TAGS.find((t) => t.id === id)?.label ?? id;
+}

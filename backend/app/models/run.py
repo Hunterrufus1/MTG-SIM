@@ -56,6 +56,8 @@ class RunDeck(Base):
     name: Mapped[str] = mapped_column(String(200))  # deck name at run time, for reports
     # the deck type its owner set (deck hints), passed to Forge; None lets Forge work it out
     archetype_override: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    # themes and card tags its owner set (deck hints) when the run started; None when there were none
+    hints: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # Forge's read of the deck in this run: {archetype, strategies, combos, forced}, from the first game
     plan: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 

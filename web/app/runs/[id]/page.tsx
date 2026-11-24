@@ -112,6 +112,15 @@ function RunPage({ id }: { id: string }) {
             .join(" · ")}
         </p>
       )}
+      {run.uses_hints && (
+        <p className="text-sm text-ink-2">
+          Played with your deck hints:{" "}
+          {run.decks
+            .filter((d) => d.archetype_override || d.hints)
+            .map((d) => d.name)
+            .join(", ")}
+        </p>
+      )}
 
       {ACTIVE.has(run.status) && (
         <Card className="space-y-3">

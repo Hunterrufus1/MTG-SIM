@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.decks import RulesIn, check_deck, own_deck, rules_from
+from app.api.decks import RulesIn, check_deck, deck_hints, own_deck, rules_from
 from app.api.deps import DB, Cards, Cfg, CurrentUser, new_token
 from app.config import Settings
 from app.models import DeckVersion, Game, Run, RunDeck, RunStats, ShareLink, User
@@ -59,6 +59,12 @@ class RunIn(BaseModel):
     force: bool = False  # start even if decks have validation errors
 
 
+def run_hints(hints: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The themes and card tags a run passes to the engine, or None when the deck has none."""
+    h = deck_hints(hints)
+    return h if h["themes"] or h["cards"] else None
+
+
 def run_out(run: Run) -> dict[str, Any]:
     return {
         "id": run.id,
@@ -74,6 +80,7 @@ def run_out(run: Run) -> dict[str, Any]:
                 "name": rd.name,
                 "deck_version_id": rd.deck_version_id,
                 "archetype_override": rd.archetype_override,
+                "hints": rd.hints,
                 "plan": rd.plan,
             }
             for rd in run.decks
@@ -83,6 +90,7 @@ def run_out(run: Run) -> dict[str, Any]:
         "notify": run.notify,
         "error": run.error,
         "ai_version": run.ai_version,
+        "uses_hints": any(rd.hints or rd.archetype_override for rd in run.decks),
         "look_ahead": uses_flat_mc(run.ai_version),
         "engine_version": run.engine_version,
         "created_at": run.created_at.isoformat(),
@@ -151,6 +159,7 @@ def start_run(
                 slot=slot,
                 name=name,
                 archetype_override=(d.hints or {}).get("archetype"),
+                hints=run_hints(d.hints),
             )
         )
     db.add(run)

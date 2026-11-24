@@ -16,6 +16,8 @@ public final class DeckSpec {
      * midrange. Null or empty lets Forge work it out.
      */
     public String archetype;
+    /** Themes and card tags from the deck's owner; null or empty changes nothing. */
+    public DeckHints hints;
 
     static final List<String> ARCHETYPES =
             List.of("aggro", "burn", "control", "combo", "ramp", "lands", "midrange");

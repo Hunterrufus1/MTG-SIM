@@ -13,7 +13,7 @@ from app.api.deps import DB, Cards, CurrentUser, http_client
 from app.cards.scryfall import CardIndex
 from app.decks.importers import ImportError_, fetch_deck
 from app.decks.parser import ParsedDeck, parse_decklist
-from app.decks.plan import Archetype
+from app.decks.plan import MAX_THEMES, Archetype, Tag, Theme
 from app.decks.validate import Validation, use_oracle_names, validate_deck
 from app.models import Deck, DeckCard, DeckVersion, Pod, PodDeck, RunDeck, User
 from app.models.base import utcnow
@@ -120,10 +120,17 @@ def deck_out(d: Deck, full: bool = False) -> dict[str, Any]:
         "version_id": d.versions[-1].id if d.versions else None,
         "updated_at": d.updated_at.isoformat(),
         "archetype_override": (d.hints or {}).get("archetype"),
+        "hints": deck_hints(d.hints),
     }
     if full:
         out["cards"] = [{"name": c.card_name, "qty": c.quantity} for c in d.cards]
     return out
+
+
+def deck_hints(hints: dict[str, Any] | None) -> dict[str, Any]:
+    """The themes and card tags of a deck's hints (the archetype is reported on its own)."""
+    h = hints or {}
+    return {"themes": list(h.get("themes", [])), "cards": dict(h.get("cards", {}))}
 
 
 def _set_cards(db: Session, d: Deck, deck: ParsedDeck) -> None:
@@ -185,11 +192,18 @@ def forge_plan(db: Session, d: Deck) -> dict[str, Any] | None:
     return next((dict(rd.plan) for rd in rows if rd.plan and not rd.plan.get("forced")), None)
 
 
+class HintsIn(BaseModel):
+    themes: list[Theme] = Field(default_factory=list, max_length=MAX_THEMES)
+    cards: dict[str, list[Tag]] = Field(default_factory=dict, max_length=200)
+
+
 class DeckPatch(BaseModel):
     name: str | None = Field(default=None, max_length=200)
     text: str | None = Field(default=None, max_length=50_000)
     # force the deck type Forge plays it as; "" goes back to letting Forge work it out
     archetype: Archetype | Literal[""] | None = None
+    # themes and card tags; replaces the deck's earlier ones
+    hints: HintsIn | None = None
 
 
 @router.patch("/decks/{deck_id}")
@@ -199,6 +213,19 @@ def update_deck(deck_id: int, body: DeckPatch, db: DB, user: CurrentUser, cards:
     renamed: list[dict[str, str]] = []
     if body.name:
         d.name = body.name
+    if body.hints is not None:
+        in_deck = set(d.commanders) | {c.card_name for c in d.cards}
+        unknown = sorted(n for n in body.hints.cards if n not in in_deck)
+        if unknown:
+            raise HTTPException(422, f"not in this deck: {', '.join(unknown)}")
+        tagged = {n: sorted(set(tags)) for n, tags in body.hints.cards.items() if tags}
+        themes = list(dict.fromkeys(body.hints.themes))
+        d.hints = {
+            **{k: v for k, v in (d.hints or {}).items() if k not in ("themes", "cards")},
+            **({"themes": themes} if themes else {}),
+            **({"cards": tagged} if tagged else {}),
+        }
+        d.updated_at = utcnow()
     if body.archetype is not None:
         hints = {k: v for k, v in (d.hints or {}).items() if k != "archetype"}
         if body.archetype:

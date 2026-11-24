@@ -162,7 +162,9 @@ public final class EventLogger {
         n.put("seat", seat(p.getView()));
         n.put("archetype", plan.archetype.name().toLowerCase(java.util.Locale.ROOT));
         // set by the deck's owner (GameRunner.forcedProfile) rather than worked out by Forge
-        n.put("forced", p.getLobbyPlayer() instanceof forge.ai.LobbyPlayerAi lp && lp.getAiProfile().contains("+plan="));
+        String profile = p.getLobbyPlayer() instanceof forge.ai.LobbyPlayerAi lp ? lp.getAiProfile() : "";
+        n.put("forced", profile.contains("+plan="));
+        n.put("themes_forced", profile.contains("+themes="));
         ArrayNode strategies = n.putArray("strategies");
         for (CommanderPlan.Strategy s : plan.commander.getStrategies()) {
             strategies.add(s.name().toLowerCase(java.util.Locale.ROOT));

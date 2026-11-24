@@ -33,6 +33,7 @@ def run_decks(session: Session, run: Run) -> list[ParsedDeck]:
         d = deck_from_snapshot(dv.snapshot)
         d.name = rd.name
         d.archetype = rd.archetype_override
+        d.hints = rd.hints
         out.append(d)
     return out
 

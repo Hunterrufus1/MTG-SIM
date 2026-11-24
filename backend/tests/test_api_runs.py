@@ -251,3 +251,43 @@ def test_archetype_override_reaches_forge_and_plans_are_kept(env: Env) -> None:
     # clearing the override: later runs let Forge choose again
     assert c.patch(f"/decks/{ids[0]}", json={"archetype": ""}).json()["archetype_override"] is None
     assert start(c, ids, games=10).json()["decks"][0]["archetype_override"] is None
+
+
+def test_deck_hints_are_saved_and_reach_the_engine(env: Env) -> None:
+    c = env.sign_in()
+    ids = make_decks(c)
+    deck = c.get(f"/decks/{ids[0]}").json()
+    card = deck["cards"][0]["name"]
+    assert deck["hints"] == {"themes": [], "cards": {}}
+
+    bad = [
+        {"themes": ["tempo"]},
+        {"themes": ["tokens", "counters", "storm"]},
+        {"cards": {card: ["protect"]}},
+        {"cards": {"Not In This Deck": ["key"]}},
+    ]
+    for hints in bad:
+        assert c.patch(f"/decks/{ids[0]}", json={"hints": hints}).status_code == 422, hints
+
+    hints = {
+        "themes": ["tokens", "lifegain"],
+        "cards": {card: ["key", "cast_early", "key"], deck["commanders"][0]: []},
+    }
+    got = c.patch(f"/decks/{ids[0]}", json={"hints": hints, "archetype": "aggro"}).json()
+    assert got["hints"] == {"themes": ["tokens", "lifegain"], "cards": {card: ["cast_early", "key"]}}
+    assert got["archetype_override"] == "aggro"
+
+    run = start(c, ids, games=10).json()
+    assert run["uses_hints"] is True
+    assert run["decks"][0]["hints"] == got["hints"] and run["decks"][1]["hints"] is None
+    pool = GamePool()
+    assert play(env, run["id"], pool) == "finished"
+    sent = [r["decks"][0] for r in pool.requests]
+    assert all(d["hints"] == got["hints"] for d in sent)
+    assert all("hints" not in r["decks"][1] for r in pool.requests)
+
+    # editing the deck's hints later doesn't change the run that already used them
+    c.patch(f"/decks/{ids[0]}", json={"hints": {"themes": [], "cards": {}}, "archetype": ""})
+    assert c.get(f"/decks/{ids[0]}").json()["hints"] == {"themes": [], "cards": {}}
+    assert c.get(f"/runs/{run['id']}").json()["decks"][0]["hints"] == got["hints"]
+    assert start(c, ids, games=10).json()["uses_hints"] is False
