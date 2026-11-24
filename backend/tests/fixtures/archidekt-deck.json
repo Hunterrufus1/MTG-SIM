@@ -1,0 +1,18 @@
+{
+  "id": 123456,
+  "name": "Goblins",
+  "categories": [
+    {"name": "Commander", "includedInDeck": true},
+    {"name": "Creature", "includedInDeck": true},
+    {"name": "Land", "includedInDeck": true},
+    {"name": "Maybeboard", "includedInDeck": false},
+    {"name": "Wishlist", "includedInDeck": false}
+  ],
+  "cards": [
+    {"quantity": 1, "categories": ["Commander"], "card": {"oracleCard": {"name": "Krenko, Mob Boss"}}},
+    {"quantity": 1, "categories": ["Creature"], "card": {"oracleCard": {"name": "Goblin Matron"}}},
+    {"quantity": 98, "categories": ["Land"], "card": {"oracleCard": {"name": "Mountain"}}},
+    {"quantity": 1, "categories": ["Maybeboard"], "card": {"oracleCard": {"name": "Goblin Rabblemaster"}}},
+    {"quantity": 1, "categories": ["Wishlist"], "card": {"oracleCard": {"name": "Goblin Lackey"}}}
+  ]
+}

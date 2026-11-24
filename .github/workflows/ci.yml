@@ -11,6 +11,18 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: mtgsim
+          POSTGRES_PASSWORD: mtgsim
+          POSTGRES_DB: mtgsim
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U mtgsim" --health-interval 5s --health-retries 10
+    env:
+      MTGSIM_DATABASE_URL: postgresql+psycopg://mtgsim:mtgsim@localhost:5432/mtgsim
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,6 +33,8 @@ jobs:
       - run: ruff format --check .
       - run: mypy
       - run: pytest -q
+      # migrations apply, roll back, and match the models
+      - run: alembic upgrade head && alembic downgrade base && alembic upgrade head && alembic check
 
   engine:
     # Builds pinned Forge with our patches, then the bridge, then runs the engine tests and puzzles.

@@ -12,10 +12,15 @@ dependencies = [
     "sqlalchemy>=2.0",
     "alembic>=1.13",
     "psycopg[binary]>=3.1",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "rq>=2.0",
+    "redis>=5.0",
+    "pywebpush>=2.0",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10", "types-PyYAML"]
+dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10", "types-PyYAML", "fakeredis>=2.20"]
 
 [project.scripts]
 mtgsim = "app.cli:main"
@@ -43,7 +48,7 @@ strict = true
 packages = ["app"]
 
 [[tool.mypy.overrides]]
-module = ["scipy.*", "yaml"]
+module = ["scipy.*", "yaml", "pywebpush", "py_vapid", "rq.*", "fakeredis"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -47,6 +47,7 @@ class BatchResult:
     seat_note: str | None = None
     engine_version: str = ""
     wall_seconds: float = 0.0
+    stopped: bool = False
 
     @property
     def finished(self) -> list[GameRecord]:
@@ -62,7 +63,10 @@ def run_batch(
     out_dir: Path,
     ai_profile: str = "",
     progress: Callable[[int, int, GameRecord], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> BatchResult:
+    """Play the games. ``should_stop`` is checked after each game; when it returns True the batch stops
+    (games already running finish, the rest are skipped) and ``BatchResult.stopped`` is set."""
     players = len(decks)
     plan = seat_orders(players, games)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -136,6 +140,9 @@ def run_batch(
             result.records.append(rec)
             if progress:
                 progress(done, games, rec)
+            if should_stop is not None and done < games and should_stop():
+                result.stopped = True
+                break
     result.wall_seconds = time.monotonic() - start
     return result
 
