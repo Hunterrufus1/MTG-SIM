@@ -42,6 +42,20 @@ class BridgeConfig:
         return cls(Path(jar), Path(assets), os.environ.get("MTGSIM_JAVA", "java"), opts)
 
 
+_NOISE = ("was not assigned to any set", "dated in the future", "Read cards:")
+
+
+def stderr_tail(path: Path | None, lines: int = 5, limit: int = 600) -> str:
+    """The last few meaningful lines of a bridge's stderr log (Forge's card-loading chatter left out)."""
+    if path is None or not path.exists():
+        return ""
+    with path.open("rb") as f:
+        f.seek(max(0, f.seek(0, 2) - 64_000))
+        text = f.read().decode("utf-8", "replace")
+    kept = [ln.strip() for ln in text.splitlines() if ln.strip() and not any(n in ln for n in _NOISE)]
+    return " | ".join(kept[-lines:])[-limit:]
+
+
 class Bridge:
     def __init__(self, config: BridgeConfig, stderr_path: Path | None = None):
         self.config = config
@@ -77,6 +91,23 @@ class Bridge:
     def alive(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
 
+    def _exit_reason(self) -> str:
+        """Why the JVM went away: its exit code, a hint for the common codes, and its last stderr lines."""
+        assert self._proc is not None
+        try:
+            code: int | None = self._proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            code = None
+        msg = f"bridge exited (code {code})"
+        if code in (137, -9):
+            msg += ": killed, most likely out of memory (each bridge needs about 1.5 GB)"
+        elif code == 1 or code == 127:
+            msg += ": Java failed to start; check MTGSIM_BRIDGE_JAR, MTGSIM_FORGE_ASSETS and the Java install"
+        tail = stderr_tail(self._stderr_path)
+        if tail:
+            msg += f". Last output: {tail}"
+        return msg
+
     def _send(self, msg: Json) -> None:
         assert self._proc is not None and self._proc.stdin is not None
         self._proc.stdin.write(json.dumps(msg) + "\n")
@@ -86,8 +117,7 @@ class Bridge:
         assert self._proc is not None and self._proc.stdout is not None
         line = self._proc.stdout.readline()
         if not line:
-            code = self._proc.poll()
-            raise BridgeError(f"bridge exited (code {code})")
+            raise BridgeError(self._exit_reason())
         result: Json = json.loads(line)
         return result
 
@@ -146,7 +176,12 @@ class BridgePool:
         lock = threading.Lock()
 
         def start(i: int) -> None:
-            b = Bridge(config, stderr_dir / f"bridge-{i}.log" if stderr_dir else None)
+            log = stderr_dir / f"bridge-{i}.log" if stderr_dir else None
+            try:
+                b = Bridge(config, log)
+            except BridgeError:
+                # a JVM that dies while loading cards usually starts on a second try (KI-16)
+                b = Bridge(config, log)
             with lock:
                 self._all.append(b)
             self._free.put(b)
