@@ -176,7 +176,12 @@ class BridgePool:
         lock = threading.Lock()
 
         def start(i: int) -> None:
-            b = Bridge(config, stderr_dir / f"bridge-{i}.log" if stderr_dir else None)
+            log = stderr_dir / f"bridge-{i}.log" if stderr_dir else None
+            try:
+                b = Bridge(config, log)
+            except BridgeError:
+                # a JVM that dies while loading cards usually starts on a second try (KI-16)
+                b = Bridge(config, log)
             with lock:
                 self._all.append(b)
             self._free.put(b)

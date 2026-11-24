@@ -109,10 +109,13 @@ watch runs at once.
 ### KI-16 · Sim · engine stops while starting under Docker Desktop on Windows
 Found 2026-11-24, Phase 2. John's first local run (Docker Desktop on Windows) failed about 5 s after
 the worker started its engine bridges, while they were loading cards, with only
-`bridge exited (code None)`. The same image layout starts fine on Linux, so the likely cause is
-Docker Desktop's memory limit (each bridge needs about 1.5 GB). The error now includes the exit code,
-a hint for out-of-memory and Java start-up failures, and the bridge's last stderr lines. Waiting on
-his bridge log to confirm the cause.
+`bridge exited (code None)`. Docker had 16.6 GB, so it wasn't memory, and the bridge log stopped right
+after Forge loaded its cards. The run's rules (1v1, life 40, commander damage off, turn cap 25) weren't
+the cause: the bridges died before any game started, and those rules play fine here. The next run
+started cleanly, and two bridges starting at once in a fresh runtime container never failed in three
+tries here, so it looks like a one-off failure on first start. The error now includes the exit code,
+a hint for out-of-memory and Java start-up failures, and the bridge's last stderr lines, and the pool
+retries a bridge that dies while starting. Reopen with the new error text if it happens again.
 
 ## Fixed
 

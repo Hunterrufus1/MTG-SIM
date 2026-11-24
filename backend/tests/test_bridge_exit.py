@@ -36,3 +36,23 @@ def test_stderr_tail_skips_card_loading_noise(tmp_path: Path) -> None:
     assert stderr_tail(log, lines=2) == "line 8 | line 9"
     assert stderr_tail(tmp_path / "missing.log") == ""
     assert stderr_tail(None) == ""
+
+
+def test_pool_retries_a_bridge_that_dies_on_start(tmp_path: Path) -> None:
+    from app.engine.bridge import BridgePool
+
+    marker = tmp_path / "tried"
+    body = (
+        f'if [ ! -e {marker} ]; then touch {marker}; echo "crash" >&2; kill -9 $$; fi\n'
+        'echo \'{"type":"ready","engine_version":"fake"}\'\nread line'
+    )
+    pool = BridgePool(fake_java(tmp_path, body), 1)
+    assert pool.engine_version == "fake"
+    pool.close()
+
+
+def test_pool_gives_up_after_two_failed_starts(tmp_path: Path) -> None:
+    from app.engine.bridge import BridgePool
+
+    with pytest.raises(BridgeError, match="killed"):
+        BridgePool(fake_java(tmp_path, "kill -9 $$"), 1)
