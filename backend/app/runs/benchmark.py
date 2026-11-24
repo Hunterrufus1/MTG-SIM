@@ -34,6 +34,7 @@ def deck_plans(events: Iterable[Event]) -> dict[int, dict[str, Any]]:
                 "archetype": ev.get("archetype", "unknown"),
                 "strategies": list(ev.get("strategies", [])),
                 "combos": list(ev.get("combos", [])),
+                "forced": bool(ev.get("forced", False)),
             }
         elif ev.get("type") == "turn_start":
             break  # all plans come right after game_start

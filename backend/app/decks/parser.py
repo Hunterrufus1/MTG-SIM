@@ -59,6 +59,7 @@ class ParsedDeck:
     commanders: list[str] = field(default_factory=list)
     cards: list[DeckLine] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    archetype: str | None = None  # forced Forge deck type (deck hints); None lets Forge work it out
 
     @property
     def card_count(self) -> int:
@@ -69,11 +70,14 @@ class ParsedDeck:
         merged: dict[str, int] = {}
         for c in self.cards:
             merged[c.name] = merged.get(c.name, 0) + c.qty
-        return {
+        out: dict[str, object] = {
             "name": self.name,
             "commanders": list(self.commanders),
             "cards": [{"name": n, "qty": q} for n, q in merged.items()],
         }
+        if self.archetype:
+            out["archetype"] = self.archetype
+        return out
 
 
 def _clean_name(raw: str) -> tuple[str, bool]:

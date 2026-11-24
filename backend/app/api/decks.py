@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -13,8 +13,9 @@ from app.api.deps import DB, Cards, CurrentUser, http_client
 from app.cards.scryfall import CardIndex
 from app.decks.importers import ImportError_, fetch_deck
 from app.decks.parser import ParsedDeck, parse_decklist
+from app.decks.plan import Archetype
 from app.decks.validate import Validation, use_oracle_names, validate_deck
-from app.models import Deck, DeckCard, DeckVersion, Pod, PodDeck, User
+from app.models import Deck, DeckCard, DeckVersion, Pod, PodDeck, RunDeck, User
 from app.models.base import utcnow
 from app.runs.rules import Rules, custom, preset
 
@@ -118,6 +119,7 @@ def deck_out(d: Deck, full: bool = False) -> dict[str, Any]:
         "card_count": len(d.commanders) + sum(c.quantity for c in d.cards),
         "version_id": d.versions[-1].id if d.versions else None,
         "updated_at": d.updated_at.isoformat(),
+        "archetype_override": (d.hints or {}).get("archetype"),
     }
     if full:
         out["cards"] = [{"name": c.card_name, "qty": c.quantity} for c in d.cards]
@@ -166,12 +168,28 @@ def list_decks(db: DB, user: CurrentUser) -> list[dict[str, Any]]:
 
 @router.get("/decks/{deck_id}")
 def get_deck(deck_id: int, db: DB, user: CurrentUser) -> dict[str, Any]:
-    return deck_out(own_deck(db, user, deck_id), full=True)
+    d = own_deck(db, user, deck_id)
+    return {**deck_out(d, full=True), "forge_plan": forge_plan(db, d)}
+
+
+def forge_plan(db: Session, d: Deck) -> dict[str, Any] | None:
+    """How Forge read the deck's latest version in its most recent run, when Forge chose the type itself."""
+    if not d.versions:
+        return None
+    rows = db.scalars(
+        select(RunDeck)
+        .where(RunDeck.deck_version_id == d.versions[-1].id, RunDeck.plan.is_not(None))
+        .order_by(RunDeck.id.desc())
+        .limit(20)
+    ).all()
+    return next((dict(rd.plan) for rd in rows if rd.plan and not rd.plan.get("forced")), None)
 
 
 class DeckPatch(BaseModel):
     name: str | None = Field(default=None, max_length=200)
     text: str | None = Field(default=None, max_length=50_000)
+    # force the deck type Forge plays it as; "" goes back to letting Forge work it out
+    archetype: Archetype | Literal[""] | None = None
 
 
 @router.patch("/decks/{deck_id}")
@@ -181,6 +199,12 @@ def update_deck(deck_id: int, body: DeckPatch, db: DB, user: CurrentUser, cards:
     renamed: list[dict[str, str]] = []
     if body.name:
         d.name = body.name
+    if body.archetype is not None:
+        hints = {k: v for k, v in (d.hints or {}).items() if k != "archetype"}
+        if body.archetype:
+            hints["archetype"] = body.archetype
+        d.hints = hints
+        d.updated_at = utcnow()
     if body.text is not None:
         deck = parse_decklist(body.text, name=d.name)
         errors = deck.errors

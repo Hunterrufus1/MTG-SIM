@@ -42,6 +42,18 @@ class GamePool:
             n = len(order)
             w = self.winner_seat
             if sink:
+                for seat in range(n):
+                    deck = req["decks"][order[seat]]
+                    sink(
+                        {
+                            "type": "deck_plan",
+                            "seat": seat,
+                            "archetype": deck.get("archetype", "midrange"),
+                            "strategies": [],
+                            "combos": [],
+                            "forced": "archetype" in deck,
+                        }
+                    )
                 sink({"type": "turn_start", "seat": 0, "turn": 1})
                 for seat in range(n):
                     sink(

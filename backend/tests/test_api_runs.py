@@ -224,3 +224,30 @@ def test_look_ahead_option_reaches_the_engine(env: Env) -> None:
     assert play(env, plain["id"], off) == "finished"
     assert all(r["rules"]["ai_flat_mc"] is False for r in off.requests)
     assert c.get(f"/runs/{deep['id']}").json()["look_ahead"] is True
+
+
+def test_archetype_override_reaches_forge_and_plans_are_kept(env: Env) -> None:
+    c = env.sign_in()
+    ids = make_decks(c)
+    r = c.patch(f"/decks/{ids[0]}", json={"archetype": "control"})
+    assert r.status_code == 200 and r.json()["archetype_override"] == "control"
+    assert c.patch(f"/decks/{ids[0]}", json={"archetype": "tempo"}).status_code == 422
+    assert c.get(f"/decks/{ids[0]}").json()["forge_plan"] is None  # no runs yet
+
+    run = start(c, ids, games=10).json()
+    assert [d["archetype_override"] for d in run["decks"]] == ["control", None, None, None]
+    pool = GamePool()
+    assert play(env, run["id"], pool) == "finished"
+    assert all(r["decks"][0]["archetype"] == "control" for r in pool.requests)
+    assert all("archetype" not in d for r in pool.requests for d in r["decks"][1:])
+
+    decks = c.get(f"/runs/{run['id']}").json()["decks"]
+    assert decks[0]["plan"]["archetype"] == "control" and decks[0]["plan"]["forced"] is True
+    assert decks[1]["plan"] == {"archetype": "midrange", "strategies": [], "combos": [], "forced": False}
+    # the deck page shows Forge's own read, so a forced run doesn't count
+    assert c.get(f"/decks/{ids[0]}").json()["forge_plan"] is None
+    assert c.get(f"/decks/{ids[1]}").json()["forge_plan"]["archetype"] == "midrange"
+
+    # clearing the override: later runs let Forge choose again
+    assert c.patch(f"/decks/{ids[0]}", json={"archetype": ""}).json()["archetype_override"] is None
+    assert start(c, ids, games=10).json()["decks"][0]["archetype_override"] is None

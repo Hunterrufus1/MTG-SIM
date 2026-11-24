@@ -143,4 +143,62 @@ class EngineTest {
         assertEquals("timeout", r.get("end_reason").asText());
         assertTrue(r.get("error").asText().contains("stuck turn"), r.toString());
     }
+
+    static ObjectNode deckPlan(List<ObjectNode> events, int seat) {
+        return events.stream()
+                .filter(e -> e.get("type").asText().equals("deck_plan") && e.get("seat").asInt() == seat)
+                .findFirst().orElseThrow();
+    }
+
+    @Test
+    void forcedArchetypeReachesForge() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        GameRunner.Request req = duel(6);
+        req.rules.turnCap = 2;
+        req.decks.get(0).archetype = "Control";
+        List<ObjectNode> events = new ArrayList<>();
+        new GameRunner().run(req, events::add);
+        assertEquals("control", deckPlan(events, 0).get("archetype").asText());
+        assertTrue(deckPlan(events, 0).get("forced").asBoolean());
+        assertFalse(deckPlan(events, 1).get("forced").asBoolean());
+    }
+
+    static List<String> play(GameRunner.Request req) throws Exception {
+        List<String> out = new ArrayList<>();
+        new GameRunner().run(req, e -> {
+            if (!e.get("type").asText().equals("deck_plan")) {
+                out.add(e.toString());
+            }
+        });
+        return out;
+    }
+
+    @Test
+    void forcedArchetypeChangesPlay() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Elves reads as ramp. Forced to burn, the AI judges opening hands (and ramp payoffs) by another plan, so
+        // some of these short games must go differently. Same seeds, so any difference comes from the setting.
+        int changed = 0;
+        for (long seed = 1; seed <= 6; seed++) {
+            GameRunner.Request plain = duel(seed);
+            plain.rules.turnCap = 4;
+            GameRunner.Request forced = duel(seed);
+            forced.rules.turnCap = 4;
+            forced.decks.get(0).archetype = "burn";
+            if (!play(plain).equals(play(forced))) {
+                changed++;
+            }
+        }
+        assertTrue(changed > 0, "forcing the archetype changed none of 6 games");
+    }
+
+    @Test
+    void unknownArchetypeIsRejected() {
+        DeckSpec d = new DeckSpec();
+        d.archetype = "tempo";
+        Exception e = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, d::forcedArchetype);
+        assertTrue(e.getMessage().contains("tempo"));
+        d.archetype = " ";
+        assertEquals(null, d.forcedArchetype());
+    }
 }

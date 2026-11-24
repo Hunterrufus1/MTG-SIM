@@ -54,6 +54,10 @@ class RunDeck(Base):
     deck_version_id: Mapped[int] = mapped_column(ForeignKey("deck_versions.id"))
     slot: Mapped[int] = mapped_column(Integer)
     name: Mapped[str] = mapped_column(String(200))  # deck name at run time, for reports
+    # the deck type its owner set (deck hints), passed to Forge; None lets Forge work it out
+    archetype_override: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    # Forge's read of the deck in this run: {archetype, strategies, combos, forced}, from the first game
+    plan: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class Game(Base):
