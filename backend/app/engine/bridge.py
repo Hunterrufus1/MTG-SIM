@@ -12,7 +12,7 @@ import queue
 import subprocess
 import threading
 from collections.abc import Callable, Iterable, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -166,7 +166,8 @@ class BridgePool:
     def map_games(
         self, requests: Iterable[Json], on_event: Callable[[Json], EventSink | None] | None = None
     ) -> Iterator[tuple[Json, Json | BridgeError]]:
-        """Yields (request, result or error) in request order; games run in parallel."""
+        """Yields (request, result or error) as each game finishes, so progress moves even while one long
+        game is still running. Games run in parallel; callers use the request to tell them apart."""
 
         def one(req: Json) -> tuple[Json, Json | BridgeError]:
             sink = on_event(req) if on_event else None
@@ -180,7 +181,7 @@ class BridgePool:
         ex = ThreadPoolExecutor(self.size, thread_name_prefix="Game mtgsim pool")
         try:
             futures = [ex.submit(one, r) for r in requests]
-            for f in futures:
+            for f in as_completed(futures):
                 yield f.result()
         finally:
             ex.shutdown(wait=True, cancel_futures=True)
