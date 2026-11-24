@@ -60,6 +60,12 @@ has only been tested with fixture files. The Scryfall bulk-data format, Duel Com
 (Scryfall `duel`), and names that differ between Forge and Scryfall (split, adventure and MDFC cards,
 accents) are unchecked against real data. To do: run a real sync, then validate the four sample decks.
 
+2026-11-24: the first live sync (`docker compose run --rm api mtgsim cards sync`) failed with
+`KeyError: 'download_uri'`: the bulk-data list entry we got had no download link, though Scryfall's
+docs still list that field. The sync now asks for the oracle-cards object directly, falls back to the
+list and then to the entry's own `uri`, and stops with a clear message (and the `--file` workaround)
+instead of a traceback. Still to do: confirm a live sync works, then the checks above.
+
 ### KI-7 · Stats · card win rate is biased by game length
 Found 2026-11-23, Phase 1. Longer games draw more cards, so in decks that win long games every card
 looks a little better. In decks that win fast, every card looks a little worse. The `delta` column
