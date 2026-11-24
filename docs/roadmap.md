@@ -34,13 +34,13 @@ Added since:
 
 ## Phase 5: go live with a local runner
 
-John's choice (2026-11-24): the site is hosted for free and plays no games itself. Each user installs a small runner on their own computer, pairs it with their account once, and it plays that user's runs and uploads the results, so nobody waits in a shared queue. Plan: [Plan: free site with a local runner](https://claude.ai/artifact/9fvdEt4S37TUkfnCo5LQcz).
+John's choice (2026-11-24): the site is hosted for free and plays only small shared runs itself. Each user installs a small runner on their own computer, pairs it with their account once, and it plays that user's runs and uploads the results, so nobody waits in a shared queue. Plan: [Plan: free site with a local runner](https://claude.ai/artifact/9fvdEt4S37TUkfnCo5LQcz).
 
 - Runner API on the site: pairing codes, per-runner tokens (stored hashed, revocable), claim, heartbeat, and upload of each game's result and log. The site works out stats from the uploaded logs.
 - The runner: Java with a bundled runtime, reusing the engine bridge, one engine per core, resumes after a restart, streams live games. Command line and Docker first.
 - Web: "My computers" page, "My computer" choice on run setup, "Waiting for your computer" on the run page.
-- Installers for Windows (`.msi`), Mac (`.dmg`) and Linux (`.deb`, `.rpm`, `.tar.gz`) built by `jpackage` on GitHub Actions and published on GitHub Releases. Unsigned unless John decides to pay for signing.
-- Hosting: Oracle Cloud Always Free VM with Cloudflare Tunnel (`docs/hosting.md`); optionally a small demo engine on the site for visitors.
+- Installers for Windows (`.msi`), Mac (`.dmg`) and Linux (`.deb`, `.rpm`, `.tar.gz`) built by `jpackage` on GitHub Actions and published on GitHub Releases. Unsigned (John, 2026-11-24: everything stays free); the download page explains the one-time Windows and macOS warnings.
+- Hosting: Oracle Cloud Always Free VM with Cloudflare Tunnel (`docs/hosting.md`). The site keeps one small engine, shared by all users in one queue, for "Watch 1 game" and runs of up to 10 four-player games (John, 2026-11-24). Bigger runs need the runner.
 - Acceptance: pair and play a 100-game run on Windows, Mac and Linux; results match a run made the current way with the same seed; a run resumes after the runner is closed mid-run.
 
 ## Phase 7: later
