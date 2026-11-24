@@ -1,0 +1,28 @@
+# Stats specification
+
+From the build plan, section 9, plus additions agreed since. Computed in `backend/app/stats/` from per-game results and event logs. Draws count as games, not wins. Every rate shows a 95% Wilson interval. Reports under 100 games carry a "rough read only" banner.
+
+| Stat | Definition | Shown from | Status |
+| --- | --- | --- | --- |
+| Win rate per deck | wins / games | 10 games | Phase 1 |
+| Expected win rate | 1 / players reference line | 10 | Phase 1 |
+| Win turn | round of the win: mean, median, histogram | 10 | Phase 1 |
+| Win rate by seat | per deck per seat, plus first-seat advantage | 100 | Phase 1 |
+| Win type | combat, commander damage, noncombat (drain/burn), alt win, poison, mill, concede | 10 | Phase 1 |
+| Elimination order | how often each deck is out 1st/2nd/3rd | 10 (4-player) | Phase 1 |
+| Mulligans | average per game, keep-7 rate | 10 | Phase 1 |
+| Game length | mean rounds and mean real time | 10 | Phase 1 |
+| Draw rate | share of games ending in a draw (mostly the turn cap) | 10 | Phase 1 |
+| AI reliability | heuristic blunders per 100 turns per deck | 10 | Phase 1 (badge in Phase 4) |
+| **Card win rate when drawn** | for each card (not lands, not commanders): win rate in the games where it was drawn, the rate in games where it wasn't, and the difference | every run; cards drawn in < 30 games are flagged and hidden by default | Phase 1 (added by John) |
+| Who eliminates whom | matrix A eliminated B in X% of games | 100 | Phase 2 |
+| Significance | pairwise two-proportion test, p < 0.05 | 100 | Phase 2 |
+| Card impact | win rate when cast minus deck win rate; cards cast in < 30 games hidden | 1,000 | computed in Phase 1, shown from 1,000 games |
+
+## Card win rate when drawn
+
+- **Drawn** means the card reached its owner's hand from the library: in the kept opening hand (after mulligans and London bottoms), or drawn or tutored to hand later. A card counts once per game.
+- **Excluded:** lands (by the card's current face) and the deck's commanders.
+- **Small samples:** every row carries its interval. Rows with fewer than 30 games drawn are marked `low_sample`; the report keeps them but the CLI and the web report hide them by default. In a 100-game run a typical card is drawn in about 15 to 25 of the deck's games, so most cards need 1,000-game runs to clear the bar. Reports should say so rather than show noisy numbers as findings.
+- **Game length bias:** longer games draw more cards, so cards look better in decks that win long games and worse in decks that win fast. Comparing "drawn" against "not drawn" in the same deck (the `delta` column) removes the deck's overall rate, though not all of the length effect.
+- **Relation to card impact:** card impact is the same idea for cards *cast*, minus the deck's win rate, shown from 1,000 games as planned. Both are stored per card (`card_game_stats`: games_drawn, wins_when_drawn, games_cast, wins_when_cast).

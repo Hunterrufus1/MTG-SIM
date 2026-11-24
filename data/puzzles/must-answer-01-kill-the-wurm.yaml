@@ -1,0 +1,18 @@
+id: must-answer-01-kill-the-wurm
+category: must_answer
+description: At 5 life with no blockers, Craw Wurm kills us next turn. Murder it, now or on their turn.
+players: 2
+seat: 0
+turns: 1
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=5
+  p0battlefield=Swamp;Swamp;Swamp
+  p0hand=Murder
+  p0library=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp
+  p1life=40
+  p1battlefield=Craw Wurm;Forest;Forest
+  p1library=Forest;Forest;Forest;Forest;Forest;Forest
+accept:
+  - survives: true

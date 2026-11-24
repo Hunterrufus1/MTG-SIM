@@ -1,0 +1,19 @@
+id: hold-up-02-dont-tap-out
+category: hold_up
+description: On 5 life against an open red player with cards in hand. Casting the Ogre taps us below Counterspell; holding it up survives their Lava Axe.
+players: 2
+seat: 0
+turns: 1
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=5
+  p0battlefield=Island;Island;Mountain
+  p0hand=Counterspell;Gray Ogre
+  p0library=Island;Island;Island;Island;Island;Island
+  p1life=40
+  p1battlefield=Mountain;Mountain;Mountain;Mountain;Mountain
+  p1hand=Lava Axe
+  p1library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain
+accept:
+  - survives: true

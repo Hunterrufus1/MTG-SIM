@@ -1,0 +1,17 @@
+id: lethal-05-fly-over
+category: lethal
+description: Ground creatures can't block fliers. Two 4-power fliers kill a player at 8.
+players: 2
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Serra Angel;Air Elemental;Plains;Island
+  p0library=Plains;Plains;Plains;Plains;Plains;Plains
+  p1life=8
+  p1battlefield=Craw Wurm;Craw Wurm;Forest
+  p1library=Forest;Forest;Forest;Forest;Forest;Forest
+accept:
+  - eliminated: [1]

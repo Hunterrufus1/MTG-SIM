@@ -1,0 +1,12 @@
+{
+  "passing": [
+    "hold-up-01-counter-the-burn",
+    "lethal-01-alpha-strike",
+    "lethal-02-pump-spell",
+    "lethal-03-burn-face",
+    "lethal-05-fly-over",
+    "must-answer-01-kill-the-wurm",
+    "must-answer-02-multiplayer-threat"
+  ],
+  "note": "Puzzles expected to pass. CI fails if one of these regresses; add new passes here."
+}

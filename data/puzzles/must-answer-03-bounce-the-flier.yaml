@@ -1,0 +1,18 @@
+id: must-answer-03-bounce-the-flier
+category: must_answer
+description: Serra Angel will hit us for exactly lethal and our Bears can't block it. Unsummon it on their turn.
+players: 2
+seat: 0
+turns: 1
+state: |
+  activeplayer=p0
+  activephase=MAIN2
+  p0life=4
+  p0battlefield=Grizzly Bears;Island
+  p0hand=Unsummon
+  p0library=Island;Island;Island;Island;Island;Island
+  p1life=40
+  p1battlefield=Serra Angel;Plains;Plains
+  p1library=Plains;Plains;Plains;Plains;Plains;Plains
+accept:
+  - survives: true

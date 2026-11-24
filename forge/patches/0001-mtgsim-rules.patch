@@ -1,0 +1,134 @@
+From 2ed051a88ab5db401eb35ec7ab8841fc9647f08f Mon Sep 17 00:00:00 2001
+From: mtgsim <a@b>
+Date: Mon, 23 Nov 2026 22:55:02 +0000
+Subject: [PATCH] mtg-sim: configurable commander damage, free first mulligan
+ and starting player
+
+---
+ .../java/forge/ai/ComputerUtilCombat.java     |  4 +--
+ .../src/main/java/forge/game/GameAction.java  |  5 +++
+ .../src/main/java/forge/game/GameRules.java   | 35 +++++++++++++++++++
+ .../forge/game/mulligan/MulliganService.java  |  4 ++-
+ .../main/java/forge/game/player/Player.java   |  2 +-
+ 5 files changed, 46 insertions(+), 4 deletions(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/ComputerUtilCombat.java b/forge-ai/src/main/java/forge/ai/ComputerUtilCombat.java
+index cfab47d7..2d2789c3 100644
+--- a/forge-ai/src/main/java/forge/ai/ComputerUtilCombat.java
++++ b/forge-ai/src/main/java/forge/ai/ComputerUtilCombat.java
+@@ -398,7 +398,7 @@ public class ComputerUtilCombat {
+             if (c.isCommander()) {
+                 CardCollection blockers = combat.getBlockers(c);
+                 int currentCommanderDamage = ai.getCommanderDamage(c);
+-                if (currentCommanderDamage >= 21) {
++                if (ai.getGame().getRules().isLethalCommanderDamage(currentCommanderDamage)) {
+                     // if a loss gets delayed there's no point to check for more
+                     return Collections.emptyList();
+                 }
+@@ -410,7 +410,7 @@ public class ComputerUtilCombat {
+                 } else if (blockers.isEmpty()) {
+                     currentCommanderDamage += damageIfUnblocked(c, ai, combat, false);
+                 }
+-                if (currentCommanderDamage >= 21) {
++                if (ai.getGame().getRules().isLethalCommanderDamage(currentCommanderDamage)) {
+                     res.add(c);
+                 }
+             }
+diff --git a/forge-game/src/main/java/forge/game/GameAction.java b/forge-game/src/main/java/forge/game/GameAction.java
+index 0dc85c83..8e33eaf3 100644
+--- a/forge-game/src/main/java/forge/game/GameAction.java
++++ b/forge-game/src/main/java/forge/game/GameAction.java
+@@ -2428,6 +2428,11 @@ public class GameAction {
+         // Only cut/coin toss if it's the first game of the match
+         Player goesFirst = null;
+ 
++        // mtg-sim patch: a fixed starting player, so a batch can rotate seats evenly
++        if (game != null && game.getRules().getStartingPlayerIndex() != null) {
++            return game.getPlayers().get(game.getRules().getStartingPlayerIndex());
++        }
++
+         if (game != null) {
+             if (game.getRules().getGameType().equals(GameType.Puzzle)) {
+                 return game.getPlayers().get(0);
+diff --git a/forge-game/src/main/java/forge/game/GameRules.java b/forge-game/src/main/java/forge/game/GameRules.java
+index 690364f9..730faa58 100644
+--- a/forge-game/src/main/java/forge/game/GameRules.java
++++ b/forge-game/src/main/java/forge/game/GameRules.java
+@@ -18,6 +18,12 @@ public class GameRules {
+     private boolean allowCheatShuffle = false;
+     private final Set<GameType> appliedVariants = EnumSet.noneOf(GameType.class);
+     private int simTimeout = 120;
++    // mtg-sim patch: commander damage needed to lose; 0 or less turns the rule off
++    private int commanderDamageToLose = 21;
++    // mtg-sim patch: null keeps Forge's default (free when more than 2 players, or Brawl)
++    private Boolean firstMulliganFree = null;
++    // mtg-sim patch: index into the player list of who takes the first turn; null keeps the random choice
++    private Integer startingPlayerIndex = null;
+ 
+     // it's a preference, not rule... but I could hardly find a better place for it
+     private boolean useGrayText;
+@@ -154,4 +160,33 @@ public class GameRules {
+     public void setSimTimeout(final int duration) {
+         this.simTimeout = duration;
+     }
++
++    public int getCommanderDamageToLose() {
++        return commanderDamageToLose;
++    }
++
++    public void setCommanderDamageToLose(final int amount) {
++        this.commanderDamageToLose = amount;
++    }
++
++    /** True when this much damage from one commander makes a player lose under these rules. */
++    public boolean isLethalCommanderDamage(final int damage) {
++        return commanderDamageToLose > 0 && damage >= commanderDamageToLose;
++    }
++
++    public Boolean getFirstMulliganFree() {
++        return firstMulliganFree;
++    }
++
++    public void setFirstMulliganFree(final Boolean free) {
++        this.firstMulliganFree = free;
++    }
++
++    public Integer getStartingPlayerIndex() {
++        return startingPlayerIndex;
++    }
++
++    public void setStartingPlayerIndex(final Integer index) {
++        this.startingPlayerIndex = index;
++    }
+ }
+diff --git a/forge-game/src/main/java/forge/game/mulligan/MulliganService.java b/forge-game/src/main/java/forge/game/mulligan/MulliganService.java
+index 3e795bac..5252c756 100644
+--- a/forge-game/src/main/java/forge/game/mulligan/MulliganService.java
++++ b/forge-game/src/main/java/forge/game/mulligan/MulliganService.java
+@@ -34,7 +34,9 @@ public class MulliganService {
+             whoCanMulligan.add(whoCanMulligan.remove(0));
+         }
+ 
+-        boolean firstMullFree = game.getPlayers().size() > 2 || game.getRules().hasAppliedVariant(GameType.Brawl);
++        final Boolean freeOverride = game.getRules().getFirstMulliganFree();
++        boolean firstMullFree = freeOverride != null ? freeOverride
++                : game.getPlayers().size() > 2 || game.getRules().hasAppliedVariant(GameType.Brawl);
+ 
+         for (Player player : whoCanMulligan) {
+             MulliganDefs.MulliganRule rule = StaticData.instance().getMulliganRule();
+diff --git a/forge-game/src/main/java/forge/game/player/Player.java b/forge-game/src/main/java/forge/game/player/Player.java
+index bc17c7f4..edb5c7d4 100644
+--- a/forge-game/src/main/java/forge/game/player/Player.java
++++ b/forge-game/src/main/java/forge/game/player/Player.java
+@@ -2129,7 +2129,7 @@ public class Player extends GameEntity implements Comparable<Player> {
+ 
+         if (game.getRules().hasAppliedVariant(GameType.Commander)) {
+             for (Entry<Card, Integer> entry : getCommanderDamage()) {
+-                if (entry.getValue() >= 21 && loseConditionMet(GameLossReason.CommanderDamage, null)) {
++                if (game.getRules().isLethalCommanderDamage(entry.getValue()) && loseConditionMet(GameLossReason.CommanderDamage, null)) {
+                     return true;
+                 }
+             }
+-- 
+2.43.0
+

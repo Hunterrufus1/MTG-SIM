@@ -1,0 +1,59 @@
+package mtgsim.bridge;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+/**
+ * Rules for one game. Banned list and colour identity are checked by the backend before a run,
+ * so they are not here. Field names match the backend's JSON.
+ */
+@JsonIgnoreProperties(ignoreUnknown = true)
+public final class RulesConfig {
+    @JsonProperty("starting_life")
+    public int startingLife = 40;
+
+    /** Damage from one commander that makes a player lose; 0 turns the rule off. */
+    @JsonProperty("commander_damage")
+    public int commanderDamage = 21;
+
+    /** Null keeps Forge's default: free in multiplayer, not in 1v1. */
+    @JsonProperty("first_mulligan_free")
+    public Boolean firstMulliganFree = null;
+
+    /**
+     * Round cap. The game is a draw when round {@code turnCap} begins (the starting player's
+     * turnCap-th turn), so turnCap - 1 full rounds are played. 0 means no cap.
+     */
+    @JsonProperty("turn_cap")
+    public int turnCap = 25;
+
+    /** Wall-clock limit per game, a guard against engine hangs. The game ends as a draw. */
+    @JsonProperty("max_seconds")
+    public int maxSeconds = 600;
+
+    /** Guard against loops: the game ends as a draw after this many logged events. */
+    @JsonProperty("max_events")
+    public int maxEvents = 200_000;
+
+    /**
+     * Seconds the AI may think per decision. Forge's default is 5; a deadline that fires changes
+     * the game, so batches use a large value to stay deterministic under load.
+     */
+    @JsonProperty("ai_timeout_s")
+    public int aiTimeoutSeconds = 60;
+
+    public void validate() {
+        if (startingLife < 1) {
+            throw new IllegalArgumentException("starting_life must be at least 1");
+        }
+        if (commanderDamage < 0) {
+            throw new IllegalArgumentException("commander_damage must be 0 (off) or more");
+        }
+        if (turnCap < 0 || turnCap == 1) {
+            throw new IllegalArgumentException("turn_cap must be 0 (none) or at least 2");
+        }
+        if (maxSeconds < 1 || maxEvents < 1 || aiTimeoutSeconds < 1) {
+            throw new IllegalArgumentException("max_seconds, max_events and ai_timeout_s must be positive");
+        }
+    }
+}

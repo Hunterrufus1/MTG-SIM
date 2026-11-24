@@ -1,0 +1,153 @@
+"""Per-card stats: win rate in the games where a card was drawn, and where it was cast.
+
+"Drawn" means the card reached its owner's hand from the library: it was in the kept opening hand,
+or was drawn or tutored to hand later. Lands and commanders are left out. A card counts once per
+game however many times it was drawn.
+
+Read these with care:
+- Small samples: a card drawn in 12 games has a 95% interval about 50 points wide. Rows drawn in
+  fewer than ``MIN_GAMES`` games are flagged ``low_sample`` and the CLI hides them.
+- Game length: the longer a game runs, the more cards get drawn, so a deck that wins long games
+  makes its whole library look a little better. ``rate_not_drawn`` and ``delta`` (drawn minus not
+  drawn) help separate the card from the game length.
+- Card impact (the plan's stat, from 1,000 games) is the same idea for cards *cast*, minus the
+  deck's overall win rate.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from app.stats.core import Rate, wilson
+from app.stats.model import GameSummary
+
+MIN_GAMES = 30
+CARD_IMPACT_FROM = 1000  # games in the run before card impact is shown
+
+
+@dataclass
+class CardUsage:
+    """Cards each seat drew and cast in one game (names, lands and commanders already removed)."""
+
+    drawn: dict[int, set[str]] = field(default_factory=dict)
+    cast: dict[int, set[str]] = field(default_factory=dict)
+
+
+def _countable(card: dict[str, Any]) -> bool:
+    return bool(card.get("card")) and not card.get("land") and not card.get("commander")
+
+
+def card_usage(events: Iterable[dict[str, Any]], commanders: Sequence[Sequence[str]] = ()) -> CardUsage:
+    """Read one game's events. ``commanders`` (per seat) also excludes commanders by name."""
+    excluded = [set(c) for c in commanders]
+    usage = CardUsage()
+    hands: dict[int, dict[int, str]] = {}  # before play starts: seat -> card id -> name
+    playing = False
+
+    def skip(seat: int, name: str) -> bool:
+        return seat < len(excluded) and name in excluded[seat]
+
+    for ev in events:
+        kind = ev.get("type")
+        if kind == "turn_start" and not playing:
+            # the kept opening hands (mulligans and London bottoms are already resolved)
+            playing = True
+            for seat, cards in hands.items():
+                usage.drawn.setdefault(seat, set()).update(n for n in cards.values() if not skip(seat, n))
+        elif kind in ("draw", "zone_change"):
+            card = ev.get("card", {})
+            owner = card.get("owner")
+            if owner is None or not _countable(card):
+                continue
+            seat, name, cid = int(owner), str(card["card"]), card.get("id")
+            to_hand = ev.get("from") == "Library" and ev.get("to") == "Hand"
+            if not playing:
+                if to_hand:
+                    hands.setdefault(seat, {})[cid] = name
+                elif ev.get("from") == "Hand":
+                    hands.get(seat, {}).pop(cid, None)
+            elif to_hand and not skip(seat, name):
+                usage.drawn.setdefault(seat, set()).add(name)
+        elif kind == "spell_cast":
+            src = ev.get("source", {})
+            owner = src.get("owner")
+            if owner is not None and _countable(src) and not skip(int(owner), str(src["card"])):
+                usage.cast.setdefault(int(owner), set()).add(str(src["card"]))
+    return usage
+
+
+@dataclass(frozen=True)
+class CardRow:
+    card: str
+    games_drawn: int
+    wins_when_drawn: int
+    rate_drawn: Rate
+    rate_not_drawn: Rate
+    delta: float  # drawn minus not drawn
+    games_cast: int
+    rate_cast: Rate
+    low_sample: bool
+
+
+def card_win_rates(
+    games: Sequence[tuple[GameSummary, CardUsage]], slots: int, min_games: int = MIN_GAMES
+) -> list[list[CardRow]]:
+    """For each deck slot, one row per card it drew in at least one game, most-drawn first."""
+    out: list[list[CardRow]] = []
+    for slot in range(slots):
+        played = [(g, u) for g, u in games if slot in g.seat_order]
+        n = len(played)
+        drawn_in: dict[str, list[bool]] = {}
+        cast_in: dict[str, list[bool]] = {}
+        for g, u in played:
+            seat = g.seat_order.index(slot)
+            won = g.winner_slot == slot
+            for name in u.drawn.get(seat, ()):
+                drawn_in.setdefault(name, []).append(won)
+            for name in u.cast.get(seat, ()):
+                cast_in.setdefault(name, []).append(won)
+        total_wins = sum(1 for g, _ in played if g.winner_slot == slot)
+        rows = []
+        for name, wins in drawn_in.items():
+            k, d = sum(wins), len(wins)
+            drawn = wilson(k, d)
+            not_drawn = wilson(total_wins - k, n - d)
+            casts = cast_in.get(name, [])
+            rows.append(
+                CardRow(
+                    card=name,
+                    games_drawn=d,
+                    wins_when_drawn=k,
+                    rate_drawn=drawn,
+                    rate_not_drawn=not_drawn,
+                    delta=drawn.rate - not_drawn.rate if n - d else 0.0,
+                    games_cast=len(casts),
+                    rate_cast=wilson(sum(casts), len(casts)),
+                    low_sample=d < min_games,
+                )
+            )
+        rows.sort(key=lambda r: (-r.games_drawn, r.card))
+        out.append(rows)
+    return out
+
+
+def card_impact(
+    rows: Sequence[CardRow], deck_rate: float, min_games: int = MIN_GAMES
+) -> list[dict[str, Any]]:
+    """The plan's card impact: win rate when cast minus the deck's win rate, cards cast in 30+ games."""
+    return sorted(
+        (
+            {
+                "card": r.card,
+                "games_cast": r.games_cast,
+                "impact": r.rate_cast.rate - deck_rate,
+                "low": r.rate_cast.low - deck_rate,
+                "high": r.rate_cast.high - deck_rate,
+            }
+            for r in rows
+            if r.games_cast >= min_games
+        ),
+        key=lambda x: -float(x["impact"]),
+    )
