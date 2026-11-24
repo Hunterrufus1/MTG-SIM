@@ -106,6 +106,14 @@ Found 2026-11-24, Phase 2. While a run is going, each request to the progress pa
 report from all games so far. That's fine at 1,000 games, but it should be cached if many people
 watch runs at once.
 
+### KI-16 · Sim · engine stops while starting under Docker Desktop on Windows
+Found 2026-11-24, Phase 2. John's first local run (Docker Desktop on Windows) failed about 5 s after
+the worker started its engine bridges, while they were loading cards, with only
+`bridge exited (code None)`. The same image layout starts fine on Linux, so the likely cause is
+Docker Desktop's memory limit (each bridge needs about 1.5 GB). The error now includes the exit code,
+a hint for out-of-memory and Java start-up failures, and the bridge's last stderr lines. Waiting on
+his bridge log to confirm the cause.
+
 ## Fixed
 
 ### KI-F1 · Forge AI · nondeterministic attacker order
