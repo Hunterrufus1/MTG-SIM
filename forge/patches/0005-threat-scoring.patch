@@ -1,4 +1,4 @@
-From be62cff63def8e25b9f57a2b2f55abd5b448d290 Mon Sep 17 00:00:00 2001
+From 851046ae1c2d648f2dd304d3a21e1e8d77967090 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 24 Nov 2026 21:01:57 +0000
 Subject: [PATCH] mtg-sim: threat scoring for attacks, removal and
@@ -6,11 +6,13 @@ Subject: [PATCH] mtg-sim: threat scoring for attacks, removal and
 
 ---
  .../java/forge/ai/AiAttackController.java     |   6 +-
+ .../src/main/java/forge/ai/AiController.java  |   1 +
  forge-ai/src/main/java/forge/ai/AiProps.java  |   2 +
  .../main/java/forge/ai/ComputerUtilCard.java  |   4 +-
- .../src/main/java/forge/ai/ThreatScore.java   | 149 ++++++++++++++++++
- .../main/java/forge/ai/ability/CounterAi.java |  30 ++++
- 5 files changed, 189 insertions(+), 2 deletions(-)
+ .../src/main/java/forge/ai/ThreatScore.java   | 219 ++++++++++++++++++
+ .../main/java/forge/ai/ability/CounterAi.java |  30 +++
+ .../java/forge/ai/ability/DestroyAllAi.java   |   4 +-
+ 7 files changed, 263 insertions(+), 3 deletions(-)
  create mode 100644 forge-ai/src/main/java/forge/ai/ThreatScore.java
 
 diff --git a/forge-ai/src/main/java/forge/ai/AiAttackController.java b/forge-ai/src/main/java/forge/ai/AiAttackController.java
@@ -34,6 +36,18 @@ index 3cfe0cc6..05ed7b83 100644
                  // TODO commander damage
                  int lifeDeficit = lowLifeThreshold - life;
                  score += lifeDeficit * lifeDeficit;
+diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
+index 08283816..2c057df0 100644
+--- a/forge-ai/src/main/java/forge/ai/AiController.java
++++ b/forge-ai/src/main/java/forge/ai/AiController.java
+@@ -1784,6 +1784,7 @@ public class AiController {
+             final Map<Card, GameEntity> committed = commitAttackers(attacker, combat);
+             refineAttackWithFlatMonteCarlo(attacker, combat);
+             restoreCommittedAttackers(combat, committed);
++            ThreatScore.redirectEvasive(attacker, combat); // mtg-sim: evasive damage goes at the top threat
+         } catch (AITimeoutTracker.Expired e) {
+             // out of time: attack with what was decided so far; the validity check below repairs an illegal declaration
+         } finally {
 diff --git a/forge-ai/src/main/java/forge/ai/AiProps.java b/forge-ai/src/main/java/forge/ai/AiProps.java
 index f89edbde..44b99e9b 100644
 --- a/forge-ai/src/main/java/forge/ai/AiProps.java
@@ -64,10 +78,10 @@ index 43a128be..4888281e 100644
      }
 diff --git a/forge-ai/src/main/java/forge/ai/ThreatScore.java b/forge-ai/src/main/java/forge/ai/ThreatScore.java
 new file mode 100644
-index 00000000..136e5f73
+index 00000000..35c51151
 --- /dev/null
 +++ b/forge-ai/src/main/java/forge/ai/ThreatScore.java
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,219 @@
 +package forge.ai;
 +
 +import forge.ai.simulation.AntiCombo;
@@ -107,6 +121,8 @@ index 00000000..136e5f73
 +    static final int LIFE = 60;
 +    /** Commander damage: a commander that has dealt the lethal amount to one opponent is worth this much. */
 +    static final int COMMANDER_DAMAGE = 150;
++    /** Attack choice: the AI's creatures together have the power to kill this player this turn. */
++    static final int LETHAL_IN_REACH = 300;
 +
 +    public static boolean enabled(final Player ai) {
 +        return ai != null && AiProfileUtil.getBoolProperty(ai, AiProps.THREAT_SCORING);
@@ -170,8 +186,8 @@ index 00000000..136e5f73
 +    }
 +
 +    /**
-+     * How close the AI is to killing a player: low life (Forge's own term, the square of what is missing below 20) and
-+     * the commander damage the AI's commanders have dealt them.
++     * How close the AI is to killing a player: low life (Forge's own term, the square of what is missing below 20), the
++     * commander damage the AI's commanders have dealt them, and whether the AI's creatures have the power to kill them.
 +     */
 +    public static int killChance(final Player ai, final Player opp) {
 +        int score = 0;
@@ -187,7 +203,18 @@ index 00000000..136e5f73
 +                most = Math.max(most, e.getValue());
 +            }
 +        }
-+        return score + scaled(ai, most) * 2;
++        score += scaled(ai, most) * 2;
++        // the AI's attackers together could kill this player now (blockers aside: the attack logic weighs them)
++        int power = 0;
++        for (final Card c : ai.getCreaturesInPlay()) {
++            if (forge.game.combat.CombatUtil.canAttack(c, opp)) {
++                power += Math.max(0, c.getNetCombatDamage());
++            }
++        }
++        if (life > 0 && power >= life) {
++            score += LETHAL_IN_REACH;
++        }
++        return score;
 +    }
 +
 +    private static int scaled(final Player p, final int damage) {
@@ -215,6 +242,63 @@ index 00000000..136e5f73
 +            }
 +        }
 +        return alive < 2 ? null : best;
++    }
++
++    /**
++     * After the attack is chosen: an attacker that none of the top threat's untapped creatures can block goes at the
++     * top threat instead (a flyer when they have no flyer or reach, an unblockable creature). The rest of the attack
++     * keeps Forge's choice, a player the attack can kill keeps every attacker, and commanders stay on their commander
++     * damage. A move that makes the declaration illegal (a goad, a "must attack") is undone.
++     */
++    public static void redirectEvasive(final Player ai, final forge.game.combat.Combat combat) {
++        if (!enabled(ai)) {
++            return;
++        }
++        final Player top = top(ai);
++        if (top == null) {
++            return;
++        }
++        final java.util.List<Card> mine = forge.game.card.CardLists.filterControlledBy(combat.getAttackers(), ai);
++        final java.util.Map<Player, Integer> damage = new java.util.HashMap<>();
++        for (final Card a : mine) {
++            if (combat.getDefenderByAttacker(a) instanceof Player p) {
++                damage.merge(p, Math.max(0, a.getNetCombatDamage()), Integer::sum);
++            }
++        }
++        final java.util.List<Card> blockers = forge.game.card.CardLists.filter(top.getCreaturesInPlay(),
++                forge.game.card.CardPredicates.UNTAPPED);
++        for (final Card a : mine) {
++            if (!(combat.getDefenderByAttacker(a) instanceof Player p) || p == top || a.isCommander()) {
++                continue;
++            }
++            final int dealt = Math.max(0, a.getNetCombatDamage());
++            if (dealt == 0 || damage.getOrDefault(p, 0) >= p.getLife()) {
++                continue; // no damage to move, or this attack can kill that player
++            }
++            if (!forge.game.combat.CombatUtil.canAttack(a, top)
++                    || forge.game.combat.CombatUtil.canBeBlocked(a, blockers, combat)) {
++                continue;
++            }
++            combat.removeFromCombat(a);
++            combat.addAttacker(a, top);
++            if (!forge.game.combat.CombatUtil.validateAttackers(combat)) {
++                combat.removeFromCombat(a);
++                combat.addAttacker(a, p);
++                continue;
++            }
++            damage.merge(p, -dealt, Integer::sum);
++            damage.merge(top, dealt, Integer::sum);
++        }
++    }
++
++    /** The players with the most dangerous first when threat scoring is on, else in the order given. */
++    public static java.util.List<Player> byThreat(final Player ai, final Iterable<Player> players) {
++        final java.util.List<Player> out = new java.util.ArrayList<>();
++        players.forEach(out::add);
++        if (enabled(ai) && out.size() > 1) {
++            out.sort(java.util.Comparator.comparingInt((Player p) -> -of(p)));
++        }
++        return out;
 +    }
 +}
 diff --git a/forge-ai/src/main/java/forge/ai/ability/CounterAi.java b/forge-ai/src/main/java/forge/ai/ability/CounterAi.java
@@ -263,6 +347,21 @@ index db6d8c2b..5a73dbcb 100644
 +        return false;
 +    }
  }
+diff --git a/forge-ai/src/main/java/forge/ai/ability/DestroyAllAi.java b/forge-ai/src/main/java/forge/ai/ability/DestroyAllAi.java
+index 6dc9a8c7..067a38da 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/DestroyAllAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/DestroyAllAi.java
+@@ -67,7 +67,9 @@ public class DestroyAllAi extends SpellAbilityAi {
+         }
+ 
+         // TODO should probably sort results when targeted to use on biggest threat instead of first match
+-        for (Player opponent: ai.getOpponents()) {
++        // mtg-sim: the decision is made against one opponent's board (the first that has something to hit); with
++        // threat scoring that is the most dangerous opponent's, not the next in turn order
++        for (Player opponent: ThreatScore.byThreat(ai, ai.getOpponents())) {
+             CardCollection opplist = CardLists.getValidCards(opponent.getCardsIn(ZoneType.Battlefield), valid, source.getController(), source, sa);
+             CardCollection ailist = CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield), valid, source.getController(), source, sa);
+ 
 -- 
 2.43.0
 

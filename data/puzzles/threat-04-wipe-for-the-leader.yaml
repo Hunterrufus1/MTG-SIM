@@ -1,0 +1,25 @@
+id: threat-04-wipe-for-the-leader
+category: threat
+description: Four players. Seat 1 (next in turn order) has one small creature, seat 2 (far ahead) has two Craw Wurms; Day of Judgment is worth casting for seat 2's board.
+players: 4
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Grizzly Bears;Plains;Plains;Plains;Plains
+  p0hand=Day of Judgment
+  p0library=Plains;Plains;Plains;Plains;Plains;Plains
+  p1life=40
+  p1battlefield=Grizzly Bears;Island;Island
+  p1library=Island;Island;Island;Island;Island;Island
+  p2life=40
+  p2battlefield=Craw Wurm;Craw Wurm;Forest;Forest;Forest;Forest;Forest;Forest;Howling Mine
+  p2hand=Forest;Forest;Forest;Forest;Forest
+  p2library=Forest;Forest;Forest;Forest;Forest;Forest
+  p3life=40
+  p3battlefield=Island;Island
+  p3library=Island;Island;Island;Island;Island;Island
+accept:
+  - not_in_zone: {seat: 2, zone: battlefield, card: Craw Wurm}
