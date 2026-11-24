@@ -124,7 +124,13 @@ def run_batch(
                 results_file.flush()
                 commanders = [decks[slot].commanders for slot in req["seat_order"]]
                 rec = GameRecord(
-                    idx, req["seed"], req["seat_order"], res, None, log_path, detect(events),
+                    idx,
+                    req["seed"],
+                    req["seat_order"],
+                    res,
+                    None,
+                    log_path,
+                    detect(events),
                     card_usage(events, commanders),
                 )
             result.records.append(rec)
