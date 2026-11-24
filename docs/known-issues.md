@@ -154,6 +154,14 @@ the message names the endpoint; get the traceback with `docker compose logs api`
 
 ## Fixed
 
+### KI-F13 · Scryfall · Secret Lair renamed printings weren't recognised
+Found and fixed 2026-11-24, Phase 3. Printings that rename a card (Secret Lair and Universes Within,
+Scryfall's `flavor_name`) came up as unknown cards, and Forge only knows oracle names anyway. The
+oracle-cards file holds one printing per card, so `mtgsim cards sync` now also reads the unique-artwork
+file into a `card_aliases` table (migration 0004). Parsing and saving a deck rewrites those names to the
+oracle name (the API returns them as `renamed_cards`), and a deck saved before the fix gets an error
+saying which oracle name to use. Re-run `mtgsim cards sync` once to load the names.
+
 ### KI-F12 · Sim · play log names a card's owner as the caster (Tinybones looked like the owner casting from exile)
 Found and fixed 2026-11-24, Phase 3. Tinybones, Bauble Burglar exiled Tap's discarded Authority of the
 Consuls, and the log then read "Tap casts Authority of the Consuls". Forge's script is right (only

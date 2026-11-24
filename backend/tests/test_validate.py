@@ -81,3 +81,16 @@ def test_front_face_lookup() -> None:
     idx = CardIndex.from_scryfall_json([card("Fire // Ice", ["U", "R"], "Instant // Instant")])
     assert idx.get("fire") is not None
     assert idx.get("Fire // Ice") is not None
+
+
+def test_renamed_printing_unconverted_gets_a_clear_error() -> None:
+    """An older saved deck still holding a Secret Lair name points at the oracle name (KI-F13)."""
+    sol = {**card("Sol Ring", [], "Artifact"), "flavor_name": "Ring of Power"}
+    idx = CardIndex.from_scryfall_json(
+        [card("Lathril, Blade of the Elves", ["B", "G"], "Legendary Creature"), sol]
+    )
+    deck = parse_decklist("Commander\n1 Lathril, Blade of the Elves\nDeck\n1 Ring of Power\n")
+    errors = validate_deck(deck, idx, deck_size=2).errors
+    assert errors == [
+        "Ring of Power is a renamed printing of Sol Ring; edit and save the deck to use the oracle name"
+    ]

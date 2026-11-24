@@ -1,5 +1,9 @@
 """Sync Scryfall's oracle-cards bulk file into the cards table, and look cards up.
 
+Printings that rename a card (Secret Lair, Universes Within: Scryfall's ``flavor_name``) aren't in the
+oracle-cards file, which holds one printing per card. Their names come from the unique-artwork file
+and go into ``card_aliases``, so a decklist that uses them resolves to the oracle card.
+
 Scryfall asks clients to use bulk data rather than per-card API calls, and to send a User-Agent
 and Accept header: https://scryfall.com/docs/api
 """
@@ -18,12 +22,14 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.models import Base, Card
+from app.models import Base, Card, CardAlias
 
 BULK_INDEX = "https://api.scryfall.com/bulk-data"
 ORACLE_CARDS = "https://api.scryfall.com/bulk-data/oracle-cards"
+UNIQUE_ARTWORK = "https://api.scryfall.com/bulk-data/unique-artwork"
 HEADERS = {"User-Agent": "mtg-sim/0.2", "Accept": "application/json;q=0.9,*/*;q=0.8"}
 # Not real cards for deck-building purposes.
 _SKIP_LAYOUTS = {"token", "double_faced_token", "emblem", "art_series", "vanguard", "scheme", "planar"}
@@ -47,44 +53,47 @@ def _download_link(obj: Any) -> str | None:
     if not isinstance(obj, dict):
         return None
     # Scryfall switched oracle-cards to JSON Lines (``jsonl_download_uri``); older responses had
-    # ``download_uri`` with one JSON array. read_cards() takes either.
-    link = obj.get("download_uri") or obj.get("jsonl_download_uri") or obj.get("download_url")
+    # ``download_uri`` with one JSON array. read_cards() takes either, but streams JSON Lines a card at
+    # a time, which matters for the larger unique-artwork file, so that's preferred.
+    link = obj.get("jsonl_download_uri") or obj.get("download_uri") or obj.get("download_url")
     return link if isinstance(link, str) else None
 
 
-def oracle_cards_link(client: httpx.Client) -> str:
-    """The URL of today's oracle-cards file. It changes daily, so it's looked up each time.
+def oracle_cards_link(client: httpx.Client, kind: str = "oracle_cards") -> str:
+    """The URL of today's bulk file of this ``kind`` (``oracle_cards`` or ``unique_artwork``). It
+    changes daily, so it's looked up each time.
 
-    Asks for the oracle-cards bulk object directly, then falls back to the bulk-data list and to the
-    entry's own ``uri``, so a change in where Scryfall puts the link doesn't break the sync."""
+    Asks for the bulk object directly, then falls back to the bulk-data list and to the entry's own
+    ``uri``, so a change in where Scryfall puts the link doesn't break the sync."""
+    direct = ORACLE_CARDS if kind == "oracle_cards" else UNIQUE_ARTWORK
     tried: list[str] = []
     try:
-        obj = _get_json(client, ORACLE_CARDS)
+        obj = _get_json(client, direct)
         if link := _download_link(obj):
             return link
-        tried.append(f"{ORACLE_CARDS} keys {sorted(obj) if isinstance(obj, dict) else type(obj).__name__}")
+        tried.append(f"{direct} keys {sorted(obj) if isinstance(obj, dict) else type(obj).__name__}")
     except ScryfallError as e:
         tried.append(str(e))
     index = _get_json(client, BULK_INDEX)
     entries = index.get("data", []) if isinstance(index, dict) else []
-    entry = next((d for d in entries if isinstance(d, dict) and d.get("type") == "oracle_cards"), None)
+    entry = next((d for d in entries if isinstance(d, dict) and d.get("type") == kind), None)
     if entry is None:
         keys = sorted(index) if isinstance(index, dict) else type(index).__name__
-        raise ScryfallError(f"no oracle_cards entry in the bulk-data list (keys {keys}); tried {tried}")
+        raise ScryfallError(f"no {kind} entry in the bulk-data list (keys {keys}); tried {tried}")
     if link := _download_link(entry):
         return link
     uri = entry.get("uri")
     if isinstance(uri, str) and (link := _download_link(_get_json(client, uri))):
         return link
-    raise ScryfallError(f"no download link for oracle_cards (entry keys {sorted(entry)}); tried {tried}")
+    raise ScryfallError(f"no download link for {kind} (entry keys {sorted(entry)}); tried {tried}")
 
 
-def download_oracle_cards(dest: Path, client: httpx.Client | None = None) -> Path:
-    """Download the current oracle-cards bulk file to ``dest`` and return its path."""
+def download_oracle_cards(dest: Path, client: httpx.Client | None = None, kind: str = "oracle_cards") -> Path:
+    """Download the current bulk file of this ``kind`` to ``dest`` and return its path."""
     own = client is None
     client = client or httpx.Client(headers=HEADERS, timeout=120, follow_redirects=True)
     try:
-        link = oracle_cards_link(client)
+        link = oracle_cards_link(client, kind)
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_suffix(dest.suffix + ".part")
         with client.stream("GET", link) as r:
@@ -182,6 +191,40 @@ def sync_cards(engine: Engine, bulk_file: Path, batch_size: int = 2000) -> int:
     return len(rows)
 
 
+def alias_rows(cards: Iterable[dict[str, Any]]) -> dict[str, tuple[str, str]]:
+    """``{alias lower-cased: (alias, oracle name)}`` from every printing's ``flavor_name`` (and a face's,
+    which maps to the whole card). Names that are already some card's oracle name are left out."""
+    out: dict[str, tuple[str, str]] = {}
+    oracle_names: set[str] = set()
+    for c in cards:
+        if c.get("layout") in _SKIP_LAYOUTS or "oracle_id" not in c or "name" not in c:
+            continue
+        name = str(c["name"])
+        oracle_names.add(name.lower())
+        oracle_names.add(front_name(name).lower())
+        alts = [c.get("flavor_name")] + [f.get("flavor_name") for f in c.get("card_faces") or []]
+        for alt in alts:
+            if isinstance(alt, str) and alt.strip():
+                out.setdefault(alt.strip().lower(), (alt.strip(), name))
+    return {k: v for k, v in out.items() if k not in oracle_names}
+
+
+def sync_aliases(engine: Engine, bulk_file: Path) -> int:
+    """Replace the alias table with the alternate names in a bulk file (unique-artwork or default-cards).
+    Returns the number of aliases."""
+    Base.metadata.create_all(engine, tables=[CardAlias.__table__])  # type: ignore[list-item]
+    aliases = alias_rows(read_cards(bulk_file))
+    with Session(engine) as session:
+        known = {n.lower() for (n,) in session.execute(select(Card.name))}
+        known |= {n for (n,) in session.execute(select(Card.lookup_name))}
+        session.query(CardAlias).delete()
+        session.add_all(
+            CardAlias(alias_key=k, alias=a, name=n) for k, (a, n) in aliases.items() if k not in known
+        )
+        session.commit()
+        return session.query(CardAlias).count()
+
+
 @dataclass(frozen=True)
 class CardInfo:
     name: str
@@ -196,34 +239,63 @@ class CardInfo:
 class CardIndex:
     """Name lookup over the synced cards (case-insensitive, front-face names accepted)."""
 
-    def __init__(self, cards: Iterable[CardInfo]):
+    def __init__(self, cards: Iterable[CardInfo], aliases: dict[str, str] | None = None):
         self._by_name: dict[str, CardInfo] = {}
         for c in cards:
             self._by_name[c.name.lower()] = c
             self._by_name.setdefault(front_name(c.name).lower(), c)
+        # alias (lower-cased) -> oracle name, only for oracle names we know
+        self._aliases = {
+            k.lower(): v
+            for k, v in (aliases or {}).items()
+            if k.lower() not in self._by_name and v.lower() in self._by_name
+        }
 
     @classmethod
     def from_engine(cls, engine: Engine) -> CardIndex:
         with Session(engine) as s:
             rows = s.execute(select(Card.name, Card.color_identity, Card.type_line, Card.legalities)).all()
+            try:
+                aliases = {a: n for a, n in s.execute(select(CardAlias.alias_key, CardAlias.name))}
+            except DBAPIError:  # the alias table is missing until migration 0004 runs
+                s.rollback()
+                aliases = {}
         return cls(
-            CardInfo(n, frozenset(ci), t, tuple(sorted((leg or {}).items()))) for n, ci, t, leg in rows
+            (CardInfo(n, frozenset(ci), t, tuple(sorted((leg or {}).items()))) for n, ci, t, leg in rows),
+            aliases,
         )
 
     @classmethod
     def from_scryfall_json(cls, cards: Iterable[dict[str, Any]]) -> CardIndex:
+        cards = list(cards)
         return cls(
-            CardInfo(
-                r["name"],
-                frozenset(r["color_identity"]),
-                r["type_line"],
-                tuple(sorted(r["legalities"].items())),
-            )
-            for r in iter_rows(cards)
+            (
+                CardInfo(
+                    r["name"],
+                    frozenset(r["color_identity"]),
+                    r["type_line"],
+                    tuple(sorted(r["legalities"].items())),
+                )
+                for r in iter_rows(cards)
+            ),
+            {k: n for k, (_, n) in alias_rows(cards).items()},
         )
 
     def get(self, name: str) -> CardInfo | None:
+        """The card with this oracle name (or front-face name). Alternate printed names don't count:
+        resolve them with ``canonical`` first, because Forge only knows oracle names."""
         return self._by_name.get(name.lower())
+
+    def alias_of(self, name: str) -> str | None:
+        """The oracle name for an alternate printed name (e.g. a Secret Lair rename), else None."""
+        return self._aliases.get(name.lower())
+
+    def canonical(self, name: str) -> str | None:
+        """The name to give Forge: the name itself when it's a known card, the oracle name when it's an
+        alternate printed name, None when it's unknown."""
+        if self.get(name) is not None:
+            return name
+        return self.alias_of(name)
 
     def __len__(self) -> int:
         return len({id(v) for v in self._by_name.values()})

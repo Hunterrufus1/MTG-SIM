@@ -1,5 +1,5 @@
 from app.models.base import Base
-from app.models.card import Card
+from app.models.card import Card, CardAlias
 from app.models.deck import Deck, DeckCard, DeckVersion, Pod, PodDeck
 from app.models.run import (
     CardGameStat,
@@ -17,6 +17,7 @@ from app.models.user import LoginToken, User, UserSession
 __all__ = [
     "Base",
     "Card",
+    "CardAlias",
     "CardGameStat",
     "Deck",
     "DeckCard",

@@ -24,6 +24,7 @@ export type Parsed = {
   card_count: number;
   errors: string[];
   unknown_cards: string[];
+  renamed_cards?: { from: string; to: string }[];
   cards_checked: boolean;
 };
 

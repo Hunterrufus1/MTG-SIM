@@ -13,7 +13,7 @@ from app.api.deps import DB, Cards, CurrentUser, http_client
 from app.cards.scryfall import CardIndex
 from app.decks.importers import ImportError_, fetch_deck
 from app.decks.parser import ParsedDeck, parse_decklist
-from app.decks.validate import Validation, validate_deck
+from app.decks.validate import Validation, use_oracle_names, validate_deck
 from app.models import Deck, DeckCard, DeckVersion, Pod, PodDeck, User
 from app.models.base import utcnow
 from app.runs.rules import Rules, custom, preset
@@ -75,11 +75,19 @@ def _parse(body: ParseIn, http: Any) -> tuple[ParsedDeck, str | None]:
     raise HTTPException(422, "paste a decklist or give a Moxfield or Archidekt link")
 
 
+def _oracle_names(deck: ParsedDeck, cards: CardIndex | None) -> list[dict[str, str]]:
+    """Secret Lair-style renames become oracle names before the deck is shown or saved."""
+    if cards is None:
+        return []
+    return [{"from": a, "to": b} for a, b in use_oracle_names(deck, cards)]
+
+
 def snapshot(deck: ParsedDeck) -> dict[str, Any]:
     return deck.to_bridge()
 
 
 def parsed_out(deck: ParsedDeck, cards: CardIndex | None) -> dict[str, Any]:
+    renamed = _oracle_names(deck, cards)
     snap = snapshot(deck)
     unknown: list[str] = []
     if cards is not None:
@@ -90,6 +98,7 @@ def parsed_out(deck: ParsedDeck, cards: CardIndex | None) -> dict[str, Any]:
         "card_count": deck.card_count,
         "errors": deck.errors,
         "unknown_cards": unknown,
+        "renamed_cards": renamed,
         "cards_checked": cards is not None,
     }
 
@@ -138,14 +147,15 @@ class DeckIn(ParseIn):
 
 @router.post("/decks", status_code=201)
 def create_deck(
-    body: DeckIn, db: DB, user: CurrentUser, http: Annotated[Any, Depends(http_client)]
+    body: DeckIn, db: DB, user: CurrentUser, cards: Cards, http: Annotated[Any, Depends(http_client)]
 ) -> dict[str, Any]:
     deck, url = _parse(body, http)
+    renamed = _oracle_names(deck, cards)
     d = Deck(user_id=user.id, name=(body.name or deck.name)[:200], source_url=url)
     db.add(d)
     _set_cards(db, d, deck)
     db.commit()
-    return {**deck_out(d, full=True), "errors": deck.errors}
+    return {**deck_out(d, full=True), "errors": deck.errors, "renamed_cards": renamed}
 
 
 @router.get("/decks")
@@ -165,21 +175,23 @@ class DeckPatch(BaseModel):
 
 
 @router.patch("/decks/{deck_id}")
-def update_deck(deck_id: int, body: DeckPatch, db: DB, user: CurrentUser) -> dict[str, Any]:
+def update_deck(deck_id: int, body: DeckPatch, db: DB, user: CurrentUser, cards: Cards) -> dict[str, Any]:
     d = own_deck(db, user, deck_id)
     errors: list[str] = []
+    renamed: list[dict[str, str]] = []
     if body.name:
         d.name = body.name
     if body.text is not None:
         deck = parse_decklist(body.text, name=d.name)
         errors = deck.errors
+        renamed = _oracle_names(deck, cards)
         _set_cards(db, d, deck)
     elif body.name and d.versions:
         # a rename alone keeps the cards; record it so new runs show the new name
         d.versions.append(DeckVersion(snapshot={**d.versions[-1].snapshot, "name": d.name}))
         d.updated_at = utcnow()
     db.commit()
-    return {**deck_out(d, full=True), "errors": errors}
+    return {**deck_out(d, full=True), "errors": errors, "renamed_cards": renamed}
 
 
 @router.delete("/decks/{deck_id}", status_code=204)

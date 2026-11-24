@@ -116,3 +116,32 @@ def test_from_archidekt() -> None:
     # Maybeboard and a category excluded from the deck are left out
     assert {c.name: c.qty for c in d.cards} == {"Goblin Matron": 1, "Mountain": 98}
     assert d.card_count == 100
+
+
+def test_renamed_printings_become_oracle_names(env: Env) -> None:
+    """A Secret Lair rename resolves to the oracle card before the deck is shown or saved (KI-F13)."""
+    env.app.state.card_index.set(
+        CardIndex(
+            [
+                CardInfo("Greymond, Avacyn's Stalwart", frozenset({"W"}), "Legendary Creature"),
+                CardInfo("Forest", frozenset({"G"}), "Basic Land - Forest"),
+                CardInfo("Sol Ring", frozenset(), "Artifact"),
+            ],
+            aliases={"Rick, Steadfast Leader": "Greymond, Avacyn's Stalwart", "Ring of Power": "Sol Ring"},
+        )
+    )
+    text = "Commander\n1 Rick, Steadfast Leader (SLD) 1150\nDeck\n1 ring of power\n98 Forest\n"
+    body = env.client.post("/decks/parse", json={"text": text}).json()
+    assert body["commanders"] == ["Greymond, Avacyn's Stalwart"]
+    assert {c["name"] for c in body["cards"]} == {"Sol Ring", "Forest"}
+    assert body["unknown_cards"] == []
+    assert body["renamed_cards"] == [
+        {"from": "Rick, Steadfast Leader", "to": "Greymond, Avacyn's Stalwart"},
+        {"from": "ring of power", "to": "Sol Ring"},
+    ]
+    c = env.sign_in()
+    saved = c.post("/decks", json={"text": text}).json()
+    assert saved["commanders"] == ["Greymond, Avacyn's Stalwart"]
+    assert {x["name"] for x in saved["cards"]} == {"Sol Ring", "Forest"}
+    edited = c.patch(f"/decks/{saved['id']}", json={"text": text}).json()
+    assert edited["renamed_cards"][0]["to"] == "Greymond, Avacyn's Stalwart"

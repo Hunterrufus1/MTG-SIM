@@ -99,6 +99,12 @@ function AddDeck({ onSaved }: { onSaved: () => void }) {
               ))}
             </ul>
           )}
+          {(preview.renamed_cards?.length ?? 0) > 0 && (
+            <p className="mt-2 text-ink-2">
+              Renamed printings, saved under their card names:{" "}
+              {preview.renamed_cards!.map((r) => `${r.from} → ${r.to}`).join(", ")}
+            </p>
+          )}
           {preview.unknown_cards.length > 0 && (
             <p className="mt-2 text-critical">Unknown cards: {preview.unknown_cards.join(", ")}</p>
           )}
