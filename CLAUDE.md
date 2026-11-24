@@ -13,7 +13,7 @@ Commander simulator wrapping Forge. Build plan phases: 0 Forge spike (done), 1 C
 ## Layout
 - `forge/FORGE_COMMIT`, `forge/patches/`: pinned Forge plus our patch (commander damage threshold, free first mulligan, fixed starting player).
 - `engine-bridge/`: Java 17 / Maven. `BridgeMain` (JSON lines on stdin/stdout), `GameRunner`, `PuzzleRunner`, `EventLogger`, `RulesConfig`, `RoundCounter`.
-- `backend/app/`: Python 3.12. `decks/` parser, validation and Moxfield/Archidekt import, `cards/` Scryfall sync, `engine/` bridge client and pool, `runs/` rules presets, seat rotation, batches, report builder and DB store, `stats/` report and blunder detector, `puzzles/` harness, `api/` FastAPI routes, `workers/` RQ queue and the run job, `notify/` SMTP email and Web Push, `models/` SQLAlchemy, `config.py` (all `MTGSIM_*` env vars), `cli.py`.
+- `backend/app/`: Python 3.12. `decks/` parser, validation and Moxfield/Archidekt import, `cards/` Scryfall sync, `engine/` bridge client and pool, `runs/` rules presets, seat rotation, batches, report builder, public play log and DB store, `stats/` report and blunder detector, `puzzles/` harness, `api/` FastAPI routes, `workers/` RQ queue and the run job, `notify/` SMTP email and Web Push, `models/` SQLAlchemy, `config.py` (all `MTGSIM_*` env vars), `cli.py`.
 - `Dockerfile` (one image for API and worker, with Forge built in), `docker-compose.yml` (postgres, redis, mailpit, migrate, api, worker), `scripts/api_smoke.py` (end-to-end check through the API).
 - `web/`: Next.js 15 (App Router, TypeScript, Tailwind 4). Client pages call `/api/*` through `lib/api.ts`; `components/report.tsx` draws the report (colours from the validated palette in `app/globals.css`). `e2e/smoke.mjs` is the Playwright smoke test (desktop and 375 px).
 - `docs/hosting.md` (near-free hosting), `docs/roadmap.md` (phases and later items), `docs/known-issues.md`.
@@ -46,7 +46,7 @@ docker compose up -d postgres redis mailpit  # card sync, API and workers
 ## Conventions
 - Python: ruff (line length 110), mypy strict, pytest. Java: Maven, JUnit 5, Java 17. Web: ESLint, Prettier (print width 120), every page usable at 375 px with 44 px touch targets.
 - Rounds, not Forge turns: `turn` in events and `win_round` count each player's turn once. The turn cap draws when the starting player's Nth turn begins.
-- API: the web app proxies `/api/*` to the API, so the session cookie is first-party (httpOnly, SameSite=Lax). Every route that touches a user's data loads it through an `own_*` helper that 404s other users' rows. Game event logs include hands, so no route returns them until Phase 3 adds filtered replays.
+- API: the web app proxies `/api/*` to the API, so the session cookie is first-party (httpOnly, SameSite=Lax). Every route that touches a user's data loads it through an `own_*` helper that 404s other users' rows. Raw game event logs include hands, so no route returns them; `/runs/{id}/games/{n}/log` (and the share version) returns only the public play log from `runs/playlog.py`, which whitelists what every player could see.
 - New tables or columns need an Alembic migration (`alembic revision --autogenerate`), checked by `alembic check` in CI.
 - Seat 0 always takes the first turn; the backend rotates `seat_order` (Williams design) to balance seats.
 - Forge threads must be named `Game...`: Forge runs state changes inline only on threads with that prefix.

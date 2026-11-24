@@ -106,6 +106,13 @@ Found 2026-11-24, Phase 2. While a run is going, each request to the progress pa
 report from all games so far. That's fine at 1,000 games, but it should be cached if many people
 watch runs at once.
 
+### KI-15 · Sim · games in flight are saved as failed when a worker shuts down
+Found 2026-11-24, Phase 2. When the sandbox stopped the worker during the 1,000-game acceptance run
+(game 875), RQ asked it to finish the current job first. The engine bridges had already been killed
+with it, so the remaining in-flight games ended as `bridge exited (code None)` and were saved as
+failed games (8 of them). A resumed run skips saved games, so they're never replayed. To fix: stop the
+batch on SIGTERM and don't save games whose bridge was killed, so a resume replays them.
+
 ### KI-16 · Sim · engine stops while starting under Docker Desktop on Windows
 Found 2026-11-24, Phase 2. John's first local run (Docker Desktop on Windows) failed about 5 s after
 the worker started its engine bridges, while they were loading cards, with only

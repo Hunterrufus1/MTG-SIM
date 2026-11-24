@@ -6,8 +6,8 @@ The build plan's phases, with items added since. One phase at a time; acceptance
 | --- | --- | --- |
 | 0 | Forge spike | done |
 | 1 | CLI proof of concept | done |
-| 2 | First web version: accounts, decks, runs, reports, background runs, notifications | in progress |
-| 3 | Spectate and replays | |
+| 2 | First web version: accounts, decks, runs, reports, background runs, notifications | done |
+| 3 | Spectate and replays | started: public text play log per game |
 | 4 | Deck-aware AI | |
 | 5 | Play mode, look-ahead, validation | |
 | 6 | Later (below) | |
