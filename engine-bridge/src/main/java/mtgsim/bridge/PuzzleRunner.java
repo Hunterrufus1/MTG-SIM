@@ -95,6 +95,7 @@ public final class PuzzleRunner {
         Game game = match.createGame();
         game.setNoGUIUser();
         game.AI_TIMEOUT = req.rules.aiTimeoutSeconds;
+        game.AI_FLAT_MONTE_CARLO = req.rules.aiFlatMc;
 
         Map<Integer, Integer> seatByPlayerId = new HashMap<>();
         for (Player p : game.getRegisteredPlayers()) {
