@@ -1,0 +1,23 @@
+id: lethal-04-pick-the-open-player
+category: lethal
+description: Four players. Only seat 2 is low and has no blockers; send the whole team at them.
+players: 4
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Hill Giant;Hill Giant;Grizzly Bears;Mountain
+  p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain
+  p1life=40
+  p1battlefield=Craw Wurm;Forest
+  p1library=Forest;Forest;Forest;Forest;Forest;Forest
+  p2life=8
+  p2battlefield=Island;Island
+  p2library=Island;Island;Island;Island;Island;Island
+  p3life=40
+  p3battlefield=Craw Wurm;Forest
+  p3library=Forest;Forest;Forest;Forest;Forest;Forest
+accept:
+  - eliminated: [2]

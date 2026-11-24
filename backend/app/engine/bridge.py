@@ -1,0 +1,191 @@
+"""Client for the Java engine bridge (JSON lines over stdin/stdout).
+
+One ``Bridge`` is one warm JVM with Forge's card database loaded. ``BridgePool`` keeps several and
+plays games on them in parallel. A bridge that dies or reports a stuck game is restarted.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import subprocess
+import threading
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+Json = dict[str, Any]
+EventSink = Callable[[Json], None]
+
+
+class BridgeError(RuntimeError):
+    """The bridge rejected a request (bad deck, bad rules) or failed while running it."""
+
+
+@dataclass(frozen=True)
+class BridgeConfig:
+    jar: Path
+    forge_assets: Path
+    java: str = "java"
+    java_opts: tuple[str, ...] = ("-Xmx3g",)
+
+    @classmethod
+    def from_env(cls) -> BridgeConfig:
+        jar = os.environ.get("MTGSIM_BRIDGE_JAR")
+        assets = os.environ.get("MTGSIM_FORGE_ASSETS")
+        if not jar or not assets:
+            raise BridgeError("set MTGSIM_BRIDGE_JAR and MTGSIM_FORGE_ASSETS (see CLAUDE.md)")
+        opts = tuple(os.environ.get("MTGSIM_JAVA_OPTS", "-Xmx3g").split())
+        return cls(Path(jar), Path(assets), os.environ.get("MTGSIM_JAVA", "java"), opts)
+
+
+class Bridge:
+    def __init__(self, config: BridgeConfig, stderr_path: Path | None = None):
+        self.config = config
+        self._stderr_path = stderr_path
+        self._proc: subprocess.Popen[str] | None = None
+        self.engine_version: str = ""
+        self.start()
+
+    def start(self) -> None:
+        cmd = [
+            self.config.java,
+            *self.config.java_opts,
+            f"-Dmtgsim.forge.assets={self.config.forge_assets}",
+            "-jar",
+            str(self.config.jar),
+        ]
+        stderr = open(self._stderr_path, "a") if self._stderr_path else subprocess.DEVNULL  # noqa: SIM115
+        self._proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=stderr,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+            cwd=self.config.forge_assets,
+        )
+        ready = self._read()
+        if ready.get("type") != "ready":
+            raise BridgeError(f"bridge did not start: {ready}")
+        self.engine_version = str(ready.get("engine_version", ""))
+
+    def alive(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def _send(self, msg: Json) -> None:
+        assert self._proc is not None and self._proc.stdin is not None
+        self._proc.stdin.write(json.dumps(msg) + "\n")
+        self._proc.stdin.flush()
+
+    def _read(self) -> Json:
+        assert self._proc is not None and self._proc.stdout is not None
+        line = self._proc.stdout.readline()
+        if not line:
+            code = self._proc.poll()
+            raise BridgeError(f"bridge exited (code {code})")
+        result: Json = json.loads(line)
+        return result
+
+    def _request(self, msg: Json, done_type: str, on_event: EventSink | None) -> Json:
+        if not self.alive():
+            self.start()
+        self._send(msg)
+        while True:
+            reply = self._read()
+            kind = reply.get("type")
+            if kind == "event":
+                if on_event is not None:
+                    on_event(reply["event"])
+            elif kind == done_type:
+                return reply
+            elif kind == "error":
+                raise BridgeError(str(reply.get("message")))
+            elif kind == "fatal":
+                self.close()
+                raise BridgeError(f"bridge failed: {reply.get('message')}")
+
+    def run_game(self, request: Json, on_event: EventSink | None = None) -> Json:
+        msg = {"cmd": "run_game", **request, "events": on_event is not None}
+        return self._request(msg, "result", on_event)
+
+    def run_puzzle(self, request: Json, on_event: EventSink | None = None) -> Json:
+        msg = {"cmd": "run_puzzle", **request, "events": on_event is not None}
+        return self._request(msg, "puzzle_result", on_event)
+
+    def close(self) -> None:
+        if self._proc is None:
+            return
+        try:
+            if self._proc.poll() is None:
+                self._send({"cmd": "quit"})
+                self._proc.wait(timeout=10)
+        except (OSError, subprocess.TimeoutExpired, AssertionError):
+            self._proc.kill()
+        self._proc = None
+
+    def __enter__(self) -> Bridge:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+class BridgePool:
+    """A fixed set of warm bridges. ``map_games`` runs requests in parallel, one per bridge."""
+
+    def __init__(self, config: BridgeConfig, size: int, stderr_dir: Path | None = None):
+        if size < 1:
+            raise ValueError("pool size must be at least 1")
+        self._free: queue.Queue[Bridge] = queue.Queue()
+        self._all: list[Bridge] = []
+        lock = threading.Lock()
+
+        def start(i: int) -> None:
+            b = Bridge(config, stderr_dir / f"bridge-{i}.log" if stderr_dir else None)
+            with lock:
+                self._all.append(b)
+            self._free.put(b)
+
+        with ThreadPoolExecutor(size) as ex:
+            list(ex.map(start, range(size)))
+        self.size = size
+        self.engine_version = self._all[0].engine_version
+
+    def run_game(self, request: Json, on_event: EventSink | None = None) -> Json:
+        b = self._free.get()
+        try:
+            return b.run_game(request, on_event)
+        finally:
+            self._free.put(b)
+
+    def map_games(
+        self, requests: Iterable[Json], on_event: Callable[[Json], EventSink | None] | None = None
+    ) -> Iterator[tuple[Json, Json | BridgeError]]:
+        """Yields (request, result or error) in request order; games run in parallel."""
+
+        def one(req: Json) -> tuple[Json, Json | BridgeError]:
+            sink = on_event(req) if on_event else None
+            try:
+                return req, self.run_game(req, sink)
+            except BridgeError as e:
+                return req, e
+
+        with ThreadPoolExecutor(self.size) as ex:
+            futures = [ex.submit(one, r) for r in requests]
+            for f in futures:
+                yield f.result()
+
+    def close(self) -> None:
+        for b in self._all:
+            b.close()
+
+    def __enter__(self) -> BridgePool:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()

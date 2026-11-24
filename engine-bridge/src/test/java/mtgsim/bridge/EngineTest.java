@@ -1,0 +1,126 @@
+package mtgsim.bridge;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import forge.deck.Deck;
+import forge.deck.DeckSection;
+import forge.deck.io.DeckSerializer;
+import forge.item.PaperCard;
+
+/**
+ * Plays real games. Needs Forge's assets: run with MTGSIM_FORGE_ASSETS=/path/to/forge/forge-gui.
+ * Skipped otherwise.
+ */
+class EngineTest {
+    private static String assets;
+
+    @BeforeAll
+    static void init() {
+        assets = System.getProperty("mtgsim.forge.assets");
+        if (assets == null || assets.isEmpty() || assets.startsWith("${")) {
+            assets = null;
+            return;
+        }
+        System.setProperty("java.awt.headless", "true");
+        BridgeMain.initForge(assets);
+    }
+
+    static DeckSpec precon(String fileName) {
+        Deck d = DeckSerializer.fromFile(new File(assets, "res/quest/commanderprecons/" + fileName));
+        DeckSpec spec = new DeckSpec();
+        spec.name = d.getName();
+        for (Map.Entry<PaperCard, Integer> e : d.get(DeckSection.Commander)) {
+            spec.commanders.add(e.getKey().getName());
+        }
+        for (Map.Entry<PaperCard, Integer> e : d.getMain()) {
+            spec.cards.add(new DeckSpec.Entry(e.getKey().getName(), e.getValue()));
+        }
+        return spec;
+    }
+
+    static GameRunner.Request duel(long seed) {
+        GameRunner.Request r = new GameRunner.Request();
+        r.gameId = "test-" + seed;
+        r.decks.add(precon("Elven Empire [KHC] [2021].dck"));
+        r.decks.add(precon("Arcane Wizardry [C17] [2017].dck"));
+        r.seatOrder = List.of(0, 1);
+        r.seed = seed;
+        return r;
+    }
+
+    @Test
+    void sameSeedSameGame() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        GameRunner runner = new GameRunner();
+        List<String> a = new ArrayList<>();
+        List<String> b = new ArrayList<>();
+        ObjectNode ra = runner.run(duel(11), e -> a.add(e.toString()));
+        ObjectNode rb = runner.run(duel(11), e -> b.add(e.toString()));
+        assertFalse(a.isEmpty());
+        assertEquals(a, b);
+        ra.remove("duration_ms");
+        rb.remove("duration_ms");
+        assertEquals(ra, rb);
+    }
+
+    @Test
+    void seatZeroStartsAndResultIsComplete() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        GameRunner.Request req = duel(5);
+        req.seatOrder = List.of(1, 0);
+        ObjectNode r = new GameRunner().run(req, e -> { });
+        assertEquals(0, r.get("starting_seat").asInt());
+        assertEquals(2, r.get("players").size());
+        assertEquals(1, r.get("players").get(0).get("slot").asInt());
+        String reason = r.get("end_reason").asText();
+        assertTrue(List.of("win", "draw", "turn_cap").contains(reason), reason);
+    }
+
+    @Test
+    void turnCapEndsGameAsDraw() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        GameRunner.Request req = duel(3);
+        req.rules.turnCap = 3;
+        List<ObjectNode> events = new ArrayList<>();
+        ObjectNode r = new GameRunner().run(req, events::add);
+        assertEquals("turn_cap", r.get("end_reason").asText());
+        assertEquals(3, r.get("rounds").asInt());
+        assertTrue(r.get("winner_seat").isNull());
+        assertEquals("game_end", events.get(events.size() - 1).get("type").asText());
+    }
+
+    @Test
+    void startingLifeApplies() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        GameRunner.Request req = duel(4);
+        req.rules.startingLife = 20;
+        req.rules.turnCap = 2;
+        List<ObjectNode> events = new ArrayList<>();
+        new GameRunner().run(req, events::add);
+        ObjectNode start = events.stream().filter(e -> e.get("type").asText().equals("game_start")).findFirst().orElseThrow();
+        assertEquals(20, start.get("state").get("life").get(0).asInt());
+        assertEquals(20, start.get("state").get("life").get(1).asInt());
+    }
+
+    @Test
+    void unknownCardIsRejected() {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        GameRunner.Request req = duel(1);
+        req.decks.get(0).cards.add(new DeckSpec.Entry("Definitely Not A Card", 1));
+        Exception e = org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> new GameRunner().run(req, x -> { }));
+        assertTrue(String.valueOf(e.getMessage()).contains("Definitely Not A Card"));
+    }
+}

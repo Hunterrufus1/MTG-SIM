@@ -78,3 +78,18 @@ Recommendation: run a **pinned Forge fork** with a small patch adding `commander
 - Measure parallel scaling (N bridges on N cores) and memory per bridge.
 - Time with `-mc on` (Monte Carlo) to size later phases.
 - Turn cap is per round (see rules table). Report win turns per round too, not as Forge turn numbers.
+
+## Phase 1 findings
+
+- **Determinism bug in Forge's AI** (`forge/patches/0002-deterministic-forced-attackers.patch`): `AiAttackController` checked "must attack" creatures on a thread pool, so the order attackers were added (and so combat damage and trigger order) changed from run to run of the same seed. In the Phase 1 batch, 1 of 5 replayed games had a different log. The patch runs those checks in order on the game thread. The pool threads also weren't named `Game...` (see below), which is a second source of races.
+- **Patch** (`forge/patches/0001-mtgsim-rules.patch`, ~50 lines): adds `GameRules.commanderDamageToLose` (0 = off, used by the state-based check and the AI's lethal-commander check in `ComputerUtilCombat`), `GameRules.firstMulliganFree` (null keeps Forge's rule) and `GameRules.startingPlayerIndex` (so the backend controls who goes first). Forge's `CommanderPlan` still weights commander damage against 21; harmless for the default, worth revisiting if custom thresholds get used a lot.
+- **Installed poms say `${revision}`.** Forge uses CI-friendly versions without the flatten plugin, so nothing outside its own build can resolve `forge-*:2.0.17-SNAPSHOT`. `scripts/build-forge.sh` rewrites the installed poms.
+- **Thread names matter.** `ThreadUtil.isGameThread()` is `Thread.currentThread().getName().startsWith("Game")`. On any other thread `GameAction.invoke` hands work to a pool asynchronously, which races (puzzle states were applied after the game had moved on). All bridge threads are named `Game mtgsim ...`.
+- **AI decision timeout** is `Game.AI_TIMEOUT` (public field, seconds, default 5). The bridge sets 60 s so wall-clock deadlines don't change batch games under load.
+- **Don't start Sentry.** `forge.view.Main` calls `Sentry.init` with Forge's DSN, which reports errors to Forge's server. The bridge never goes through `Main`; it calls `GuiBase.setInterface` + `FModel.initialize` itself.
+- **Assets:** `GuiDesktop.getAssetsDir()` is hard-coded (`../forge-gui/` for git builds). The bridge subclasses it (`HeadlessGui`) and takes the folder from `-Dmtgsim.forge.assets`.
+- **Blockers event quirk:** `GameEventBlockersDeclared` maps an unblocked attacker to itself. The logger drops those.
+- **First turn:** `PhaseHandler.setupFirstTurn` fires `GameEventTurnBegan` for turn 1 *before* the start-game hook runs, so puzzle turn limits start counting after the hook.
+- **Puzzles** use Forge's `GameState` text format with `p0..p3` keys, so 4-player puzzles work. The harness applies it through `Match.startGame(game, hook)`.
+- **Win type** isn't in Forge's outcome: `LifeReachedZero` covers both combat and drain. The bridge records whether each player's last life loss was combat damage; the backend calls the win `combat` or `noncombat`. Combo detection proper waits for Commander Spellbook (Phase 4).
+- **Who eliminated whom** is approximated by the controller of the last damage source to hit the player. Life loss without damage (drain) and poison aren't attributed yet.

@@ -1,0 +1,18 @@
+id: lethal-03-burn-face
+category: lethal
+description: The opponent's board stops any attack, but Lava Axe to the face is exactly lethal.
+players: 2
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Mountain;Mountain;Mountain;Mountain;Mountain;Grizzly Bears
+  p0hand=Lava Axe
+  p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain
+  p1life=5
+  p1battlefield=Craw Wurm;Craw Wurm;Forest
+  p1library=Forest;Forest;Forest;Forest;Forest;Forest
+accept:
+  - eliminated: [1]
