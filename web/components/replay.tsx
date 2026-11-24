@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { Board, type BoardState, type CardInfo, type SeatInfo } from "@/components/board";
+import { Board, CardDialog, type BoardState, type CardInfo, type PickedCard, type SeatInfo } from "@/components/board";
 import { DECK_COLORS } from "@/components/games";
 import { Button, Card, ErrorNote } from "@/components/ui";
 
@@ -66,6 +66,12 @@ export function Replay({
   const [pos, setPos] = useState(0);
   const [playing, setPlaying] = useState(live);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
+  const [picked, setPicked] = useState<PickedCard | null>(null);
+  const pick = useCallback((card: PickedCard) => {
+    setPlaying(false); // reading a card pauses the game
+    setPicked(card);
+  }, []);
+  const unpick = useCallback(() => setPicked(null), []);
 
   useEffect(() => {
     if (!live) {
@@ -135,6 +141,7 @@ export function Replay({
   // Keyboard: space plays or pauses, arrows step, shift+arrows jump a turn.
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e: KeyboardEvent) => {
+    if (picked) return; // the card dialog has the keyboard
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || tag === "BUTTON") return;
     if (e.key === " ") {
@@ -320,6 +327,7 @@ export function Replay({
           board={board}
           cards={data.cards}
           active={turn?.kind === "turn" ? turn.active : null}
+          onCard={pick}
         />
         <Card className="h-fit space-y-2">
           <h2 className="text-sm font-semibold">This turn so far</h2>
@@ -342,7 +350,10 @@ export function Replay({
               </li>
             ))}
           </ol>
-          <p className="text-xs text-muted">Space plays or pauses. Arrow keys step; Shift+arrows jump a turn.</p>
+          <p className="text-xs text-muted">
+            Space plays or pauses. Arrow keys step; Shift+arrows jump a turn. Click a card to read it; that pauses the
+            game.
+          </p>
         </Card>
       </div>
       {!data.hands && (
@@ -350,6 +361,7 @@ export function Replay({
           Hands show as a count, as they would at the table. Face-down cards stay hidden.
         </p>
       )}
+      {picked && <CardDialog card={picked} onClose={unpick} />}
     </div>
   );
 }
