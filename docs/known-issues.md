@@ -140,3 +140,9 @@ starts, it re-queues runs whose heartbeat went quiet (more than 15 minutes) and 
 the queue. `execute_run` claims a run atomically, so two workers can't both play it, and a resumed
 run plays only the missing games. Seeds and seats depend only on the run seed and the game index, so
 the result matches an uninterrupted run.
+
+### KI-F10 · Build/CI · Docker build fails on a Windows checkout
+Found and fixed 2026-11-24, Phase 2. Git for Windows checks files out with CRLF line endings, so
+`scripts/build-forge.sh` failed in the Docker build with `/usr/bin/env: 'bash\r': No such file or
+directory`. The patches and `forge/FORGE_COMMIT` would have broken the same way. A `.gitattributes`
+now makes Git check out every text file with LF on every OS.
