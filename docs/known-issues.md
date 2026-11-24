@@ -136,6 +136,14 @@ hasn't finished its game within `max_seconds` + 90 s, records that game as faile
 starts a fresh JVM for the next game. Still unknown: which decks or cards make a game hang. Reopen with
 the run's decks and `bridge-logs/` if a game fails with "did not finish within".
 
+### KI-18 · Replay · what the board view can't show yet
+Found 2026-11-24, Phase 3. The replay board is rebuilt from the event log, which doesn't record
+everything: (1) a card shows its latest name for the whole game, so a clone (Body Double) shows as the
+creature it copied from the moment it's cast (76 of 26,692 casts in 300 test games); (2) cards stay
+under their owner, so a stolen creature shows on its owner's side; (3) only creatures' tapped state and
+power are known, from the combat and end-step snapshots, so lands never show as tapped and toughness is
+the printed one. Fixing these needs the bridge to log controller changes, copies and tapping.
+
 ## Fixed
 
 ### KI-F1 · Forge AI · nondeterministic attacker order

@@ -70,6 +70,7 @@ def _ability_text(text: str) -> str:
 class _Log:
     def __init__(self, names: list[str]):
         self.names = names
+        self.at = -1  # position of the event being turned into lines; replay.py pairs lines with board states
         self.turns: list[dict[str, Any]] = []
         self._start("setup", 0, None, None)
 
@@ -86,30 +87,45 @@ class _Log:
         self._start("turn", int(e.get("turn", 0)), e.get("seat"), list(life) if life else None)
 
     def add(self, text: str, seat: Any = None) -> None:
-        self.turns[-1]["lines"].append({"seat": seat if isinstance(seat, int) else None, "text": text})
+        line = {"seat": seat if isinstance(seat, int) else None, "text": text, "at": self.at}
+        self.turns[-1]["lines"].append(line)
 
 
 def public_log(events: Iterable[Event], names: list[str]) -> dict[str, Any]:
     """Turn the raw events of one game into public log lines, grouped by turn. ``names[seat]`` is the
     deck name in each seat."""
+    out = build_log(events, names)
+    for t in out["turns"]:
+        for ln in t["lines"]:
+            del ln["at"]
+    return out
+
+
+def build_log(events: Iterable[Event], names: list[str]) -> dict[str, Any]:
+    """``public_log``, with each line's ``at``: the position in ``events`` of the event it describes."""
     log = _Log(names)
+    last_draw = -1
     draws: dict[int, int] = {}
     pending: dict[int, int] = {}  # damage logged per seat since its last life change
     result: dict[str, Any] = {"winner_seat": None, "end_reason": None}
 
     def flush_draws() -> None:
+        if draws:
+            log.at = last_draw
         for seat, n in sorted(draws.items()):
             log.add(f"{log.who(seat)} draws {n} card{'s' if n != 1 else ''}", seat)
         draws.clear()
 
-    for e in events:
+    for i, e in enumerate(events):
         kind = e.get("type")
         if kind == "draw":
             seat = e.get("seat")
             if isinstance(seat, int) and e.get("turn", 0) > 0:
                 draws[seat] = draws.get(seat, 0) + 1
+                last_draw = i
             continue
         flush_draws()
+        log.at = i
 
         if kind == "game_start":
             life = (e.get("state") or {}).get("life")

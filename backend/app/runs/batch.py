@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from app.decks.parser import ParsedDeck
 from app.engine.bridge import BridgeError, BridgePool
@@ -109,49 +109,76 @@ def run_batch(
         )
 
     logs: dict[str, list[dict[str, Any]]] = {}
+    live: dict[str, IO[str]] = {}
 
     def sink_for(req: dict[str, Any]) -> Callable[[dict[str, Any]], None]:
         buf: list[dict[str, Any]] = []
         logs[req["game_id"]] = buf
-        return buf.append
+        # The game's events as they happen, for spectators (api/live.py). Replaced by the .gz log at the end.
+        f = live_path(out_dir, int(req["game_id"])).open("w", encoding="utf-8")
+        live[req["game_id"]] = f
+        f.write(json.dumps({"type": "game_info", "seat_order": req["seat_order"]}) + "\n")
+        f.flush()
+
+        def sink(ev: dict[str, Any]) -> None:
+            buf.append(ev)
+            f.write(json.dumps(ev, separators=(",", ":")) + "\n")
+            f.flush()
+
+        return sink
 
     result = BatchResult(out_dir, seat_note=plan.note, engine_version=pool.engine_version)
     start = time.monotonic()
-    with (out_dir / "results.jsonl").open("a" if skip else "w") as results_file:
-        for done, (req, res) in enumerate(pool.map_games(requests, sink_for), start=1):
-            gid = req["game_id"]
-            events = logs.pop(gid, [])
-            idx = int(gid)
-            log_path = out_dir / "games" / f"{gid}.jsonl.gz"
-            with gzip.open(log_path, "wt", encoding="utf-8") as f:
-                for ev in events:
-                    f.write(json.dumps(ev, separators=(",", ":")) + "\n")
-            if isinstance(res, BridgeError):
-                rec = GameRecord(idx, req["seed"], req["seat_order"], None, str(res), log_path)
-            else:
-                res = {**res, "index": idx, "seat_order": req["seat_order"]}
-                results_file.write(json.dumps(res) + "\n")
-                results_file.flush()
-                commanders = [decks[slot].commanders for slot in req["seat_order"]]
-                rec = GameRecord(
-                    idx,
-                    req["seed"],
-                    req["seat_order"],
-                    res,
-                    None,
-                    log_path,
-                    detect(events),
-                    card_usage(events, commanders),
-                )
-            result.records.append(rec)
-            if progress:
-                progress(done + len(skip), games, rec)
-            if should_stop is not None and done < len(requests) and should_stop():
-                result.stopped = True
-                break
+    try:
+        with (out_dir / "results.jsonl").open("a" if skip else "w") as results_file:
+            for done, (req, res) in enumerate(pool.map_games(requests, sink_for), start=1):
+                gid = req["game_id"]
+                events = logs.pop(gid, [])
+                idx = int(gid)
+                log_path = out_dir / "games" / f"{gid}.jsonl.gz"
+                with gzip.open(log_path, "wt", encoding="utf-8") as f:
+                    for ev in events:
+                        f.write(json.dumps(ev, separators=(",", ":")) + "\n")
+                lf = live.pop(gid, None)
+                if lf is not None:
+                    lf.close()
+                live_path(out_dir, idx).unlink(missing_ok=True)
+                if isinstance(res, BridgeError):
+                    rec = GameRecord(idx, req["seed"], req["seat_order"], None, str(res), log_path)
+                else:
+                    res = {**res, "index": idx, "seat_order": req["seat_order"]}
+                    results_file.write(json.dumps(res) + "\n")
+                    results_file.flush()
+                    commanders = [decks[slot].commanders for slot in req["seat_order"]]
+                    rec = GameRecord(
+                        idx,
+                        req["seed"],
+                        req["seat_order"],
+                        res,
+                        None,
+                        log_path,
+                        detect(events),
+                        card_usage(events, commanders),
+                    )
+                result.records.append(rec)
+                if progress:
+                    progress(done + len(skip), games, rec)
+                if should_stop is not None and done < len(requests) and should_stop():
+                    result.stopped = True
+                    break
+    finally:
+        # games a stopped run left running, or a crash: nobody will finish their live logs
+        for gid, lf in live.items():
+            lf.close()
+            live_path(out_dir, int(gid)).unlink(missing_ok=True)
     result.records.sort(key=lambda r: r.index)  # the pool yields games as they finish
     result.wall_seconds = time.monotonic() - start
     return result
+
+
+def live_path(out_dir: Path, index: int) -> Path:
+    """Where a game in progress streams its events (raw: hands included, so server-side only)."""
+    return out_dir / "games" / f"{index:04d}.live.jsonl"
 
 
 def read_log(path: Path) -> list[dict[str, Any]]:

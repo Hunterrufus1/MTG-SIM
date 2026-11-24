@@ -7,10 +7,16 @@ The build plan's phases, with items added since. One phase at a time; acceptance
 | 0 | Forge spike | done |
 | 1 | CLI proof of concept | done |
 | 2 | First web version: accounts, decks, runs, reports, background runs, notifications | done |
-| 3 | Spectate and replays | started: public text play log per game |
+| 3 | Spectate and replays: text play log, board replay with scrubber, live spectating, owner-only hands toggle | done, pending acceptance |
 | 4 | Deck-aware AI | |
 | 5 | Play mode, look-ahead, validation | |
 | 6 | Later (below) | |
+
+## Phase 3: notes
+
+- Live spectating polls `GET /runs/{id}/games/{n}/live?since=N` once a second instead of the plan's WebSocket: Next.js rewrites (how the web app reaches the API) don't carry WebSocket upgrades, and polling needs nothing new on the free hosting. The worker streams each game's events to `games/NNNN.live.jsonl` while it plays.
+- A "Watch 1 game" run (mode `spectate`) waits in the same queue as batch runs.
+- The hands toggle is for the run's owner only (all four seats are the owner's AI games); share links never get hands.
 
 ## Phase 4: deck-aware AI
 

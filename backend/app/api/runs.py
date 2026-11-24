@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import random
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -15,10 +16,12 @@ from sqlalchemy.orm import Session
 
 from app.api.decks import RulesIn, check_deck, own_deck, rules_from
 from app.api.deps import DB, Cards, Cfg, CurrentUser, new_token
-from app.models import Game, Run, RunDeck, RunStats, ShareLink, User
+from app.config import Settings
+from app.models import DeckVersion, Game, Run, RunDeck, RunStats, ShareLink, User
 from app.models.base import utcnow
-from app.runs.batch import AI_VERSION
+from app.runs.batch import AI_VERSION, live_path
 from app.runs.playlog import public_log, read_events
+from app.runs.replay import replay
 from app.runs.rules import preset
 from app.runs.store import build_report, deck_from_snapshot
 
@@ -93,9 +96,11 @@ def deep_runs_today(db: Session, user: User) -> int:
 def start_run(
     body: RunIn, request: Request, db: DB, user: CurrentUser, cfg: Cfg, cards: Cards
 ) -> dict[str, Any]:
-    if body.mode != "batch":
-        raise HTTPException(422, "spectate and play modes arrive in a later phase; use mode 'batch'")
-    if body.game_count not in RUN_SIZES:
+    if body.mode not in ("batch", "spectate"):
+        raise HTTPException(422, "play mode arrives in a later phase; use mode 'batch' or 'spectate'")
+    if body.mode == "spectate" and body.game_count != 1:
+        raise HTTPException(422, "a spectate run plays one game")
+    if body.mode == "batch" and body.game_count not in RUN_SIZES:
         raise HTTPException(422, f"game_count must be one of {', '.join(map(str, RUN_SIZES))}")
     if len(body.deck_ids) not in (2, 4):
         raise HTTPException(422, "pick 2 or 4 decks")
@@ -119,7 +124,7 @@ def start_run(
         format=fmt,
         rules=rules.to_json(),
         game_count=body.game_count,
-        mode="batch",
+        mode=body.mode,
         status="queued",
         notify=body.notify if body.notify is not None else body.game_count >= DEEP_FROM,
         ai_version=AI_VERSION,
@@ -272,6 +277,119 @@ def game_log(db: Session, run: Run, index: int) -> dict[str, Any]:
     return out
 
 
+def _commanders(db: Session, run: Run, seat_order: list[int]) -> list[list[str]]:
+    by_slot: dict[int, list[str]] = {}
+    for rd in run.decks:
+        v = db.get(DeckVersion, rd.deck_version_id)
+        by_slot[rd.slot] = [str(c) for c in (v.snapshot.get("commanders", []) if v else [])]
+    return [by_slot.get(slot, []) for slot in seat_order]
+
+
+def _live_events(path: Path) -> tuple[list[int], list[dict[str, Any]]]:
+    """A game in progress: its seat order and the events so far (a half-written last line is skipped)."""
+    seat_order: list[int] = []
+    events: list[dict[str, Any]] = []
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                break
+            if e.get("type") == "game_info":
+                seat_order = [int(x) for x in e.get("seat_order", [])]
+            else:
+                events.append(e)
+    return seat_order, events
+
+
+def run_dir(cfg: Settings, run: Run) -> Path:
+    return cfg.storage_dir / "runs" / str(run.id)
+
+
+def live_games(cfg: Settings, run: Run) -> dict[str, Any]:
+    """Which games are being played right now, for the spectate page."""
+    games = run_dir(cfg, run) / "games"
+    playing = sorted(int(p.name.split(".")[0]) for p in games.glob("*.live.jsonl")) if games.is_dir() else []
+    return {
+        "status": run.status,
+        "games": run.game_count,
+        "games_done": run.games_done + run.games_failed,
+        "playing": playing,
+    }
+
+
+def live_game(db: Session, cfg: Settings, run: Run, index: int, since: int, hands: bool) -> dict[str, Any]:
+    """A game as it's played: the steps from ``since`` on. Once it ends, the rest of its replay."""
+    g = db.scalar(select(Game).where(Game.run_id == run.id, Game.index == index))
+    if g is not None:
+        out = game_replay(db, run, index, hands)
+        out["done"] = True
+    else:
+        path = live_path(run_dir(cfg, run), index)
+        if index < 0 or index >= run.game_count:
+            raise HTTPException(404, "no such game")
+        seat_order, events = _live_events(path) if path.is_file() else ([], [])
+        names_by_slot = {rd.slot: rd.name for rd in run.decks}
+        out = {
+            "index": index,
+            "seats": [
+                {"seat": i, "slot": slot, "name": names_by_slot.get(slot, f"deck {slot + 1}")}
+                for i, slot in enumerate(seat_order)
+            ],
+            "winner_slot": None,
+            "win_turn": None,
+            "end_reason": "",
+            "available": True,
+            "done": False,
+            "hands": hands,
+            "turns": [],
+            "cards": {},
+            "steps": [],
+        }
+        if seat_order:
+            names = [s["name"] for s in out["seats"]]
+            commanders = _commanders(db, run, seat_order)
+            out.update(replay(events, names, commanders, hands=hands, complete=False))
+    out["total"] = len(out["steps"])
+    out["steps"] = out["steps"][max(0, since) :]
+    out["since"] = max(0, since)
+    return out
+
+
+def game_replay(db: Session, run: Run, index: int, hands: bool) -> dict[str, Any]:
+    """The board at every step of one game. ``hands`` shows every hand, so only the run's owner gets it."""
+    out = game_log(db, run, index)
+    del out["turns"]
+    g = db.scalar(select(Game).where(Game.run_id == run.id, Game.index == index))
+    assert g is not None
+    path = Path(g.log_uri) if g.log_uri else None
+    if not out["available"] or path is None:
+        return {**out, "turns": [], "cards": {}, "steps": [], "hands": False}
+    names = [s["name"] for s in out["seats"]]
+    commanders = _commanders(db, run, g.seat_order)
+    out.update(replay(list(read_events(path)), names, commanders, hands=hands), hands=hands)
+    return out
+
+
+@router.get("/runs/{run_id}/games/{index}/replay")
+def get_game_replay(
+    run_id: int, index: int, db: DB, user: CurrentUser, hands: bool = False
+) -> dict[str, Any]:
+    return game_replay(db, own_run(db, user, run_id), index, hands)
+
+
+@router.get("/runs/{run_id}/live")
+def get_live(run_id: int, db: DB, user: CurrentUser, cfg: Cfg) -> dict[str, Any]:
+    return live_games(cfg, own_run(db, user, run_id))
+
+
+@router.get("/runs/{run_id}/games/{index}/live")
+def get_live_game(
+    run_id: int, index: int, db: DB, user: CurrentUser, cfg: Cfg, since: int = 0, hands: bool = False
+) -> dict[str, Any]:
+    return live_game(db, cfg, own_run(db, user, run_id), index, since, hands)
+
+
 @router.get("/runs/{run_id}/games/{index}/log")
 def get_game_log(run_id: int, index: int, db: DB, user: CurrentUser) -> dict[str, Any]:
     return game_log(db, own_run(db, user, run_id), index)
@@ -331,3 +449,19 @@ def list_shared_games(token: str, db: DB, limit: int = 100, offset: int = 0) -> 
 @router.get("/share/{token}/games/{index}/log")
 def get_shared_game_log(token: str, index: int, db: DB) -> dict[str, Any]:
     return game_log(db, shared_run(db, token), index)
+
+
+@router.get("/share/{token}/live")
+def get_shared_live(token: str, db: DB, cfg: Cfg) -> dict[str, Any]:
+    return live_games(cfg, shared_run(db, token))
+
+
+@router.get("/share/{token}/games/{index}/live")
+def get_shared_live_game(token: str, index: int, db: DB, cfg: Cfg, since: int = 0) -> dict[str, Any]:
+    return live_game(db, cfg, shared_run(db, token), index, since, hands=False)
+
+
+@router.get("/share/{token}/games/{index}/replay")
+def get_shared_game_replay(token: str, index: int, db: DB) -> dict[str, Any]:
+    # a share link never shows hands, whatever the query asks
+    return game_replay(db, shared_run(db, token), index, hands=False)

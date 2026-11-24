@@ -12,6 +12,7 @@ const SIZE_TEXT: Record<number, string> = {
   100: "Standard report.",
   1000: "Deep run with card impact. Runs in the background; we notify you.",
 };
+const WATCH = 1; // a spectate run: one game, watched live
 
 function NewRun() {
   const router = useRouter();
@@ -80,14 +81,15 @@ function NewRun() {
     const body = {
       deck_ids: chosen,
       game_count: size,
+      mode: size === WATCH ? "spectate" : "batch",
       rules: custom ? { ...rules, preset: "custom" } : { preset },
       seed: seed ? Number(seed) : undefined,
-      notify: size >= 1000 ? true : notify,
+      notify: size >= 1000 ? true : size === WATCH ? false : notify,
       force,
     };
     try {
       const run = await api<Run>("/runs", { method: "POST", json: body });
-      router.push(`/runs/${run.id}`);
+      router.push(size === WATCH ? `/runs/${run.id}/live` : `/runs/${run.id}`);
     } catch (e) {
       setError(e);
       setBusy(false);
@@ -259,7 +261,16 @@ function NewRun() {
 
       <Card className="space-y-4">
         <h2 className="text-lg font-semibold">Run size</h2>
-        <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Games">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Games">
+          <button
+            role="radio"
+            aria-checked={size === WATCH}
+            onClick={() => setSize(WATCH)}
+            className={`rounded-md border p-3 text-left ${size === WATCH ? "border-accent" : "border-line"}`}
+          >
+            <span className="block font-semibold">Watch 1 game</span>
+            <span className="text-xs text-ink-2">Spectate a single game live, on the board.</span>
+          </button>
           {presets.run_sizes.map((n) => (
             <button
               key={n}
@@ -273,7 +284,7 @@ function NewRun() {
             </button>
           ))}
         </div>
-        {size < 1000 && (
+        {size < 1000 && size !== WATCH && (
           <label className="flex min-h-[44px] items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -292,7 +303,7 @@ function NewRun() {
       <ErrorNote error={error} />
       <div className="flex flex-wrap gap-3">
         <Button onClick={() => start(false)} disabled={!ready || busy}>
-          {busy ? "Starting…" : `Start ${size.toLocaleString()} games`}
+          {busy ? "Starting…" : size === WATCH ? "Start and watch" : `Start ${size.toLocaleString()} games`}
         </Button>
         {error instanceof ApiError && Boolean((error.detail as { decks?: unknown })?.decks) && (
           <Button variant="secondary" onClick={() => start(true)} disabled={busy}>

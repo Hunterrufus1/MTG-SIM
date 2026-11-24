@@ -6,7 +6,7 @@ import { api, type Report, type Run } from "@/lib/api";
 import { ReportView } from "@/components/report";
 import { PushToggle } from "@/components/push";
 import { GameList } from "@/components/games";
-import { Button, Card, ErrorNote, PageTitle, RequireUser, StatusBadge } from "@/components/ui";
+import { Button, ButtonLink, Card, ErrorNote, PageTitle, RequireUser, StatusBadge } from "@/components/ui";
 
 const ACTIVE = new Set(["queued", "running", "cancelling"]);
 
@@ -100,6 +100,11 @@ function RunPage({ id }: { id: string }) {
             <p className="text-sm text-ink-2">You can close this page. We&apos;ll email you when the run finishes.</p>
           )}
           <div className="flex flex-wrap gap-3">
+            {run.status !== "cancelling" && (
+              <ButtonLink href={`/runs/${run.id}/live`} variant="secondary">
+                {run.game_count === 1 ? "Watch the game" : "Watch a game live"}
+              </ButtonLink>
+            )}
             <PushToggle />
             {run.status !== "cancelling" && (
               <Button variant="danger" onClick={cancel}>
