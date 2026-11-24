@@ -80,6 +80,16 @@ export type Run = {
   queue_position?: number;
 };
 
+export type CardImpact = {
+  card: string;
+  games_cast: number;
+  impact: number;
+  low: number;
+  high: number;
+  verdict?: "helps" | "hurts" | "unclear";
+  reliability?: "solid" | "some" | "little";
+};
+
 export type CardRow = {
   card: string;
   games_drawn: number;
@@ -126,7 +136,7 @@ export type Report = {
     total_per_100_turns: number | null;
   }[];
   card_win_rate?: CardRow[][];
-  card_impact?: { card: string; games_cast: number; impact: number; low: number; high: number }[][];
+  card_impact?: CardImpact[][];
   games_planned?: number;
   games_failed?: number;
 };

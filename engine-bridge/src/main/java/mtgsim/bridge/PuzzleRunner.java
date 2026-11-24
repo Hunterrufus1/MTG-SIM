@@ -91,6 +91,9 @@ public final class PuzzleRunner {
             if (req.rules.aiThreatScoring) {
                 profile = GameRunner.derivedProfile(profile, "threat", forge.ai.AiProps.THREAT_SCORING, "true");
             }
+            if (req.rules.aiCrackBack) {
+                profile = GameRunner.derivedProfile(profile, "crackback", forge.ai.AiProps.CRACK_BACK, "true");
+            }
             rp.setPlayer(GamePlayerUtil.createAiPlayer("P" + seat, seat, profile));
             players.add(rp);
         }

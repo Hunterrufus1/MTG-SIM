@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { interval, pct, type CardRow, type Rate, type Report } from "@/lib/api";
+import { interval, pct, type CardImpact, type CardRow, type Rate, type Report } from "@/lib/api";
 import { Card } from "./ui";
 
 const DECK_COLORS = ["var(--deck-1)", "var(--deck-2)", "var(--deck-3)", "var(--deck-4)"];
@@ -239,6 +239,73 @@ function CardTable({ rows }: { rows: CardRow[] }) {
   );
 }
 
+const RELIABILITY: Record<string, { label: string; text: string }> = {
+  solid: { label: "Solid", text: "cast in 100+ games" },
+  some: { label: "Some data", text: "cast in 30 to 99 games" },
+  little: { label: "Little data", text: "cast in fewer than 30 games" },
+};
+
+function pts(x: number): string {
+  return `${x > 0 ? "+" : ""}${(100 * x).toFixed(1)}`;
+}
+
+function ImpactTable({ rows }: { rows: CardImpact[] }) {
+  const [showAll, setShowAll] = useState(false);
+  const shown = rows.filter((r) => showAll || r.reliability !== "little");
+  const hidden = rows.length - rows.filter((r) => r.reliability !== "little").length;
+  return (
+    <div className="space-y-2">
+      {hidden > 0 && (
+        <label className="flex min-h-[44px] items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="h-5 w-5 shrink-0"
+            checked={showAll}
+            onChange={(e) => setShowAll(e.target.checked)}
+          />
+          Show {hidden} cards cast in fewer than 30 games
+        </label>
+      )}
+      {shown.length === 0 ? (
+        <p className="text-sm text-ink-2">No card was cast in 30 or more games yet. Bigger runs fill this in.</p>
+      ) : (
+        <Table
+          caption="Card impact"
+          head={["Card", "Cast in", "Impact", "Verdict", "Reliability"]}
+          rows={shown.slice(0, 60).map((r) => {
+            const rel = RELIABILITY[r.reliability ?? "little"];
+            return [
+              <span key="c" className={r.reliability === "little" ? "text-muted" : ""}>
+                {r.card}
+              </span>,
+              r.games_cast,
+              <span key="i" title={`95% interval ${pts(r.low)} to ${pts(r.high)} points`}>
+                {pts(r.impact)} pts{" "}
+                <span className="whitespace-nowrap text-xs text-muted">
+                  ({pts(r.low)} to {pts(r.high)})
+                </span>
+              </span>,
+              <span
+                key="v"
+                className={r.verdict === "helps" ? "text-good" : r.verdict === "hurts" ? "text-critical" : "text-ink-2"}
+              >
+                {r.verdict === "helps" ? "▲ Helps" : r.verdict === "hurts" ? "▼ Hurts" : "Unclear"}
+              </span>,
+              <span
+                key="b"
+                title={rel.text}
+                className="whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-xs"
+              >
+                {rel.label}
+              </span>,
+            ];
+          })}
+        />
+      )}
+    </div>
+  );
+}
+
 export function ReportView({ rep }: { rep: Report }) {
   const [deckTab, setDeckTab] = useState(0);
   const n = rep.games;
@@ -388,6 +455,15 @@ export function ReportView({ rep }: { rep: Report }) {
             ))}
           </div>
           <CardTable rows={rep.card_win_rate[deckTab] ?? []} />
+        </Section>
+      )}
+
+      {rep.card_impact && (
+        <Section
+          title={`Card impact: ${names[deckTab] ?? ""}`}
+          note="Win rate in the games this deck cast the card, minus the deck's overall win rate. Helps or Hurts only when the whole 95% range is on one side of zero; pick the deck in the tabs above."
+        >
+          <ImpactTable rows={rep.card_impact[deckTab] ?? []} />
         </Section>
       )}
     </div>

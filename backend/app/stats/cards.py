@@ -10,8 +10,10 @@ Read these with care:
 - Game length: the longer a game runs, the more cards get drawn, so a deck that wins long games
   makes its whole library look a little better. ``rate_not_drawn`` and ``delta`` (drawn minus not
   drawn) help separate the card from the game length.
-- Card impact (the plan's stat, from 1,000 games) is the same idea for cards *cast*, minus the
-  deck's overall win rate.
+- Card impact is the same idea for cards *cast*: win rate in the games the deck cast it, minus the
+  deck's overall win rate. Each card gets a verdict from its 95% interval (``helps`` when the whole
+  interval is above 0, ``hurts`` when below, else ``unclear``) and a reliability badge from how many
+  games it was cast in (``solid`` 100+, ``some`` 30+, ``little`` fewer).
 """
 
 from __future__ import annotations
@@ -24,7 +26,8 @@ from app.stats.core import Rate, wilson
 from app.stats.model import GameSummary
 
 MIN_GAMES = 30
-CARD_IMPACT_FROM = 1000  # games in the run before card impact is shown
+IMPACT_MIN_CAST = 5  # cards cast in fewer games are left out of card impact altogether
+SOLID_GAMES = 100
 
 
 @dataclass
@@ -142,20 +145,28 @@ def card_win_rates(
 
 
 def card_impact(
-    rows: Sequence[CardRow], deck_rate: float, min_games: int = MIN_GAMES
+    rows: Sequence[CardRow], deck_rate: float, min_games: int = IMPACT_MIN_CAST
 ) -> list[dict[str, Any]]:
-    """The plan's card impact: win rate when cast minus the deck's win rate, cards cast in 30+ games."""
-    return sorted(
-        (
+    """Card impact: win rate when cast minus the deck's win rate, with a verdict and a reliability badge,
+    for cards cast in at least ``min_games`` games, biggest impact first."""
+    out = []
+    for r in rows:
+        if r.games_cast < min_games:
+            continue
+        low, high = r.rate_cast.low - deck_rate, r.rate_cast.high - deck_rate
+        out.append(
             {
                 "card": r.card,
                 "games_cast": r.games_cast,
                 "impact": r.rate_cast.rate - deck_rate,
-                "low": r.rate_cast.low - deck_rate,
-                "high": r.rate_cast.high - deck_rate,
+                "low": low,
+                "high": high,
+                "verdict": "helps" if low > 0 else "hurts" if high < 0 else "unclear",
+                "reliability": "solid"
+                if r.games_cast >= SOLID_GAMES
+                else "some"
+                if r.games_cast >= MIN_GAMES
+                else "little",
             }
-            for r in rows
-            if r.games_cast >= min_games
-        ),
-        key=lambda x: -float(x["impact"]),
-    )
+        )
+    return sorted(out, key=lambda x: -float(x["impact"]))

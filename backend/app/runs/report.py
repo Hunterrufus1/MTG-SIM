@@ -8,7 +8,7 @@ from dataclasses import asdict
 from typing import Any
 
 from app.stats.blunders import GameBlunders, per_100_turns
-from app.stats.cards import CARD_IMPACT_FROM, CardRow, CardUsage, card_impact, card_win_rates
+from app.stats.cards import CardRow, CardUsage, card_impact, card_win_rates
 from app.stats.core import report, to_plain
 from app.stats.model import GameSummary
 
@@ -29,10 +29,9 @@ def full_report(
     if with_cards:
         rows = card_win_rates(usage, slots)
         rep["card_win_rate"] = [[to_plain(asdict(r)) for r in deck_rows] for deck_rows in rows]
-        if len(games) >= CARD_IMPACT_FROM:
-            rep["card_impact"] = [
-                card_impact(deck_rows, rep["win_rate"][i]["rate"]) for i, deck_rows in enumerate(rows)
-            ]
+        rep["card_impact"] = [
+            card_impact(deck_rows, rep["win_rate"][i]["rate"]) for i, deck_rows in enumerate(rows)
+        ]
     return rep, rows
 
 

@@ -145,6 +145,9 @@ public final class GameRunner {
             if (req.rules.aiThreatScoring) {
                 profile = derivedProfile(profile, "threat", AiProps.THREAT_SCORING, "true");
             }
+            if (req.rules.aiCrackBack) {
+                profile = derivedProfile(profile, "crackback", AiProps.CRACK_BACK, "true");
+            }
             String forced = spec.forcedArchetype();
             if (forced != null) {
                 profile = forcedProfile(profile, forced);
@@ -167,6 +170,14 @@ public final class GameRunner {
         Map<Integer, Integer> seatByPlayerId = new HashMap<>();
         for (Player p : game.getRegisteredPlayers()) {
             seatByPlayerId.put(p.getId(), seatOf.get(p.getRegisteredPlayer()));
+        }
+        // look-ahead for some decks only: Forge's per-player switch, for testing whether it wins more
+        for (Player p : game.getRegisteredPlayers()) {
+            int slot = req.seatOrder.get(seatOf.get(p.getRegisteredPlayer()));
+            if (req.rules.aiFlatMcSlots.contains(slot)
+                    && p.getController() instanceof forge.ai.PlayerControllerAi ai) {
+                ai.getAi().setFlatMonteCarloOverride(true);
+            }
         }
 
         EventLogger logger = new EventLogger(game, req.rules, seatByPlayerId, events);
@@ -296,6 +307,9 @@ public final class GameRunner {
             pn.put("damage_dealt", logger.damageDealt[seat]);
             pn.put("final_life", p.getLife());
             pn.put("won", winnerSeat != null && winnerSeat == seat);
+            if (req.rules.aiFlatMc || req.rules.aiFlatMcSlots.contains(req.seatOrder.get(seat))) {
+                pn.put("look_ahead", true);
+            }
             if (logger.eliminationCause[seat] != null) {
                 pn.put("elimination_round", logger.eliminationRound[seat]);
                 pn.put("elimination_cause", logger.eliminationCause[seat]);

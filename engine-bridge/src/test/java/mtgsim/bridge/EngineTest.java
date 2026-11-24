@@ -280,4 +280,46 @@ class EngineTest {
         }
         assertTrue(changed > 0, "threat scoring changed none of 3 games");
     }
+
+    @Test
+    void crackBackChangesPlay() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Same seeds with the crack-back check off and on: what the AI keeps home must differ somewhere.
+        int changed = 0;
+        for (long seed = 1; seed <= 3; seed++) {
+            GameRunner.Request off = pod(seed);
+            off.rules.turnCap = 8;
+            off.rules.aiCrackBack = false;
+            GameRunner.Request on = pod(seed);
+            on.rules.turnCap = 8;
+            if (!play(off).equals(play(on))) {
+                changed++;
+            }
+        }
+        assertTrue(changed > 0, "the crack-back check changed none of 3 games");
+    }
+
+    @Test
+    void lookAheadForOneSeatOnly() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        GameRunner.Request one = duel(2);
+        one.rules.turnCap = 2;
+        one.rules.aiFlatMcSlots = List.of(1);
+        ObjectNode r = new GameRunner().run(one, e -> { });
+        for (com.fasterxml.jackson.databind.JsonNode p : r.get("players")) {
+            assertEquals(p.get("slot").asInt() == 1, p.has("look_ahead"), p.toString());
+        }
+        int changed = 0;
+        for (long seed = 1; seed <= 3; seed++) {
+            GameRunner.Request plain = duel(seed);
+            plain.rules.turnCap = 6;
+            GameRunner.Request mc = duel(seed);
+            mc.rules.turnCap = 6;
+            mc.rules.aiFlatMcSlots = List.of(1);
+            if (!play(plain).equals(play(mc))) {
+                changed++;
+            }
+        }
+        assertTrue(changed > 0, "look-ahead on slot 1 changed none of 3 games");
+    }
 }

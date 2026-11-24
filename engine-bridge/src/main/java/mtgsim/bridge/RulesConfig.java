@@ -50,9 +50,17 @@ public final class RulesConfig {
     @JsonProperty("ai_flat_mc")
     public boolean aiFlatMc = false;
 
+    /** Deck slots that get the look-ahead whatever ai_flat_mc says (Forge's per-player override): a one-seat test. */
+    @JsonProperty("ai_flat_mc_slots")
+    public java.util.List<Integer> aiFlatMcSlots = new java.util.ArrayList<>();
+
     /** Our threat score (Forge patch 0005) for whom to attack, what to remove and what to counter. On by default. */
     @JsonProperty("ai_threat_scoring")
     public boolean aiThreatScoring = true;
+
+    /** Our crack-back check (Forge patch 0006): every opponent's next attack added up. On by default. */
+    @JsonProperty("ai_crack_back")
+    public boolean aiCrackBack = true;
 
     @JsonProperty("ai_timeout_s")
     public int aiTimeoutSeconds = 60;

@@ -1,0 +1,126 @@
+From 7176984f602bd561085fc73c9f2b2ebfaa57202e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 24 Nov 2026 23:51:59 +0000
+Subject: [PATCH] mtg-sim: crack-back, every opponent's next attack added up
+
+---
+ forge-ai/src/main/java/forge/ai/AiProps.java  |  2 +
+ .../src/main/java/forge/ai/ComputerUtil.java  |  5 +-
+ .../src/main/java/forge/ai/CrackBack.java     | 69 +++++++++++++++++++
+ 3 files changed, 75 insertions(+), 1 deletion(-)
+ create mode 100644 forge-ai/src/main/java/forge/ai/CrackBack.java
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiProps.java b/forge-ai/src/main/java/forge/ai/AiProps.java
+index 44b99e9b..db7f2775 100644
+--- a/forge-ai/src/main/java/forge/ai/AiProps.java
++++ b/forge-ai/src/main/java/forge/ai/AiProps.java
+@@ -187,6 +187,8 @@ public enum AiProps {
+     FLAT_MC_COMMANDER_STRATEGIES("auto"),
+     /** mtg-sim: aim attacks, removal and counterspells by {@link ThreatScore} instead of the board alone. */
+     THREAT_SCORING("false"),
++    /** mtg-sim: add up every opponent's next attack before the AI's next turn (see ComputerUtil.predictNextCombatsRemainingLife). */
++    CRACK_BACK("false"),
+     /** Mulligan and bottom cards by the deck plan (see OpeningHand); also part of maximum strength. */
+     FLAT_MC_MULLIGAN("true"),
+     FLAT_MC_LAND_CHOICE("true"),
+diff --git a/forge-ai/src/main/java/forge/ai/ComputerUtil.java b/forge-ai/src/main/java/forge/ai/ComputerUtil.java
+index 88c5482b..09c48b6d 100644
+--- a/forge-ai/src/main/java/forge/ai/ComputerUtil.java
++++ b/forge-ai/src/main/java/forge/ai/ComputerUtil.java
+@@ -3314,7 +3314,7 @@ public class ComputerUtil {
+      * The combat the opponent could attack with at the next opportunity and how the AI would block it, or null when
+      * the opponent has nothing that can attack.
+      */
+-    private static Combat predictNextCombat(Player ai, Player opp, final CardCollection excludedBlockers) {
++    static Combat predictNextCombat(Player ai, Player opp, final CardCollection excludedBlockers) {
+         Combat combat = new Combat(opp);
+         boolean containsAttacker = false;
+         boolean thisCombat = ai.getGame().getPhaseHandler().isPlayerTurn(opp) && ai.getGame().getPhaseHandler().getPhase().isBefore(PhaseType.COMBAT_BEGIN);
+@@ -3379,6 +3379,9 @@ public class ComputerUtil {
+ 
+         // TODO should also consider them as teams (with increased likelihood to be attacked by multiple if ai is biggest threat)
+         // TODO worth it to sort by creature amount for chance to terminate earlier?
++        if (opps.size() > 1 && AiProfileUtil.getBoolProperty(ai, AiProps.CRACK_BACK)) {
++            return CrackBack.remainingLife(ai, serious, checkDiff, payment, excludedBlockers, opps);
++        }
+         for (Player opp: opps) {
+             final Combat combat = predictNextCombat(ai, opp, excludedBlockers);
+             if (combat == null) {
+diff --git a/forge-ai/src/main/java/forge/ai/CrackBack.java b/forge-ai/src/main/java/forge/ai/CrackBack.java
+new file mode 100644
+index 00000000..80ab0ebb
+--- /dev/null
++++ b/forge-ai/src/main/java/forge/ai/CrackBack.java
+@@ -0,0 +1,69 @@
++package forge.ai;
++
++import java.util.List;
++
++import forge.game.card.CardCollection;
++import forge.game.combat.Combat;
++import forge.game.player.Player;
++
++/**
++ * mtg-sim: the counterattack in a multiplayer game. Forge asks, opponent by opponent, how much life the AI would have
++ * left after that one opponent's next attack, and takes the worst. But every opponent gets a turn before the AI's next
++ * one, so the damage adds up. This adds it up: each opponent's attack counts in full when the AI is the player that
++ * opponent is most likely to attack (the highest threat or the lowest life among their opponents), and half otherwise.
++ *
++ * <p>The danger thresholds are Forge's own: losing all life is serious danger, ending below the profile's
++ * AI_IN_DANGER_THRESHOLD is danger. The checks Forge makes on each combat (a commander or a creature that must be
++ * blocked, poison) still run first.
++ */
++public final class CrackBack {
++    private CrackBack() {
++    }
++
++    static int remainingLife(final Player ai, final boolean serious, final boolean checkDiff, final int payment,
++            final CardCollection excludedBlockers, final List<Player> opps) {
++        int total = 0;
++        for (final Player opp : opps) {
++            if (opp.hasLost()) {
++                continue;
++            }
++            final Combat combat = ComputerUtil.predictNextCombat(ai, opp, excludedBlockers);
++            if (combat == null) {
++                continue;
++            }
++            if (serious && ComputerUtilCombat.lifeInSeriousDanger(ai, combat, payment)) {
++                return Integer.MIN_VALUE;
++            }
++            if (!serious && ComputerUtilCombat.lifeInDanger(ai, combat, payment)) {
++                return Integer.MIN_VALUE;
++            }
++            final int damage = Math.max(0, ai.getLife() - ComputerUtilCombat.lifeThatWouldRemain(ai, combat));
++            total += likelyTarget(opp, ai) ? damage : damage / 2;
++        }
++        if (ai.cantLoseForZeroOrLessLife()) {
++            return Integer.MAX_VALUE;
++        }
++        final int remaining = ai.getLife() - payment - total;
++        if (remaining <= 0) {
++            return Integer.MIN_VALUE;
++        }
++        if (!serious && remaining < Math.min(AiProfileUtil.getIntProperty(ai, AiProps.AI_IN_DANGER_THRESHOLD), ai.getLife())) {
++            return Integer.MIN_VALUE;
++        }
++        return checkDiff ? remaining : Integer.MAX_VALUE;
++    }
++
++    /** Whether the AI is the player this opponent would most likely attack: their highest threat or lowest life. */
++    static boolean likelyTarget(final Player opp, final Player ai) {
++        int aiThreat = ThreatScore.of(ai);
++        for (final Player other : opp.getOpponents()) {
++            if (other == ai || other.hasLost()) {
++                continue;
++            }
++            if (ThreatScore.of(other) > aiThreat && other.getLife() <= ai.getLife()) {
++                return false;
++            }
++        }
++        return true;
++    }
++}
+-- 
+2.43.0
+

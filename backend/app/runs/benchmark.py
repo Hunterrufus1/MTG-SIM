@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from app.stats.blunders import KINDS, GameBlunders
+from app.stats.core import wilson
 
 POD = ("elves", "dragons", "wizards", "deathtoll")
 SEED = 20261124
@@ -63,6 +64,11 @@ def summarize(
     turns = [0] * slots
     counts = [Counter[str]() for _ in range(slots)]
     wins = [0] * slots
+    # one-seat look-ahead runs: games and wins of each deck with the look-ahead and without it
+    mc_games = [0] * slots
+    mc_wins = [0] * slots
+    plain_games = [0] * slots
+    plain_wins = [0] * slots
     archetypes: list[Counter[str]] = [Counter() for _ in range(slots)]
     strategies: list[Counter[str]] = [Counter() for _ in range(slots)]
     arch_turns: Counter[str] = Counter()
@@ -77,6 +83,15 @@ def summarize(
             draws += 1
         else:
             wins[int(res["winner_slot"])] += 1
+        looked = {int(p["slot"]) for p in res.get("players", []) if p.get("look_ahead")}
+        for slot in g["seat_order"]:
+            won = res.get("winner_slot") == slot
+            if slot in looked:
+                mc_games[slot] += 1
+                mc_wins[slot] += won
+            else:
+                plain_games[slot] += 1
+                plain_wins[slot] += won
         for seat, slot in enumerate(g["seat_order"]):
             t = gb.turns_by_seat.get(seat, 0)
             c = gb.by_seat.get(seat, Counter())
@@ -100,6 +115,9 @@ def summarize(
                 **_rates(counts[s], turns[s]),
             }
         )
+        if mc_games[s] and plain_games[s]:
+            decks[-1]["look_ahead"] = _win(mc_wins[s], mc_games[s])
+            decks[-1]["without_look_ahead"] = _win(plain_wins[s], plain_games[s])
     total = Counter[str]()
     for c in counts:
         total.update(c)
@@ -118,6 +136,42 @@ def summarize(
         "decks": decks,
         "archetypes": {a: _rates(arch_counts[a], arch_turns[a]) for a in sorted(arch_turns)},
     }
+
+
+def _win(wins: int, games: int) -> dict[str, Any]:
+    r = wilson(wins, games)
+    return {
+        "games": games,
+        "wins": wins,
+        "win_rate": round(r.rate, 4),
+        "low": round(r.low, 4),
+        "high": round(r.high, 4),
+    }
+
+
+def look_ahead_lines(summary: dict[str, Any]) -> list[str]:
+    """Readable lines for a one-seat look-ahead run: each deck's win rate with and without it."""
+    lines = []
+    for d in summary["decks"]:
+        if "look_ahead" not in d:
+            continue
+        a, b = d["look_ahead"], d["without_look_ahead"]
+        lines.append(
+            f"  {d['deck']:<10} with {a['win_rate']:.3f} ({a['low']:.2f}-{a['high']:.2f}, {a['games']} games)"
+            f"  without {b['win_rate']:.3f} ({b['low']:.2f}-{b['high']:.2f}, {b['games']} games)"
+        )
+    if lines:
+        mc = sum(d["look_ahead"]["wins"] for d in summary["decks"] if "look_ahead" in d)
+        mg = sum(d["look_ahead"]["games"] for d in summary["decks"] if "look_ahead" in d)
+        pw = sum(d["without_look_ahead"]["wins"] for d in summary["decks"] if "look_ahead" in d)
+        pg = sum(d["without_look_ahead"]["games"] for d in summary["decks"] if "look_ahead" in d)
+        a, b = _win(mc, mg), _win(pw, pg)
+        lines.insert(
+            0,
+            f"Win rate with look-ahead {a['win_rate']:.3f} ({a['low']:.2f}-{a['high']:.2f})"
+            f", without {b['win_rate']:.3f} ({b['low']:.2f}-{b['high']:.2f})",
+        )
+    return lines
 
 
 def compare(old: dict[str, Any], new: dict[str, Any]) -> list[str]:

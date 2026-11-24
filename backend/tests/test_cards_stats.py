@@ -72,3 +72,20 @@ def test_card_win_rates() -> None:
     assert rows[1] == []
     impact = card_impact(rows[0], deck_rate=0.75, min_games=3)
     assert impact[0]["card"] == "Ring" and abs(impact[0]["impact"] - (2 / 3 - 0.75)) < 1e-9
+
+
+def test_card_impact_verdicts_and_badges() -> None:
+    from app.stats.cards import CardRow
+    from app.stats.core import wilson
+
+    def row(name: str, wins: int, cast: int) -> CardRow:
+        r = wilson(wins, cast)
+        return CardRow(name, cast, wins, r, wilson(0, 0), 0.0, cast, r, False)
+
+    rows = [row("Bolt", 90, 120), row("Brick", 5, 40), row("Maybe", 3, 6), row("Rare", 1, 2)]
+    by = {x["card"]: x for x in card_impact(rows, deck_rate=0.5)}
+    assert by["Bolt"]["verdict"] == "helps" and by["Bolt"]["reliability"] == "solid"
+    assert by["Brick"]["verdict"] == "hurts" and by["Brick"]["reliability"] == "some"
+    assert by["Maybe"]["verdict"] == "unclear" and by["Maybe"]["reliability"] == "little"
+    assert "Rare" not in by  # cast in fewer than 5 games
+    assert [x["card"] for x in card_impact(rows, deck_rate=0.5)][0] == "Bolt"
