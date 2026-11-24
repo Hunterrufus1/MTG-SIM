@@ -191,3 +191,19 @@ def test_job_failure_is_recorded(env: Env) -> None:
 @pytest.mark.parametrize("missing", [999])
 def test_missing_run(env: Env, missing: int) -> None:
     assert execute_run(missing, env.sessions, GamePool(), env.cfg) == "missing"
+
+
+def test_unhandled_error_is_json(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unexpected exception still answers with JSON, so the web app can show a readable message."""
+    c = env.sign_in()
+    run = start(c, make_decks(c), games=10).json()
+
+    def boom(*_: Any) -> Any:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("app.api.runs.run_stats", boom)
+    raw = TestClient(env.app, base_url="http://api.test", raise_server_exceptions=False, cookies=c.cookies)
+    r = raw.get(f"/runs/{run['id']}/stats")
+    assert r.status_code == 500
+    assert r.headers["content-type"].startswith("application/json")
+    assert f"/runs/{run['id']}/stats" in r.json()["detail"]

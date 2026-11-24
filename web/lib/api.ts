@@ -136,12 +136,36 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
   });
   if (res.status === 204) return undefined as T;
   const text = await res.text();
-  const data = text ? JSON.parse(text) : undefined;
-  if (!res.ok) {
-    const detail = data?.detail ?? data ?? res.statusText;
-    throw new ApiError(res.status, Array.isArray(detail) ? detail.map((d) => d.msg).join("; ") : detail);
+  // Errors from the proxy or an unhandled server error come back as plain text, not JSON.
+  let data: unknown = undefined;
+  let parsed = !text;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+      parsed = true;
+    } catch {
+      data = undefined;
+    }
   }
+  if (!res.ok) {
+    if (!parsed) throw new ApiError(res.status, serverErrorMessage(res.status));
+    const body = data as { detail?: unknown } | undefined;
+    const detail = body?.detail ?? body ?? res.statusText;
+    throw new ApiError(
+      res.status,
+      Array.isArray(detail) ? detail.map((d: { msg?: string }) => d.msg ?? String(d)).join("; ") : detail,
+    );
+  }
+  if (!parsed) throw new ApiError(res.status, "The server sent a reply the app couldn't read. Try again.");
   return data as T;
+}
+
+function serverErrorMessage(status: number): string {
+  if (status === 502 || status === 503 || status === 504)
+    return `The server isn't reachable right now (HTTP ${status}). Try again shortly.`;
+  if (status >= 500)
+    return `The server hit an error (HTTP ${status}). Try again; if it keeps happening, check the API logs.`;
+  return `Request failed (HTTP ${status}).`;
 }
 
 export const pct = (x: number, digits = 1) => `${(100 * x).toFixed(digits)}%`;

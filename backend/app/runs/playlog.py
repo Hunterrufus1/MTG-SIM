@@ -62,6 +62,12 @@ def _card(c: Any) -> str:
     return "a card"
 
 
+def _caster(e: Event) -> Any:
+    """The seat that cast or activated: the event's ``seat``, else (older logs) the source card's owner."""
+    seat = e.get("seat")
+    return seat if isinstance(seat, int) else (e.get("source") or {}).get("owner")
+
+
 def _ability_text(text: str) -> str:
     text = re.sub(r"\s*\[[^\]]*\]?", "", text or "").strip()
     return text if len(text) <= 160 else text[:157].rstrip() + "…"
@@ -140,7 +146,7 @@ def build_log(events: Iterable[Event], names: list[str]) -> dict[str, Any]:
             log.add(f"{log.who(e.get('seat'))} plays {_card(e.get('card'))}", e.get("seat"))
         elif kind == "spell_cast":
             src = e.get("source") or {}
-            seat = src.get("owner")
+            seat = _caster(e)
             text = f"{log.who(seat)} casts {_card(src)}"
             if src.get("commander"):
                 text += " (commander)"
@@ -150,9 +156,7 @@ def build_log(events: Iterable[Event], names: list[str]) -> dict[str, Any]:
         elif kind == "ability_activated":
             src = e.get("source") or {}
             ability = _ability_text(str(e.get("text", "")))
-            log.add(
-                f"{_card(src)}: {ability}" if ability else f"{_card(src)} uses an ability", src.get("owner")
-            )
+            log.add(f"{_card(src)}: {ability}" if ability else f"{_card(src)} uses an ability", _caster(e))
         elif kind == "resolve":
             if e.get("fizzled"):
                 log.add(f"{_card(e.get('source'))} is countered or has no legal targets")

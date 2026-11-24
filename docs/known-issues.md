@@ -144,7 +144,23 @@ under their owner, so a stolen creature shows on its owner's side; (3) only crea
 power are known, from the combat and end-step snapshots, so lands never show as tapped and toughness is
 the printed one. Fixing these needs the bridge to log controller changes, copies and tapping.
 
+### KI-19 · Sim · run page shows "Unexpected token 'I', "Internal S"... is not valid JSON"
+Found 2026-11-24, Phase 3. During a 100-game run (Tap vs Discard, standard rules, 34 games in) a poll of
+the run page got a plain-text 500 "Internal Server Error". The web client parsed every reply as JSON, so
+it showed the parse error, and the run page never cleared it. The client side is fixed on branch
+PR 17 (readable message, the next good poll clears it, and the API answers unhandled errors with JSON,
+naming the failing path). The server-side cause is unknown: no API logs were kept. If it happens again,
+the message names the endpoint; get the traceback with `docker compose logs api`.
+
 ## Fixed
+
+### KI-F12 · Sim · play log names a card's owner as the caster (Tinybones looked like the owner casting from exile)
+Found and fixed 2026-11-24, Phase 3. Tinybones, Bauble Burglar exiled Tap's discarded Authority of the
+Consuls, and the log then read "Tap casts Authority of the Consuls". Forge's script is right (only
+Tinybones' controller may cast it, on their turn); the bridge's `spell_cast` event had no caster, so the play
+log used the card's owner. The bridge now adds `seat` (the activating player) to `spell_cast` and
+`ability_activated`; the play log uses it (falling back to the owner for older logs), and card stats count a
+cast for a deck only when its owner cast it. PR 17.
 
 ### KI-F1 · Forge AI · nondeterministic attacker order
 Found and fixed 2026-11-23, Phase 1. `AiAttackController` checked forced attackers on a thread pool,

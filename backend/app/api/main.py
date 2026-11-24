@@ -9,8 +9,9 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api import auth, decks, push, runs
@@ -45,6 +46,14 @@ def create_app(
     app.state.card_index = CardIndexCache()
     # game replays are large, repetitive JSON; gzip shrinks them about tenfold
     app.add_middleware(GZipMiddleware, minimum_size=2000)
+
+    @app.exception_handler(Exception)
+    async def unhandled(request: Request, exc: Exception) -> JSONResponse:
+        # JSON like every other error, so the web app can show it. The traceback still goes to the log.
+        return JSONResponse(
+            {"detail": f"Server error on {request.url.path}. Check the API logs for the traceback."},
+            status_code=500,
+        )
 
     @app.get("/health")
     def health() -> dict[str, str]:

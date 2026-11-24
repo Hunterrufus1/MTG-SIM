@@ -9,13 +9,18 @@ function RunList() {
   const [runs, setRuns] = useState<Run[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
-    const load = () => api<Run[]>("/runs").then(setRuns).catch(setError);
+    const load = () =>
+      api<Run[]>("/runs")
+        .then((r) => {
+          setRuns(r);
+          setError(null);
+        })
+        .catch(setError);
     load();
     const t = setInterval(load, 15000);
     return () => clearInterval(t);
   }, []);
-  if (error) return <ErrorNote error={error} />;
-  if (!runs) return <p className="text-muted">Loading…</p>;
+  if (!runs) return error ? <ErrorNote error={error} /> : <p className="text-muted">Loading…</p>;
   if (!runs.length)
     return (
       <Card>
