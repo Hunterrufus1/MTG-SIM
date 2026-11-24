@@ -8,9 +8,10 @@ The build plan's phases, with items added since. One phase at a time; acceptance
 | 1 | CLI proof of concept | done |
 | 2 | First web version: accounts, decks, runs, reports, background runs, notifications | done |
 | 3 | Spectate and replays: text play log, board replay with scrubber, live spectating, owner-only hands toggle | done, pending acceptance |
-| 4 | Deck-aware AI | |
-| 5 | Play mode, look-ahead, validation | |
-| 6 | Later (below) | |
+| 4 | Deck-aware AI | in progress |
+| 5 | Go live: free site, games on each user's own computer (local runner) | planned |
+| 6 | Play mode, look-ahead, validation | |
+| 7 | Later (below) | |
 
 ## Phase 3: notes
 
@@ -31,11 +32,22 @@ Added since:
   - Each hint the AI reads needs a test showing it changes play, and bumps `AI_VERSION`. Reports say which runs used hints, so stats with and without hints aren't mixed.
 - **Deep AI option** (John, 2026-11-24). Forge's Monte Carlo look-ahead had been off in every run. It's now a "Deep AI (look-ahead)" checkbox on the new-run page, off by default because games take longer. Runs with it get `+mc` on their `ai_version`, so they aren't mixed with plain runs. Benchmark numbers for both are in `data/benchmarks/`.
 
-## Phase 6: later
+## Phase 5: go live with a local runner
+
+John's choice (2026-11-24): the site is hosted for free and plays no games itself. Each user installs a small runner on their own computer, pairs it with their account once, and it plays that user's runs and uploads the results, so nobody waits in a shared queue. Plan: [Plan: free site with a local runner](https://claude.ai/artifact/9fvdEt4S37TUkfnCo5LQcz).
+
+- Runner API on the site: pairing codes, per-runner tokens (stored hashed, revocable), claim, heartbeat, and upload of each game's result and log. The site works out stats from the uploaded logs.
+- The runner: Java with a bundled runtime, reusing the engine bridge, one engine per core, resumes after a restart, streams live games. Command line and Docker first.
+- Web: "My computers" page, "My computer" choice on run setup, "Waiting for your computer" on the run page.
+- Installers for Windows (`.msi`), Mac (`.dmg`) and Linux (`.deb`, `.rpm`, `.tar.gz`) built by `jpackage` on GitHub Actions and published on GitHub Releases. Unsigned unless John decides to pay for signing.
+- Hosting: Oracle Cloud Always Free VM with Cloudflare Tunnel (`docs/hosting.md`); optionally a small demo engine on the site for visitors.
+- Acceptance: pair and play a 100-game run on Windows, Mac and Linux; results match a run made the current way with the same seed; a run resumes after the runner is closed mid-run.
+
+## Phase 7: later
 
 From the plan:
 - Deck version A/B comparisons, pod history.
-- Desktop local runner for unlimited runs on the user's machine. This also adds free capacity to the site's queue (see the hosting notes).
+- ~~Desktop local runner~~: moved up to Phase 5.
 - Learned position model.
 - More formats.
 
