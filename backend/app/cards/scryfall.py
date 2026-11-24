@@ -6,6 +6,8 @@ and Accept header: https://scryfall.com/docs/api
 
 from __future__ import annotations
 
+import gzip
+import io
 import json
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
@@ -44,7 +46,9 @@ def _get_json(client: httpx.Client, url: str) -> Any:
 def _download_link(obj: Any) -> str | None:
     if not isinstance(obj, dict):
         return None
-    link = obj.get("download_uri") or obj.get("download_url")
+    # Scryfall switched oracle-cards to JSON Lines (``jsonl_download_uri``); older responses had
+    # ``download_uri`` with one JSON array. read_cards() takes either.
+    link = obj.get("download_uri") or obj.get("jsonl_download_uri") or obj.get("download_url")
     return link if isinstance(link, str) else None
 
 
@@ -120,6 +124,40 @@ def to_row(card: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def read_cards(path: Path) -> Iterator[dict[str, Any]]:
+    """Card objects from a bulk file: a JSON array or JSON Lines, either one optionally gzipped."""
+    with path.open("rb") as raw:
+        gz = raw.read(2) == b"\x1f\x8b"
+    opener = gzip.open if gz else open
+    with opener(path, "rb") as f:
+        text = io.TextIOWrapper(f, encoding="utf-8")
+        first = ""
+        while not first:
+            ch = text.read(1)
+            if not ch:
+                return
+            first = ch.strip()
+        if first == "[":
+            cards = json.loads(first + text.read())
+            yield from (c for c in cards if isinstance(c, dict))
+            return
+        line = first + text.readline()
+        lineno = 1
+        while True:
+            line = line.strip().rstrip(",")
+            if line and line not in ("[", "]"):
+                try:
+                    obj = json.loads(line)
+                except ValueError as e:
+                    raise ValueError(f"{path}: line {lineno} isn't JSON: {line[:80]}") from e
+                if isinstance(obj, dict):
+                    yield obj
+            line = text.readline()
+            if not line:
+                return
+            lineno += 1
+
+
 def iter_rows(cards: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]:
     for c in cards:
         row = to_row(c)
@@ -130,8 +168,7 @@ def iter_rows(cards: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]:
 def sync_cards(engine: Engine, bulk_file: Path, batch_size: int = 2000) -> int:
     """Upsert every card in a bulk file. Returns the number of rows written."""
     Base.metadata.create_all(engine, tables=[Card.__table__])  # type: ignore[list-item]
-    cards = json.loads(bulk_file.read_text(encoding="utf-8"))
-    rows = list(iter_rows(cards))
+    rows = list(iter_rows(read_cards(bulk_file)))
     with Session(engine) as session:
         if engine.dialect.name == "postgresql":
             for i in range(0, len(rows), batch_size):

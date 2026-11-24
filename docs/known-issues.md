@@ -64,7 +64,10 @@ accents) are unchecked against real data. To do: run a real sync, then validate 
 `KeyError: 'download_uri'`: the bulk-data list entry we got had no download link, though Scryfall's
 docs still list that field. The sync now asks for the oracle-cards object directly, falls back to the
 list and then to the entry's own `uri`, and stops with a clear message (and the `--file` workaround)
-instead of a traceback. Still to do: confirm a live sync works, then the checks above.
+instead of a traceback. The next live run showed why: Scryfall now serves oracle cards as JSON Lines,
+and its bulk object has only `jsonl_download_uri` (plus `compressed_size`). The sync now follows that
+link and reads JSON arrays and JSON Lines, gzipped or not, both downloaded and from `--file`. Still to
+do: confirm a live sync works, then the checks above.
 
 ### KI-7 · Stats · card win rate is biased by game length
 Found 2026-11-23, Phase 1. Longer games draw more cards, so in decks that win long games every card
