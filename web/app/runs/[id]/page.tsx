@@ -1,0 +1,149 @@
+"use client";
+
+import { useParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { api, type Report, type Run } from "@/lib/api";
+import { ReportView } from "@/components/report";
+import { PushToggle } from "@/components/push";
+import { Button, Card, ErrorNote, PageTitle, RequireUser, StatusBadge } from "@/components/ui";
+
+const ACTIVE = new Set(["queued", "running", "cancelling"]);
+
+function RunPage({ id }: { id: string }) {
+  const [run, setRun] = useState<Run | null>(null);
+  const [rep, setRep] = useState<Report | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [share, setShare] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await api<Run>(`/runs/${id}`);
+      setRun(r);
+      if (r.games_done > 0 || !ACTIVE.has(r.status)) {
+        const s = await api<{ stats: Report }>(`/runs/${id}/stats`);
+        setRep(s.stats);
+      }
+    } catch (e) {
+      setError(e);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+  useEffect(() => {
+    if (!run || !ACTIVE.has(run.status)) return;
+    const t = setInterval(load, run.game_count >= 1000 ? 15000 : 5000);
+    return () => clearInterval(t);
+  }, [run, load]);
+
+  async function cancel() {
+    try {
+      setRun(await api<Run>(`/runs/${id}/cancel`, { method: "POST" }));
+    } catch (e) {
+      setError(e);
+    }
+  }
+
+  async function makeShare() {
+    try {
+      const s = await api<{ url: string }>(`/runs/${id}/share`, { method: "POST" });
+      setShare(s.url);
+      await navigator.clipboard?.writeText(s.url).catch(() => {});
+    } catch (e) {
+      setError(e);
+    }
+  }
+
+  if (!run) return error ? <ErrorNote error={error} /> : <p className="text-muted">Loading…</p>;
+  const done = run.games_done + run.games_failed;
+  const progress = run.game_count ? done / run.game_count : 0;
+  return (
+    <div className="space-y-5">
+      <PageTitle
+        sub={
+          <>
+            {run.decks.map((d) => d.name).join(" vs ")} · {run.game_count.toLocaleString()} games · {run.rules.preset}{" "}
+            rules
+          </>
+        }
+      >
+        Run #{run.id} <StatusBadge status={run.status} />
+      </PageTitle>
+
+      {ACTIVE.has(run.status) && (
+        <Card className="space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+            <span>
+              {run.status === "queued"
+                ? `Waiting in the queue${run.queue_position ? ` (${run.queue_position} ahead)` : ""}`
+                : run.status === "cancelling"
+                  ? "Stopping after the games in progress…"
+                  : "Playing games"}
+            </span>
+            <span className="tabular text-ink-2">
+              {done.toLocaleString()} / {run.game_count.toLocaleString()}
+              {run.games_failed > 0 && ` (${run.games_failed} failed)`}
+            </span>
+          </div>
+          <div
+            className="h-2 overflow-hidden rounded-full bg-surface-2"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={run.game_count}
+            aria-valuenow={done}
+          >
+            <div className="h-full bg-accent transition-all" style={{ width: `${100 * progress}%` }} />
+          </div>
+          {run.notify && (
+            <p className="text-sm text-ink-2">You can close this page. We&apos;ll email you when the run finishes.</p>
+          )}
+          <div className="flex flex-wrap gap-3">
+            <PushToggle />
+            {run.status !== "cancelling" && (
+              <Button variant="danger" onClick={cancel}>
+                Cancel run
+              </Button>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {run.status === "failed" && <ErrorNote error={run.error ?? "The run failed."} />}
+      <ErrorNote error={error} />
+
+      {!ACTIVE.has(run.status) && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="secondary" onClick={makeShare}>
+            Share read-only link
+          </Button>
+          {share && (
+            <input
+              readOnly
+              value={share}
+              aria-label="Share link"
+              className="w-full sm:w-96"
+              onFocus={(e) => e.target.select()}
+            />
+          )}
+        </div>
+      )}
+
+      {rep && <ReportView rep={rep} />}
+
+      <p className="text-xs text-muted">
+        Seed {run.seed} · AI {run.ai_version} · engine {run.engine_version ?? "–"} · life {run.rules.starting_life},
+        commander damage {run.rules.commander_damage || "off"}, turn cap {run.rules.turn_cap || "none"}
+      </p>
+    </div>
+  );
+}
+
+export default function Page() {
+  const { id } = useParams<{ id: string }>();
+  return (
+    <RequireUser>
+      <RunPage id={id} />
+    </RequireUser>
+  );
+}

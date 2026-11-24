@@ -15,6 +15,8 @@ Commander simulator wrapping Forge. Build plan phases: 0 Forge spike (done), 1 C
 - `engine-bridge/`: Java 17 / Maven. `BridgeMain` (JSON lines on stdin/stdout), `GameRunner`, `PuzzleRunner`, `EventLogger`, `RulesConfig`, `RoundCounter`.
 - `backend/app/`: Python 3.12. `decks/` parser, validation and Moxfield/Archidekt import, `cards/` Scryfall sync, `engine/` bridge client and pool, `runs/` rules presets, seat rotation, batches, report builder and DB store, `stats/` report and blunder detector, `puzzles/` harness, `api/` FastAPI routes, `workers/` RQ queue and the run job, `notify/` SMTP email and Web Push, `models/` SQLAlchemy, `config.py` (all `MTGSIM_*` env vars), `cli.py`.
 - `Dockerfile` (one image for API and worker, with Forge built in), `docker-compose.yml` (postgres, redis, mailpit, migrate, api, worker), `scripts/api_smoke.py` (end-to-end check through the API).
+- `web/`: Next.js 15 (App Router, TypeScript, Tailwind 4). Client pages call `/api/*` through `lib/api.ts`; `components/report.tsx` draws the report (colours from the validated palette in `app/globals.css`). `e2e/smoke.mjs` is the Playwright smoke test (desktop and 375 px).
+- `docs/hosting.md` (near-free hosting), `docs/roadmap.md` (phases and later items), `docs/known-issues.md`.
 - `data/decks/` sample decks (Forge precons), `data/puzzles/` AI puzzles plus `baseline.json`.
 
 ## Setup
@@ -32,15 +34,17 @@ docker compose up -d postgres redis mailpit  # card sync, API and workers
 - Cards: `MTGSIM_DATABASE_URL=postgresql+psycopg://mtgsim:mtgsim@localhost:5432/mtgsim mtgsim cards sync` (downloads Scryfall oracle cards; `--file` to use a local copy). Then `run` validates banned list and colour identity.
 - Migrations: `cd backend && alembic upgrade head`.
 - Web stack: `mtgsim api` (port 8000) and `mtgsim worker` (keeps `MTGSIM_BRIDGES` warm bridges; one RQ SimpleWorker, no fork per job), both reading `MTGSIM_DATABASE_URL`, `MTGSIM_REDIS_URL`, `MTGSIM_STORAGE_DIR`. Without `MTGSIM_SMTP_URL`, emails go to `MTGSIM_OUTBOX_DIR`. `mtgsim vapid` prints browser-push keys. Or `docker compose up -d` for everything.
+- Web: `cd web && npm ci && MTGSIM_API_URL=http://127.0.0.1:8000 npm run dev` (port 3000). The rewrite target is fixed at build time, so production builds take `MTGSIM_API_URL` as a build arg.
 - End-to-end: `python scripts/api_smoke.py --outbox <outbox dir> --games 10` against a running API and worker.
 
 ## Tests
 - Python: `cd backend && ruff check . && ruff format --check . && mypy && pytest -q` (engine tests skip without the env vars; `pytest -m engine` runs them). API tests use in-memory SQLite and a fake engine pool (`tests/conftest.py`); CI also checks the migrations against Postgres (`alembic upgrade head && alembic check`).
+- Web: `cd web && npm run lint && npm run typecheck && npx prettier --check "app/**/*.tsx" "components/**/*.tsx" "lib/**/*.ts" && npm run build`. Browser smoke test against a running stack: `node e2e/smoke.mjs --base http://127.0.0.1:3000 --outbox <outbox dir>`; it fails if any page scrolls sideways at 375 px.
 - Java: `cd engine-bridge && MTGSIM_FORGE_ASSETS=... mvn -B package` (EngineTest plays real games; skipped without assets).
 - After a failure, re-run only what failed while fixing it.
 
 ## Conventions
-- Python: ruff (line length 110), mypy strict, pytest. Java: Maven, JUnit 5, Java 17. Web: ESLint, Prettier (from Phase 2).
+- Python: ruff (line length 110), mypy strict, pytest. Java: Maven, JUnit 5, Java 17. Web: ESLint, Prettier (print width 120), every page usable at 375 px with 44 px touch targets.
 - Rounds, not Forge turns: `turn` in events and `win_round` count each player's turn once. The turn cap draws when the starting player's Nth turn begins.
 - API: the web app proxies `/api/*` to the API, so the session cookie is first-party (httpOnly, SameSite=Lax). Every route that touches a user's data loads it through an `own_*` helper that 404s other users' rows. Game event logs include hands, so no route returns them until Phase 3 adds filtered replays.
 - New tables or columns need an Alembic migration (`alembic revision --autogenerate`), checked by `alembic check` in CI.

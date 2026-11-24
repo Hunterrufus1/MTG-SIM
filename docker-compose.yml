@@ -1,5 +1,5 @@
 # The whole site on one machine. Everything here is free and self-hosted.
-#   docker compose up -d                 # postgres, redis, mailpit, api, worker
+#   docker compose up -d                 # everything; the site is on http://localhost:3000
 #   docker compose up -d postgres redis  # only the services, for running the API from a venv
 # Mailpit catches every email at http://localhost:8025 until a real SMTP server is set
 # (MTGSIM_SMTP_URL, e.g. a free Brevo or Gmail SMTP account).
@@ -79,6 +79,17 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+
+  web:
+    build:
+      context: ./web
+      args:
+        MTGSIM_API_URL: http://api:8000
+    image: mtgsim-web
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - api
 
 volumes:
   pgdata:
