@@ -1,0 +1,207 @@
+package mtgsim.bridge;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
+import forge.game.Game;
+import forge.game.card.Card;
+import forge.game.player.Player;
+
+/**
+ * How the deck's owner says it should be played: up to two themes and tags on single cards.
+ *
+ * <p>Both work through the per-card AI settings Forge's card scripts already use (SVars), so they change play with
+ * look-ahead off too: a card that fits a theme or is tagged "cast early" is tried earlier ({@code AIPriorityModifier},
+ * {@code PlayMain1}), a "key card" is valued higher ({@code AIEvaluationModifier}) and never discarded by choice, a
+ * "keep" card is not discarded by choice ({@code DoNotDiscardIfAble}), and "sacrifice first" marks fodder
+ * ({@code SacMe}). Themes Forge's commander plan knows are also handed to it (FLAT_MC_COMMANDER_STRATEGIES), which the
+ * look-ahead scores boards by.
+ */
+@JsonIgnoreProperties(ignoreUnknown = true)
+public final class DeckHints {
+    public List<String> themes = new ArrayList<>();
+    /** Card name to tags. */
+    public Map<String, List<String>> cards = new LinkedHashMap<>();
+
+    public static final int MAX_THEMES = 2;
+    public static final List<String> TAGS = List.of("cast_early", "key", "keep", "sacrifice_first");
+
+    /** Theme to the words in a card's rules text that make the card part of it. Tribal is by creature type instead. */
+    static final Map<String, List<String>> THEME_TEXT = new LinkedHashMap<>();
+    /** Themes Forge's commander plan has, under its own names. */
+    static final Map<String, String> FORGE_STRATEGY = new HashMap<>();
+
+    static {
+        THEME_TEXT.put("tokens", List.of("create", "token", "populate"));
+        THEME_TEXT.put("counters", List.of("+1/+1 counter", "proliferate"));
+        THEME_TEXT.put("reanimator", List.of("from your graveyard", "graveyard to the battlefield", "mill",
+                "return target creature card"));
+        THEME_TEXT.put("storm", List.of("storm", "whenever you cast", "copy target instant", "costs {1} less"));
+        THEME_TEXT.put("voltron", List.of("equip", "equipped creature", "enchant creature", "enchanted creature",
+                "double strike"));
+        THEME_TEXT.put("aristocrats", List.of("sacrifice", "dies", "each opponent loses"));
+        THEME_TEXT.put("spellslinger", List.of("instant or sorcery", "instant and sorcery", "magecraft",
+                "whenever you cast"));
+        THEME_TEXT.put("landfall", List.of("landfall", "land enters", "additional land", "basic land card"));
+        THEME_TEXT.put("artifacts", List.of("artifact", "treasure"));
+        THEME_TEXT.put("tribal", List.of());
+        THEME_TEXT.put("stax", List.of("can't cast", "can't attack", "don't untap", "doesn't untap", "players can't"));
+        THEME_TEXT.put("discard", List.of("discard"));
+        THEME_TEXT.put("lifegain", List.of("gain life", "gains life", "you gain", "lifelink"));
+
+        FORGE_STRATEGY.put("tokens", "TOKENS");
+        FORGE_STRATEGY.put("counters", "COUNTERS");
+        FORGE_STRATEGY.put("reanimator", "GRAVEYARD");
+        FORGE_STRATEGY.put("voltron", "VOLTRON");
+        FORGE_STRATEGY.put("aristocrats", "ARISTOCRATS");
+        FORGE_STRATEGY.put("spellslinger", "SPELLSLINGER");
+        FORGE_STRATEGY.put("landfall", "LANDFALL");
+        FORGE_STRATEGY.put("artifacts", "ARTIFACTS");
+        FORGE_STRATEGY.put("tribal", "TRIBAL");
+        FORGE_STRATEGY.put("stax", "STAX");
+    }
+
+    /** Priority added to a card that fits a theme, and to a card tagged "cast early" (creatures get +1, Forge's scale). */
+    static final int THEME_PRIORITY = 3;
+    static final int CAST_EARLY_PRIORITY = 5;
+    /** Added to a key creature's value (a vanilla 2/2 is worth about 150 to Forge's creature evaluator). */
+    static final int KEY_VALUE = 100;
+    static final String SAC_FIRST = "6";
+    /** Set on a card once its hints are on it (Forge drops it with the rest when the card changes zone). */
+    static final String MARK = "MtgsimHinted";
+
+    /** Rejects unknown themes and tags. */
+    void validate() {
+        if (themes.size() > MAX_THEMES) {
+            throw new IllegalArgumentException("at most " + MAX_THEMES + " themes");
+        }
+        for (String t : themes) {
+            if (!THEME_TEXT.containsKey(t)) {
+                throw new IllegalArgumentException("unknown theme " + t + "; use one of " + THEME_TEXT.keySet());
+            }
+        }
+        for (Map.Entry<String, List<String>> e : cards.entrySet()) {
+            for (String tag : e.getValue()) {
+                if (!TAGS.contains(tag)) {
+                    throw new IllegalArgumentException("unknown tag " + tag + " on " + e.getKey() + "; use one of " + TAGS);
+                }
+            }
+        }
+    }
+
+    boolean isEmpty() {
+        return themes.isEmpty() && cards.values().stream().allMatch(List::isEmpty);
+    }
+
+    /** Forge's names for the themes its commander plan knows, comma separated, or null when there are none. */
+    String forgeStrategies() {
+        List<String> out = new ArrayList<>();
+        for (String t : themes) {
+            String s = FORGE_STRATEGY.get(t);
+            if (s != null) {
+                out.add(s);
+            }
+        }
+        return out.isEmpty() ? null : String.join(",", out);
+    }
+
+    /** Whether a card with this rules text (any case) and these creature types fits the theme. */
+    static boolean fits(String theme, String text, Set<String> types, Set<String> tribe) {
+        if (theme.equals("tribal")) {
+            return types.stream().anyMatch(tribe::contains);
+        }
+        String t = text.toLowerCase(Locale.ROOT);
+        for (String w : THEME_TEXT.getOrDefault(theme, List.of())) {
+            if (t.contains(w)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Puts the hints on the player's cards. Runs once, when the game starts (before mulligans). */
+    void apply(Player p) {
+        Game game = p.getGame();
+        for (Card c : game.getCardsInGame()) {
+            if (c.getOwner() == p) {
+                applyTo(c);
+            }
+        }
+    }
+
+    /** The commanders' creature types, read once (the tribal theme). */
+    private Set<String> tribe;
+
+    /**
+     * Puts the hints on one card. Idempotent: it starts from the card script's own settings, so calling it again on
+     * a card that already has them changes nothing.
+     */
+    void applyTo(Card c) {
+        if (c.isToken() || c.getPaperCard() == null) {
+            return;
+        }
+        if (tribe == null) {
+            tribe = new java.util.HashSet<>();
+            for (Card cmd : c.getOwner().getCommanders()) {
+                tribe.addAll(cmd.getType().getCreatureTypes());
+            }
+        }
+        if (c.hasSVar(MARK)) {
+            return; // already hinted in this zone
+        }
+        c.setSVar(MARK, "TRUE");
+        int priority = 0;
+        if (!c.isLand()) {
+            for (String theme : themes) {
+                if (fits(theme, c.getOracleText(), c.getType().getCreatureTypes(), tribe)) {
+                    priority += THEME_PRIORITY;
+                    break;
+                }
+            }
+        }
+        List<String> tags = cards.getOrDefault(c.getName(), List.of());
+        if (tags.contains("cast_early")) {
+            priority += CAST_EARLY_PRIORITY;
+            c.setSVar("PlayMain1", "ALWAYS");
+        }
+        if (priority != 0) {
+            c.setSVar("AIPriorityModifier", String.valueOf(intSVar(c, "AIPriorityModifier") + priority));
+        }
+        if (tags.contains("key")) {
+            // a script's own formula (not a plain number) is left as it is
+            if (!c.hasSVar("AIEvaluationModifier") || isInt(c.getSVar("AIEvaluationModifier"))) {
+                c.setSVar("AIEvaluationModifier", String.valueOf(intSVar(c, "AIEvaluationModifier") + KEY_VALUE));
+            }
+            c.setSVar("DoNotDiscardIfAble", "TRUE");
+        }
+        if (tags.contains("keep")) {
+            c.setSVar("DoNotDiscardIfAble", "TRUE");
+        }
+        if (tags.contains("sacrifice_first")) {
+            c.setSVar("SacMe", SAC_FIRST);
+        }
+    }
+
+    private static boolean isInt(String v) {
+        return v != null && v.trim().matches("-?\\d+");
+    }
+
+    /** A card script's own number for the setting (0 when unset or not a plain number), so hints add to it. */
+    private static int intSVar(Card c, String name) {
+        if (!c.hasSVar(name)) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(c.getSVar(name).trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+}

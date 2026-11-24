@@ -181,6 +181,10 @@ column shows the message for every failed game. A 240-game 4-player run of the s
 had no crashes, so the cause is likely a card in John's decks. Next: get the new error text from a run
 with those decks and patch Forge where it happens.
 
+### KI-23 · Tests · `test_hands_are_counts_unless_asked` failed once
+Found 2026-11-24, Phase 4 step 3. One full `pytest` run failed `tests/test_replay.py::test_hands_are_counts_unless_asked`;
+six reruns of the test and two more full runs passed. Probably order or timing dependent. Watch CI for it.
+
 ## Fixed
 
 ### KI-F15 · Sim · cancelling a run waited for the games in progress

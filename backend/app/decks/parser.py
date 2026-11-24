@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 _SECTION_ALIASES = {
     "commander": "commander",
@@ -60,6 +61,7 @@ class ParsedDeck:
     cards: list[DeckLine] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     archetype: str | None = None  # forced Forge deck type (deck hints); None lets Forge work it out
+    hints: dict[str, Any] | None = None  # themes and card tags (deck hints) for the bridge
 
     @property
     def card_count(self) -> int:
@@ -77,6 +79,8 @@ class ParsedDeck:
         }
         if self.archetype:
             out["archetype"] = self.archetype
+        if self.hints:
+            out["hints"] = self.hints
         return out
 
 

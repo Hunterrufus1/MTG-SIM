@@ -201,4 +201,38 @@ class EngineTest {
         d.archetype = " ";
         assertEquals(null, d.forcedArchetype());
     }
+
+    @Test
+    void themesReachForgesCommanderPlan() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        GameRunner.Request req = duel(6);
+        req.rules.turnCap = 2;
+        req.decks.get(0).hints = DeckHintsTest.hints(List.of("counters", "lifegain"), Map.of());
+        List<ObjectNode> events = new ArrayList<>();
+        new GameRunner().run(req, events::add);
+        ObjectNode plan = deckPlan(events, 0);
+        assertTrue(plan.get("themes_forced").asBoolean());
+        assertEquals("counters", plan.get("strategies").get(0).asText());
+        assertEquals(1, plan.get("strategies").size()); // lifegain is ours, not Forge's
+        assertFalse(deckPlan(events, 1).get("themes_forced").asBoolean());
+    }
+
+    @Test
+    void hintsChangePlay() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Same seeds with and without hints, look-ahead off: a theme and a tag change which spells the AI casts first.
+        int changed = 0;
+        for (long seed = 1; seed <= 4; seed++) {
+            GameRunner.Request plain = duel(seed);
+            plain.rules.turnCap = 8;
+            GameRunner.Request hinted = duel(seed);
+            hinted.rules.turnCap = 8;
+            hinted.decks.get(0).hints = DeckHintsTest.hints(List.of("tokens"),
+                    Map.of("Wood Elves", List.of("cast_early", "key")));
+            if (!play(plain).equals(play(hinted))) {
+                changed++;
+            }
+        }
+        assertTrue(changed > 0, "hints changed none of 4 games");
+    }
 }

@@ -29,6 +29,7 @@ Added since:
   - Game plan: win conditions, key combos picked from the deck's cards (suggested from Commander Spellbook), archetype override.
   - Mulligan rules, e.g. "keep only with 3–5 lands and one of these cards".
   - Free-text notes: shown on the deck page only; the AI can't use them.
+  - Built so far (step 3): up to two **themes** per deck (tokens, +1/+1 counters, reanimator, storm, voltron, aristocrats, spellslinger, landfall, artifacts, tribal, stax, discard, lifegain; John asked for the more specific ones on 2026-11-24) and **card tags** (cast early, key card, keep, sacrifice first), edited in "How the AI plays it" on the deck page. Run pages say which decks played with hints. Next: mulligan rules and win conditions.
   - Each hint the AI reads needs a test showing it changes play, and bumps `AI_VERSION`. Reports say which runs used hints, so stats with and without hints aren't mixed.
 - **Deep AI option** (John, 2026-11-24). Forge's Monte Carlo look-ahead had been off in every run. It's now a "Deep AI (look-ahead)" checkbox on the new-run page, off by default because games take longer. Runs with it get `+mc` on their `ai_version`, so they aren't mixed with plain runs. Benchmark numbers for both are in `data/benchmarks/`.
 

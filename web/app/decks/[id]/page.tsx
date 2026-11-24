@@ -3,7 +3,16 @@
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, type DeckSummary } from "@/lib/api";
-import { ARCHETYPES, archetypeLabel, planText } from "@/lib/archetypes";
+import {
+  ARCHETYPES,
+  MAX_THEMES,
+  TAGS,
+  THEMES,
+  archetypeLabel,
+  planText,
+  tagLabel,
+  type DeckHints,
+} from "@/lib/archetypes";
 import { Button, Card, ErrorNote, Field, PageTitle, RequireUser } from "@/components/ui";
 
 type Validation = { ok: boolean; errors: string[]; warnings: string[] };
@@ -12,6 +21,149 @@ function toText(d: DeckSummary): string {
   const cmd = d.commanders.map((c) => `1 ${c}`).join("\n");
   const cards = (d.cards ?? []).map((c) => `${c.qty} ${c.name}`).join("\n");
   return `Commander\n${cmd}\n\nDeck\n${cards}\n`;
+}
+
+function HintsEditor({ deck, onSaved }: { deck: DeckSummary; onSaved: (h: DeckHints) => void }) {
+  const [themes, setThemes] = useState<string[]>(deck.hints?.themes ?? []);
+  const [cards, setCards] = useState<Record<string, string[]>>(deck.hints?.cards ?? {});
+  const [pick, setPick] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const [saved, setSaved] = useState(false);
+  const names = Array.from(new Set([...deck.commanders, ...(deck.cards ?? []).map((c) => c.name)])).sort();
+  const tagged = Object.keys(cards).sort();
+
+  function toggleTheme(id: string) {
+    setSaved(false);
+    setThemes((t) => (t.includes(id) ? t.filter((x) => x !== id) : t.length < MAX_THEMES ? [...t, id] : t));
+  }
+
+  function toggleTag(card: string, tag: string) {
+    setSaved(false);
+    setCards((all) => {
+      const now = all[card] ?? [];
+      const next = now.includes(tag) ? now.filter((x) => x !== tag) : [...now, tag];
+      const out = { ...all };
+      if (next.length) out[card] = next;
+      else delete out[card];
+      return out;
+    });
+  }
+
+  function addCard(card: string) {
+    setPick("");
+    if (!card || cards[card]) return;
+    toggleTag(card, "key");
+  }
+
+  async function save() {
+    setError(null);
+    setSaved(false);
+    try {
+      const d = await api<DeckSummary>(`/decks/${deck.id}`, { method: "PATCH", json: { hints: { themes, cards } } });
+      onSaved(d.hints ?? { themes: [], cards: {} });
+      setSaved(true);
+    } catch (e) {
+      setError(e);
+    }
+  }
+
+  return (
+    <div className="space-y-4 border-t border-line pt-4">
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-semibold">Themes (pick up to {MAX_THEMES})</legend>
+        <p className="text-xs text-ink-2">
+          The AI casts cards that fit a theme sooner. With deep AI on, it also judges the board by these themes.
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {THEMES.map((t) => {
+            const on = themes.includes(t.id);
+            const full = !on && themes.length >= MAX_THEMES;
+            return (
+              <label
+                key={t.id}
+                className={`flex min-h-11 items-center gap-3 rounded-lg border px-3 py-2 text-sm ${
+                  on ? "border-accent bg-surface-2" : "border-line"
+                } ${full ? "opacity-50" : "cursor-pointer"}`}
+              >
+                <input type="checkbox" checked={on} disabled={full} onChange={() => toggleTheme(t.id)} />
+                <span>
+                  <span className="font-semibold">{t.label}</span> <span className="text-ink-2">{t.text}</span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+      <div className="space-y-2">
+        <Field label="Tag a card" hint="Tell the AI which cards matter. A new card starts as a key card.">
+          <select value={pick} onChange={(e) => addCard(e.target.value)} aria-label="Tag a card">
+            <option value="">Choose a card…</option>
+            {names
+              .filter((n) => !cards[n])
+              .map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+          </select>
+        </Field>
+        <ul className="text-xs text-ink-2">
+          {TAGS.map((t) => (
+            <li key={t.id}>
+              <span className="font-semibold text-ink">{t.label}</span> {t.text}
+            </li>
+          ))}
+        </ul>
+        {tagged.length > 0 && (
+          <ul className="space-y-2">
+            {tagged.map((card) => (
+              <li key={card} className="rounded-lg border border-line p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 break-words text-sm font-semibold">{card}</span>
+                  <button
+                    type="button"
+                    className="min-h-11 min-w-11 shrink-0 rounded-lg text-sm text-ink-2 hover:bg-surface-2"
+                    aria-label={`Remove tags from ${card}`}
+                    onClick={() => {
+                      setSaved(false);
+                      setCards((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== card)));
+                    }}
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {TAGS.map((t) => {
+                    const on = cards[card].includes(t.id);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => toggleTag(card, t.id)}
+                        className={`min-h-11 rounded-full border px-3 text-sm ${
+                          on ? "border-accent bg-accent text-accent-ink" : "border-line hover:bg-surface-2"
+                        }`}
+                      >
+                        {tagLabel(t.id)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <ErrorNote error={error} />
+      {saved && (
+        <p role="status" className="text-sm text-good">
+          ✓ Hints saved. Runs started afterwards use them.
+        </p>
+      )}
+      <Button onClick={save}>Save hints</Button>
+    </div>
+  );
 }
 
 function DeckEditor({ id }: { id: string }) {
@@ -146,6 +298,7 @@ function DeckEditor({ id }: { id: string }) {
               : "New runs let the AI decide."}
           </p>
         )}
+        <HintsEditor deck={deck} onSaved={(hints) => setDeck({ ...deck, hints })} />
       </Card>
       <Card className="space-y-4">
         <h2 className="text-lg font-semibold">Check against rules</h2>
