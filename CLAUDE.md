@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Commander simulator wrapping Forge. Build plan phases: 0 Forge spike (done), 1 CLI proof of concept (done), 2 web (this), 3 spectate/replay, 4 deck-aware AI, 5 play mode.
+Commander simulator wrapping Forge. Build plan phases: 0 Forge spike (done), 1 CLI proof of concept (done), 2 web (this), 3 spectate/replay, 4 deck-aware AI, 5 go live with a local runner, 6 play mode.
 
 ## Working rules
 - One phase at a time; acceptance checks pass before the next phase.
