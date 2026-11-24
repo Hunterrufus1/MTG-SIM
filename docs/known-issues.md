@@ -111,7 +111,7 @@ match. The parser now strips it.
 ### KI-F6 · Build/CI · `app/runs` package missing from git
 Found and fixed 2026-11-24, Phase 1. The `runs/` ignore rule, meant for batch output, also matched
 `backend/app/runs/`, so CI couldn't import it. The rule is now anchored to `/runs/` and
-`/backend/runs/` (PR #3).
+`/backend/runs/` (PR #3, merged).
 
 ### KI-F7 · Build/CI · Forge poms unresolvable outside Forge's build
 Found and fixed 2026-11-23, Phase 1. Forge's installed poms keep a literal `${revision}`.
