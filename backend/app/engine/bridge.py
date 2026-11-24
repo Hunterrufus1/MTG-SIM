@@ -56,6 +56,16 @@ def stderr_tail(path: Path | None, lines: int = 5, limit: int = 600) -> str:
     return " | ".join(kept[-lines:])[-limit:]
 
 
+DEFAULT_MAX_SECONDS = 600  # RulesConfig.maxSeconds in the bridge
+WATCHDOG_GRACE_S = 90  # on top of max_seconds: the bridge's own 30 s guard, plus a minute to spare
+
+
+def game_deadline(request: Json) -> float:
+    """How long a run_game request may take before the client gives up on the JVM."""
+    rules = request.get("rules") or {}
+    return float(rules.get("max_seconds") or DEFAULT_MAX_SECONDS) + WATCHDOG_GRACE_S
+
+
 class Bridge:
     def __init__(self, config: BridgeConfig, stderr_path: Path | None = None):
         self.config = config
@@ -121,9 +131,40 @@ class Bridge:
         result: Json = json.loads(line)
         return result
 
-    def _request(self, msg: Json, done_type: str, on_event: EventSink | None) -> Json:
+    def _request(
+        self, msg: Json, done_type: str, on_event: EventSink | None, deadline_s: float | None = None
+    ) -> Json:
         if not self.alive():
             self.start()
+        if deadline_s is None:
+            return self._exchange(msg, done_type, on_event)
+        # The bridge stops a game at max_seconds itself, but a JVM that hangs outright (out of heap and
+        # stuck in garbage collection, or a Forge deadlock) never answers. Kill it at the deadline so the
+        # game is recorded as failed, the run moves on and the next request starts a fresh JVM (KI-17).
+        fired = threading.Event()
+        proc = self._proc
+
+        def kill() -> None:
+            fired.set()
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+
+        timer = threading.Timer(deadline_s, kill)
+        timer.daemon = True
+        timer.start()
+        try:
+            return self._exchange(msg, done_type, on_event)
+        except BridgeError as e:
+            if fired.is_set():
+                self._proc = None
+                raise BridgeError(
+                    f"game did not finish within {deadline_s:.0f} s, so its bridge was restarted ({e})"
+                ) from e
+            raise
+        finally:
+            timer.cancel()
+
+    def _exchange(self, msg: Json, done_type: str, on_event: EventSink | None) -> Json:
         self._send(msg)
         while True:
             reply = self._read()
@@ -141,7 +182,7 @@ class Bridge:
 
     def run_game(self, request: Json, on_event: EventSink | None = None) -> Json:
         msg = {"cmd": "run_game", **request, "events": on_event is not None}
-        return self._request(msg, "result", on_event)
+        return self._request(msg, "result", on_event, game_deadline(request))
 
     def run_puzzle(self, request: Json, on_event: EventSink | None = None) -> Json:
         msg = {"cmd": "run_puzzle", **request, "events": on_event is not None}

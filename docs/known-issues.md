@@ -124,6 +124,18 @@ tries here, so it looks like a one-off failure on first start. The error now inc
 a hint for out-of-memory and Java start-up failures, and the bridge's last stderr lines, and the pool
 retries a bridge that dies while starting. Reopen with the new error text if it happens again.
 
+### KI-17 · Sim · a run stalls when one game hangs
+Found 2026-11-24, Phase 2. John's local runs stopped moving at 31/100 and then 68/100. Two causes are
+known. First, until PR #13 progress only counted games in index order, so one slow game froze the
+count while the other bridges kept playing; in the 875-game 4-player run here the median game took
+34 s and the slowest 252 s, so a frozen count of a few minutes is normal on old code. Second, the
+Python client read the bridge with no time limit. The bridge stops a game itself at `max_seconds`
+(600 s, plus a 30 s guard), but a JVM that hangs outright (heap full and stuck in garbage collection,
+or a Forge deadlock) never answers, and the run waited forever. The client now kills a bridge that
+hasn't finished its game within `max_seconds` + 90 s, records that game as failed with the reason, and
+starts a fresh JVM for the next game. Still unknown: which decks or cards make a game hang. Reopen with
+the run's decks and `bridge-logs/` if a game fails with "did not finish within".
+
 ## Fixed
 
 ### KI-F1 · Forge AI · nondeterministic attacker order
