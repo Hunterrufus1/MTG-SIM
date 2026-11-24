@@ -148,8 +148,9 @@ the printed one. Fixing these needs the bridge to log controller changes, copies
 Found 2026-11-24, Phase 3. During a 100-game run (Tap vs Discard, standard rules, 34 games in) a poll of
 the run page got a plain-text 500 "Internal Server Error". The web client parsed every reply as JSON, so
 it showed the parse error, and the run page never cleared it. The client side is fixed on branch
-`claude/project-thread-fqtuct` (readable message, the next good poll clears it, and the API answers
-unhandled errors with JSON). The server-side cause is still being traced from the API logs.
+PR 17 (readable message, the next good poll clears it, and the API answers unhandled errors with JSON,
+naming the failing path). The server-side cause is unknown: no API logs were kept. If it happens again,
+the message names the endpoint; get the traceback with `docker compose logs api`.
 
 ## Fixed
 
