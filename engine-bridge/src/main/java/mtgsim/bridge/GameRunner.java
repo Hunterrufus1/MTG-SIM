@@ -163,9 +163,29 @@ public final class GameRunner {
         final Throwable[] crash = new Throwable[1];
         runner.setUncaughtExceptionHandler((t, ex) -> crash[0] = ex);
         runner.start();
-        runner.join(TimeUnit.SECONDS.toMillis(req.rules.maxSeconds));
+        // Wait for the game, checking once a second that the current turn hasn't stalled. A stuck game
+        // (an AI loop or a Forge hang) is stopped after max_turn_seconds instead of max_seconds.
+        long deadline = start + TimeUnit.SECONDS.toNanos(req.rules.maxSeconds);
+        String stopDetail = null;
+        while (runner.isAlive()) {
+            long left = deadline - System.nanoTime();
+            if (left <= 0) {
+                stopDetail = "the game ran longer than " + req.rules.maxSeconds + " s";
+                break;
+            }
+            runner.join(Math.max(1, Math.min(1000, TimeUnit.NANOSECONDS.toMillis(left))));
+            if (runner.isAlive() && req.rules.maxTurnSeconds > 0
+                    && logger.secondsIntoTurn() > req.rules.maxTurnSeconds) {
+                stopDetail = "round " + logger.round() + " made no progress for " + req.rules.maxTurnSeconds
+                        + " s (stuck turn)";
+                break;
+            }
+        }
         if (runner.isAlive()) {
             endReason = "timeout";
+            error = stopDetail;
+            System.err.println("mtgsim: stopping game " + req.gameId + ": " + stopDetail);
+            dumpStack(runner);
             game.setGameOver(GameEndReason.Draw);
             runner.interrupt();
             runner.join(TimeUnit.SECONDS.toMillis(20));
@@ -175,7 +195,9 @@ public final class GameRunner {
         }
         if (crash[0] != null) {
             endReason = "error";
-            error = crash[0].toString();
+            error = describe(crash[0]);
+            System.err.println("mtgsim: game " + req.gameId + " crashed");
+            crash[0].printStackTrace();
             game.setGameOver(GameEndReason.Draw);
         }
         long durationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
@@ -264,5 +286,28 @@ public final class GameRunner {
         ps.removeAll();
         sorted.forEach(ps::add);
         return r;
+    }
+
+    /** The exception and where it was thrown (the first few frames), so a failure can be traced from the result. */
+    static String describe(Throwable t) {
+        Throwable root = t;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        StringBuilder sb = new StringBuilder(root.toString());
+        StackTraceElement[] frames = root.getStackTrace();
+        for (int i = 0; i < Math.min(6, frames.length); i++) {
+            sb.append(i == 0 ? " at " : " < ").append(frames[i].getClassName().replaceFirst("^forge\\.", ""))
+                    .append('.').append(frames[i].getMethodName()).append(':').append(frames[i].getLineNumber());
+        }
+        return sb.toString();
+    }
+
+    /** Where a stuck game thread is, written to the bridge log for diagnosis. */
+    private static void dumpStack(Thread t) {
+        System.err.println("mtgsim: stuck thread " + t.getName() + " stack:");
+        for (StackTraceElement f : t.getStackTrace()) {
+            System.err.println("    at " + f);
+        }
     }
 }

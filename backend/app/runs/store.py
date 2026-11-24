@@ -62,6 +62,8 @@ def save_game(session: Session, run: Run, rec: GameRecord) -> Game:
         win_type=s.win_type,
         end_reason=s.end_reason,
         duration_ms=s.duration_ms,
+        # a game the engine stopped on an error mid-game still has a result; keep its error findable
+        error=rec.result.get("error") or rec.error,
         log_uri=log_uri,
         result=rec.result,
         cards=usage_to_json(rec.cards) if rec.cards else None,

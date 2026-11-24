@@ -123,4 +123,24 @@ class EngineTest {
         Exception e = org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> new GameRunner().run(req, x -> { }));
         assertTrue(String.valueOf(e.getMessage()).contains("Definitely Not A Card"));
     }
+
+    @Test
+    void stuckTurnIsStoppedEarly() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        GameRunner.Request req = duel(7);
+        req.rules.maxTurnSeconds = 2;
+        // the event sink runs on the game thread, so sleeping in it stalls the turn like a stuck AI.
+        // Without the stall check the game would carry on after the sleep and end normally.
+        ObjectNode r = new GameRunner().run(req, e -> {
+            if (e.get("type").asText().equals("turn_start") && e.get("turn").asInt() == 2) {
+                try {
+                    Thread.sleep(10_000);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
+        assertEquals("timeout", r.get("end_reason").asText());
+        assertTrue(r.get("error").asText().contains("stuck turn"), r.toString());
+    }
 }

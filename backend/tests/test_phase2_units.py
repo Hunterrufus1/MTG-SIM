@@ -174,3 +174,73 @@ def test_push_off_without_keys(env: Env) -> None:
 def test_vapid_keys_are_usable() -> None:
     priv, pub = push_mod.make_vapid_keys()
     assert len(priv) == 43 and len(pub) == 87
+
+
+def test_cancel_stops_games_in_progress_without_waiting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+    import time
+
+    from app.engine.bridge import BridgeError
+    from app.runs import batch as batch_mod
+
+    monkeypatch.setattr(batch_mod, "STOP_POLL_S", 0.05)
+
+    class SlowPool(GamePool):
+        """The first game finishes; the second would run for an hour unless aborted."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.second_started = threading.Event()
+            self.killed = threading.Event()
+
+        def abort(self) -> None:
+            super().abort()
+            self.killed.set()
+
+        def map_games(self, requests: Any, on_event: Any = None) -> Any:
+            reqs = list(requests)
+            yield from super().map_games(reqs[:1], on_event)
+            if on_event:
+                on_event(reqs[1])
+            self.second_started.set()  # the user presses cancel while this game plays
+            self.killed.wait(3600)
+            yield reqs[1], BridgeError("stopped: the run was cancelled")
+
+    pool = SlowPool()
+    t0 = time.monotonic()
+    res = run_batch(
+        pool,  # type: ignore[arg-type]
+        decks(4),
+        preset("standard", "4p"),
+        20,
+        1,
+        tmp_path,
+        should_stop=pool.second_started.is_set,
+    )
+    assert time.monotonic() - t0 < 10
+    assert pool.aborted and res.stopped
+    assert [r.index for r in res.records] == [0]
+    # the killed game isn't saved, so a resumed run plays it again
+    assert not (tmp_path / "games" / "0001.jsonl.gz").exists()
+    assert not (tmp_path / "games" / "0001.live.jsonl").exists()
+
+
+def test_a_game_that_crashed_mid_game_keeps_its_error(tmp_path: Path) -> None:
+    from app.runs.batch import GameRecord
+    from app.runs.store import save_game
+
+    req = {"game_id": "0000", "seat_order": [0, 1, 2, 3], "seed": 1}
+    _, res = next(iter(GamePool().map_games([req])))
+    res = {
+        **res,
+        "index": 0,
+        "seat_order": [0, 1, 2, 3],
+        "end_reason": "error",
+        "winner_seat": None,
+        "error": "java.lang.NullPointerException at x",
+    }
+    run = Run(id=1, games_done=0, games_failed=0)
+    g = save_game(Env(tmp_path).sessions(), run, GameRecord(0, 1, [0, 1, 2, 3], res, None, None))
+    assert g.end_reason == "error" and g.error == "java.lang.NullPointerException at x"

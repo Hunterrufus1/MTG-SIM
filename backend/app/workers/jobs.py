@@ -72,6 +72,8 @@ class Pool(Protocol):
 
     def map_games(self, requests: Any, on_event: Any = None) -> Any: ...
 
+    def abort(self) -> None: ...
+
 
 _pool: Any = None
 _pool_lock = threading.Lock()
@@ -146,8 +148,10 @@ def execute_run(
                 s.commit()
 
             def should_stop() -> bool:
-                s.refresh(run, ["status"])
-                return run.status in ("cancelling", "cancelled")
+                # called from the batch's stop watcher thread too, so it uses its own session
+                with sessions() as s2:
+                    status = s2.scalar(select(Run.status).where(Run.id == run_id))
+                return status in ("cancelling", "cancelled")
 
             res = run_batch(
                 the_pool,  # type: ignore[arg-type]

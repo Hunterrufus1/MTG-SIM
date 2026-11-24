@@ -26,6 +26,10 @@ class GamePool:
         self.winner_seat = winner_seat
         self.on_game = on_game
         self.played = 0
+        self.aborted = False
+
+    def abort(self) -> None:
+        self.aborted = True
 
     def map_games(
         self, requests: Iterable[dict[str, Any]], on_event: Callable[[dict[str, Any]], Any] | None = None
@@ -149,7 +153,12 @@ class _LazyHttp:
 
 
 @pytest.fixture
-def env(tmp_path: Path) -> Env:
+def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
+    # The in-memory database is one connection shared by every thread, so the batch's stop watcher
+    # mustn't query it while the job is writing. Cancels are still seen after each game.
+    from app.runs import batch
+
+    monkeypatch.setattr(batch, "STOP_POLL_S", 3600.0)
     return Env(tmp_path)
 
 
