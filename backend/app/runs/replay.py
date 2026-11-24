@@ -85,7 +85,24 @@ class _Board:
         if key:
             self.zones[owner][key].append(ref)
 
-    def move(self, c: dict[str, Any], frm: str | None, to: str) -> None:
+    def _controller(self, ref: int) -> int | None:
+        for i, z in enumerate(self.zones):
+            if ref in z["bf"]:
+                return i
+        return None
+
+    def take_control(self, ref: int, seat: Any) -> None:
+        """Move a permanent to another seat's battlefield (a control change)."""
+        if not isinstance(seat, int) or not 0 <= seat < len(self.zones):
+            return
+        was = self._controller(ref)
+        if was is None or was == seat:
+            return
+        self.zones[was]["bf"].remove(ref)
+        self.zones[seat]["bf"].append(ref)
+
+    def move(self, c: dict[str, Any], frm: str | None, to: str, seat: Any = None) -> None:
+        """Move a card. ``seat`` is the zone's player from the event: on the battlefield, the controller."""
         name = str(c.get("card", ""))
         if name.endswith("'s Effect"):
             return
@@ -114,7 +131,8 @@ class _Board:
             self.tapped.discard(cid)
             self.attacking.discard(cid)
             self.power.pop(cid, None)
-        self._place(cid, c.get("owner"), to)
+        where = seat if to == "Battlefield" and isinstance(seat, int) else c.get("owner")
+        self._place(cid, where, to)
 
     def apply(self, e: Event) -> None:
         kind = e.get("type")
@@ -131,7 +149,9 @@ class _Board:
             self._place(int(c.get("id", 0)), seat if isinstance(seat, int) else c.get("owner"), "Hand")
         elif kind == "zone_change":
             frm, to = e.get("from"), e.get("to")
-            self.move(e.get("card") or {}, str(frm) if frm else None, str(to))
+            self.move(e.get("card") or {}, str(frm) if frm else None, str(to), e.get("seat"))
+        elif kind == "control_change":
+            self.take_control(int((e.get("card") or {}).get("id", 0)), e.get("seat"))
         elif kind == "spell_cast":
             src = e.get("source") or {}
             text = str(e.get("text", ""))
@@ -148,6 +168,9 @@ class _Board:
             for b in e.get("board") or []:
                 for cr in b.get("creatures") or []:
                     cid = int(cr.get("id", 0))
+                    # snapshots list creatures by controller; this also fixes logs from before the
+                    # bridge logged control changes
+                    self.take_control(cid, b.get("seat"))
                     if cid in self.cards:
                         self.cards[cid].setdefault("kind", "creature")
                     if isinstance(cr.get("power"), int):
