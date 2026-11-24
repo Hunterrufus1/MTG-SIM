@@ -1,0 +1,63 @@
+from app.stats.cards import CardUsage, card_impact, card_usage, card_win_rates
+from app.stats.model import GameSummary, PlayerSummary
+
+
+def c(name: str, owner: int, cid: int, **flags: bool) -> dict:
+    return {"card": name, "owner": owner, "id": cid, **flags}
+
+
+def test_usage_counts_kept_hand_and_later_draws() -> None:
+    events = [
+        # opening hand: Sol Ring and Forest kept; Counterspell mulliganed away (back to library)
+        {"type": "draw", "from": "Library", "to": "Hand", "card": c("Sol Ring", 0, 1)},
+        {"type": "draw", "from": "Library", "to": "Hand", "card": c("Forest", 0, 2, land=True)},
+        {"type": "draw", "from": "Library", "to": "Hand", "card": c("Counterspell", 0, 3)},
+        {"type": "zone_change", "from": "Hand", "to": "Library", "card": c("Counterspell", 0, 3)},
+        {"type": "draw", "from": "Library", "to": "Hand", "card": c("Bear", 1, 9)},
+        {"type": "turn_start", "seat": 0},
+        {"type": "draw", "from": "Library", "to": "Hand", "card": c("Llanowar Elves", 0, 4)},
+        {"type": "draw", "from": "Library", "to": "Hand", "card": c("Sol Ring", 0, 1)},
+        {"type": "zone_change", "from": "Command", "to": "Stack", "card": c("Lathril", 0, 5, commander=True)},
+        {"type": "spell_cast", "source": c("Lathril", 0, 5, commander=True)},
+        {"type": "spell_cast", "source": c("Llanowar Elves", 0, 4)},
+        {"type": "draw", "from": "Library", "to": "Hand", "card": c("Kenrith", 1, 8)},
+    ]
+    u = card_usage(events, commanders=[["Lathril"], ["Kenrith"]])
+    assert u.drawn[0] == {"Sol Ring", "Llanowar Elves"}
+    assert u.drawn[1] == {"Bear"}  # Kenrith excluded by name
+    assert u.cast[0] == {"Llanowar Elves"}
+
+
+def game(i: int, order: tuple[int, ...], winner: int | None) -> GameSummary:
+    players = tuple(
+        PlayerSummary(slot=s, seat=k, mulligans=0, won=s == winner, final_life=0) for k, s in enumerate(order)
+    )
+    return GameSummary(i, i, order, "win", winner, 5, 5, 1, players)
+
+
+def test_card_win_rates() -> None:
+    games = []
+    # 4 games; slot 0 draws "Ring" in games 0-2 and wins games 0 and 1 and 3
+    for i, (order, winner, drew) in enumerate(
+        [
+            ((0, 1), 0, True),
+            ((1, 0), 0, True),
+            ((0, 1), 1, True),
+            ((1, 0), 0, False),
+        ]
+    ):
+        seat = order.index(0)
+        u = CardUsage(drawn={seat: {"Ring"} if drew else {"Other"}}, cast={seat: {"Ring"}} if drew else {})
+        games.append((game(i, order, winner), u))
+    rows = card_win_rates(games, 2, min_games=3)
+    ring = next(r for r in rows[0] if r.card == "Ring")
+    assert (ring.games_drawn, ring.wins_when_drawn) == (3, 2)
+    assert ring.rate_not_drawn.successes == 1 and ring.rate_not_drawn.trials == 1
+    assert abs(ring.delta - (2 / 3 - 1.0)) < 1e-9
+    assert not ring.low_sample
+    other = next(r for r in rows[0] if r.card == "Other")
+    assert other.low_sample and other.games_drawn == 1
+    assert rows[0][0].card == "Ring"  # most drawn first
+    assert rows[1] == []
+    impact = card_impact(rows[0], deck_rate=0.75, min_games=3)
+    assert impact[0]["card"] == "Ring" and abs(impact[0]["impact"] - (2 / 3 - 0.75)) < 1e-9

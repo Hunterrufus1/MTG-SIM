@@ -1,0 +1,268 @@
+package mtgsim.bridge;
+
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import forge.StaticData;
+import forge.deck.Deck;
+import forge.deck.DeckSection;
+import forge.game.Game;
+import forge.game.GameEndReason;
+import forge.game.GameOutcome;
+import forge.game.GameRules;
+import forge.game.GameType;
+import forge.game.Match;
+import forge.game.player.Player;
+import forge.game.player.RegisteredPlayer;
+import forge.player.GamePlayerUtil;
+import forge.util.MyRandom;
+
+/** Sets up and plays one AI-only Commander game from a run_game request. */
+public final class GameRunner {
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** One game thread, reused, so a hung game can be detected and the bridge restarted. */
+    private final ExecutorService gameThread = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "Game mtgsim runner");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /** Set when a game had to be abandoned; the bridge should exit so the pool starts a fresh one. */
+    private volatile boolean unhealthy = false;
+
+    public boolean isUnhealthy() {
+        return unhealthy;
+    }
+
+    public static final class Request {
+        public String gameId = "";
+        public List<DeckSpec> decks = new ArrayList<>();
+        /** Deck slot for each seat, in turn order. Seat 0 takes the first turn. */
+        public List<Integer> seatOrder = new ArrayList<>();
+        public RulesConfig rules = new RulesConfig();
+        public long seed;
+        /** Forge AI profile per seat (Default, Cautious, Reckless, Experimental, Hard, Hardest). */
+        public List<String> aiProfile = new ArrayList<>();
+    }
+
+    /** Resolves a deck against Forge's card database; unknown cards are reported, not skipped. */
+    static Deck toForgeDeck(DeckSpec spec, List<String> unknown) {
+        Deck d = new Deck(spec.name);
+        for (String c : spec.commanders) {
+            if (StaticData.instance().getCommonCards().getCard(c) == null) {
+                unknown.add(c);
+            } else {
+                d.getOrCreate(DeckSection.Commander).add(c, 1);
+            }
+        }
+        for (DeckSpec.Entry e : spec.cards) {
+            if (StaticData.instance().getCommonCards().getCard(e.name) == null) {
+                unknown.add(e.name);
+            } else {
+                d.getMain().add(e.name, e.qty);
+            }
+        }
+        return d;
+    }
+
+    public ObjectNode run(Request req, Consumer<ObjectNode> events) throws Exception {
+        req.rules.validate();
+        int seats = req.seatOrder.size();
+        if (seats != 2 && seats != 4) {
+            throw new IllegalArgumentException("seat_order must list 2 or 4 deck slots");
+        }
+        for (int slot : req.seatOrder) {
+            if (slot < 0 || slot >= req.decks.size()) {
+                throw new IllegalArgumentException("seat_order refers to a missing deck slot: " + slot);
+            }
+        }
+
+        // The game thread owns the random stream; seed it there before anything draws from it.
+        Future<ObjectNode> f = gameThread.submit(() -> play(req, events));
+        try {
+            return f.get(req.rules.maxSeconds + 30L, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            // play() enforces max_seconds itself; reaching here means the game thread is stuck.
+            f.cancel(true);
+            unhealthy = true;
+            throw new IllegalStateException("game thread did not stop after max_seconds", e);
+        }
+    }
+
+    private ObjectNode play(Request req, Consumer<ObjectNode> events) throws Exception {
+        MyRandom.setRandom(new Random(req.seed));
+        int seats = req.seatOrder.size();
+
+        List<String> unknown = new ArrayList<>();
+        List<Deck> forgeDecks = new ArrayList<>();
+        for (DeckSpec spec : req.decks) {
+            forgeDecks.add(toForgeDeck(spec, unknown));
+        }
+        if (!unknown.isEmpty()) {
+            throw new IllegalArgumentException("cards Forge does not know: " + String.join(", ", unknown));
+        }
+
+        GameRules rules = new GameRules(GameType.Commander);
+        rules.setAppliedVariants(EnumSet.of(GameType.Commander));
+        rules.setCommanderDamageToLose(req.rules.commanderDamage);
+        rules.setFirstMulliganFree(req.rules.firstMulliganFree);
+        rules.setStartingPlayerIndex(0);
+        rules.setSimTimeout(req.rules.maxSeconds);
+        rules.setGamesPerMatch(1);
+
+        List<RegisteredPlayer> players = new ArrayList<>();
+        Map<RegisteredPlayer, Integer> seatOf = new IdentityHashMap<>();
+        for (int seat = 0; seat < seats; seat++) {
+            int slot = req.seatOrder.get(seat);
+            RegisteredPlayer rp = RegisteredPlayer.forCommander(forgeDecks.get(slot));
+            rp.setStartingLife(req.rules.startingLife);
+            String profile = seat < req.aiProfile.size() ? req.aiProfile.get(seat) : "";
+            rp.setPlayer(GamePlayerUtil.createAiPlayer("Seat" + seat + "-" + req.decks.get(slot).name, seat, profile));
+            players.add(rp);
+            seatOf.put(rp, seat);
+        }
+
+        Match match = new Match(rules, players, req.gameId);
+        Game game = match.createGame();
+        game.setNoGUIUser();
+        game.AI_TIMEOUT = req.rules.aiTimeoutSeconds;
+
+        Map<Integer, Integer> seatByPlayerId = new HashMap<>();
+        for (Player p : game.getRegisteredPlayers()) {
+            seatByPlayerId.put(p.getId(), seatOf.get(p.getRegisteredPlayer()));
+        }
+
+        EventLogger logger = new EventLogger(game, req.rules, seatByPlayerId, events);
+        game.subscribeToEvents(logger);
+
+        long start = System.nanoTime();
+        String endReason = null;
+        String error = null;
+        // Run the game on a helper thread so a slow game can be stopped at max_seconds. Forge treats
+        // threads named "Game..." as its game thread and runs state changes inline on them, which
+        // keeps the game single-threaded and deterministic.
+        // The helper inherits this thread's random stream (MyRandom is inheritable).
+        Thread runner = new Thread(() -> match.startGame(game), "Game mtgsim match");
+        runner.setDaemon(true);
+        final Throwable[] crash = new Throwable[1];
+        runner.setUncaughtExceptionHandler((t, ex) -> crash[0] = ex);
+        runner.start();
+        runner.join(TimeUnit.SECONDS.toMillis(req.rules.maxSeconds));
+        if (runner.isAlive()) {
+            endReason = "timeout";
+            game.setGameOver(GameEndReason.Draw);
+            runner.interrupt();
+            runner.join(TimeUnit.SECONDS.toMillis(20));
+            if (runner.isAlive()) {
+                unhealthy = true;
+            }
+        }
+        if (crash[0] != null) {
+            endReason = "error";
+            error = crash[0].toString();
+            game.setGameOver(GameEndReason.Draw);
+        }
+        long durationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        if (!game.isGameOver()) {
+            game.setGameOver(GameEndReason.Draw);
+            endReason = endReason == null ? "error" : endReason;
+        }
+        if (endReason == null) {
+            endReason = logger.endReason();
+        }
+
+        GameOutcome outcome = game.getOutcome();
+        Integer winnerSeat = null;
+        // a game the bridge stopped (turn cap, timeout, limits, errors) is a draw whatever Forge says
+        boolean stoppedByBridge = endReason != null;
+        if (!stoppedByBridge && outcome != null && !outcome.isDraw()
+                && outcome.getWinCondition() != GameEndReason.Draw && outcome.getWinningPlayer() != null) {
+            winnerSeat = seatOf.get(outcome.getWinningPlayer());
+        }
+        if (endReason == null) {
+            endReason = winnerSeat != null ? "win" : "draw";
+        }
+
+        ObjectNode end = logger.base("game_end");
+        end.put("end_reason", endReason);
+        if (winnerSeat != null) {
+            end.put("winner_seat", winnerSeat);
+        }
+        logger.emit(end);
+
+        ObjectNode r = JSON.createObjectNode();
+        r.put("type", "result");
+        r.put("game_id", req.gameId);
+        r.put("seed", req.seed);
+        r.put("end_reason", endReason);
+        if (winnerSeat != null) {
+            r.put("winner_seat", winnerSeat);
+            r.put("winner_slot", req.seatOrder.get(winnerSeat));
+            r.put("win_round", logger.round());
+        } else {
+            r.putNull("winner_seat");
+            r.putNull("winner_slot");
+            r.putNull("win_round");
+        }
+        if (outcome != null) {
+            r.put("win_condition", outcome.getWinCondition() == null ? null : outcome.getWinCondition().name());
+            r.put("forge_turns", outcome.getLastTurnNumber());
+        }
+        r.put("rounds", logger.round());
+        r.put("starting_seat", logger.startingSeat());
+        r.put("duration_ms", durationMs);
+        r.put("events", logger.eventCount());
+        if (error != null) {
+            r.put("error", error);
+        }
+        ArrayNode ps = r.putArray("players");
+        for (Player p : game.getRegisteredPlayers()) {
+            int seat = seatOf.get(p.getRegisteredPlayer());
+            ObjectNode pn = JSON.createObjectNode();
+            pn.put("seat", seat);
+            pn.put("slot", req.seatOrder.get(seat));
+            pn.put("deck", req.decks.get(req.seatOrder.get(seat)).name);
+            pn.put("mulligans", logger.mulligans[seat]);
+            pn.put("commander_casts", logger.commanderCasts[seat]);
+            pn.put("damage_dealt", logger.damageDealt[seat]);
+            pn.put("final_life", p.getLife());
+            pn.put("won", winnerSeat != null && winnerSeat == seat);
+            if (logger.eliminationCause[seat] != null) {
+                pn.put("elimination_round", logger.eliminationRound[seat]);
+                pn.put("elimination_cause", logger.eliminationCause[seat]);
+                pn.put("elimination_order", logger.eliminationOrder[seat]);
+                pn.put("last_loss_combat", logger.lastLossCombat[seat]);
+                if (logger.eliminatedBySeat[seat] >= 0) {
+                    pn.put("eliminated_by_seat", logger.eliminatedBySeat[seat]);
+                }
+            }
+            if (p.getOutcome() != null && p.getOutcome().altWinSourceName != null) {
+                pn.put("alt_win_source", p.getOutcome().altWinSourceName);
+            }
+            ps.add(pn);
+        }
+        // seats in order, so results line up with seat_order
+        List<ObjectNode> sorted = new ArrayList<>();
+        ps.forEach(n -> sorted.add((ObjectNode) n));
+        sorted.sort((a, b) -> Integer.compare(a.get("seat").asInt(), b.get("seat").asInt()));
+        ps.removeAll();
+        sorted.forEach(ps::add);
+        return r;
+    }
+}

@@ -1,0 +1,56 @@
+From 3d2c6b7dcdb27edabeb32ae508d3db1ca3583433 Mon Sep 17 00:00:00 2001
+From: mtgsim <a@b>
+Date: Mon, 23 Nov 2026 23:38:14 +0000
+Subject: [PATCH] mtg-sim: run forced-attacker checks in order for determinism
+
+---
+ .../java/forge/ai/AiAttackController.java     | 23 +++++++++----------
+ 1 file changed, 11 insertions(+), 12 deletions(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiAttackController.java b/forge-ai/src/main/java/forge/ai/AiAttackController.java
+index 0134096e..3cfe0cc6 100644
+--- a/forge-ai/src/main/java/forge/ai/AiAttackController.java
++++ b/forge-ai/src/main/java/forge/ai/AiAttackController.java
+@@ -949,13 +949,9 @@ public class AiAttackController {
+             // nextTurn is now only used by effect from Oracle en-Vec, which can skip check must attack,
+             // because creatures not chosen can't attack.
+             if (!nextTurn) {
+-                ExecutorService executor = Executors.newFixedThreadPool(
+-                    Runtime.getRuntime().availableProcessors(), r -> {
+-                        Thread t = Executors.defaultThreadFactory().newThread(r);
+-                        t.setDaemon(true);
+-                        return t;
+-                    }
+-                );
++                // mtg-sim patch: the checks below used to run on a thread pool, which made the order
++                // of forced attackers (and so combat damage order) differ between runs of the same seed.
++                // They now run in order on the game thread.
+                 List<Callable<Integer>> tasks = new ArrayList<>();
+                 final long deadline = AITimeoutTracker.deadlineNanos(id, timeoutNanos);
+                 final AtomicBoolean combatClosed = new AtomicBoolean(false);
+@@ -1027,14 +1023,17 @@ public class AiAttackController {
+                 }
+ 
+                 try {
+-                    executor.invokeAll(tasks, Math.max(1L, AITimeoutTracker.remainingNanos(id, timeoutNanos)), TimeUnit.NANOSECONDS);
+-                } catch (InterruptedException e) {
+-                    Thread.currentThread().interrupt();
++                    for (Callable<Integer> task : tasks) {
++                        task.call();
++                    }
++                } catch (Exception e) {
++                    if (e instanceof InterruptedException) {
++                        Thread.currentThread().interrupt();
++                    }
+                 } finally {
+                     synchronized (combat) {
+-                        combatClosed.set(true); // late workers must not add attackers after we move on
++                        combatClosed.set(true);
+                     }
+-                    executor.shutdownNow();
+                 }
+ 
+                 if (attackersLeft.isEmpty()) {
+-- 
+2.43.0
+

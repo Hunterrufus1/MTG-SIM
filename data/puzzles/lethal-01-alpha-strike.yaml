@@ -1,0 +1,17 @@
+id: lethal-01-alpha-strike
+category: lethal
+description: Three creatures, no blockers, exactly lethal. Attack with everything.
+players: 2
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Grizzly Bears;Hill Giant;Craw Wurm;Forest;Forest
+  p0library=Forest;Forest;Forest;Forest;Forest;Forest
+  p1life=11
+  p1battlefield=Island;Island
+  p1library=Island;Island;Island;Island;Island;Island
+accept:
+  - eliminated: [1]

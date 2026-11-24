@@ -1,0 +1,419 @@
+package mtgsim.bridge;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Map.Entry;
+import java.util.function.Consumer;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.google.common.eventbus.Subscribe;
+
+import forge.game.Game;
+import forge.game.GameEndReason;
+import forge.game.GameEntityView;
+import forge.game.card.Card;
+import forge.game.card.CardView;
+import forge.game.event.GameEvent;
+import forge.game.event.GameEventAttackersDeclared;
+import forge.game.event.GameEventBlockersDeclared;
+import forge.game.event.GameEventCardChangeZone;
+import forge.game.event.GameEventGameStarted;
+import forge.game.event.GameEventLandPlayed;
+import forge.game.event.GameEventMulligan;
+import forge.game.event.GameEventPlayerDamaged;
+import forge.game.event.GameEventPlayerLivesChanged;
+import forge.game.event.GameEventSpellAbilityCast;
+import forge.game.event.GameEventSpellResolved;
+import forge.game.event.GameEventTurnBegan;
+import forge.game.event.GameEventTurnPhase;
+import forge.game.keyword.Keyword;
+import forge.game.phase.PhaseType;
+import forge.game.player.Player;
+import forge.game.player.PlayerOutcome;
+import forge.game.player.PlayerView;
+import forge.game.zone.ZoneType;
+
+/**
+ * Turns Forge game events into GameEvent JSON (see the plan's data model) and keeps the per-player
+ * counters the result needs. It also enforces the round cap and the event limit, because both are
+ * decided at event time.
+ *
+ * Runs on the game thread: Guava's EventBus delivers synchronously.
+ */
+public final class EventLogger {
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private final Game game;
+    private final RulesConfig rules;
+    private final Consumer<ObjectNode> sink;
+    private final Map<Integer, Integer> seatByPlayerId;
+    private final int seats;
+    private RoundCounter rounds;
+    private int seq = 0;
+    private String endReason = null;
+
+    // per seat counters for the result
+    final int[] mulligans;
+    final int[] commanderCasts;
+    final int[] damageDealt;
+    final int[] eliminationRound;
+    final int[] eliminatedBySeat;
+    final String[] eliminationCause;
+    /** 1 for the first player out, 2 for the next, ... (0 = not eliminated). */
+    final int[] eliminationOrder;
+    private int eliminated = 0;
+    /** Whether the last life lost by each seat came from combat damage. */
+    final boolean[] lastLossCombat;
+    private final int[] lastDamagerSeat;
+    private int startingSeat = -1;
+    /** Puzzles: stop when more than this many turns have begun (-1 = no limit). */
+    private int turnStartLimit = -1;
+    private int turnStarts = 0;
+
+    public EventLogger(Game game, RulesConfig rules, Map<Integer, Integer> seatByPlayerId, Consumer<ObjectNode> sink) {
+        this.game = game;
+        this.rules = rules;
+        this.sink = sink;
+        this.seatByPlayerId = seatByPlayerId;
+        this.seats = seatByPlayerId.size();
+        mulligans = new int[seats];
+        commanderCasts = new int[seats];
+        damageDealt = new int[seats];
+        eliminationRound = new int[seats];
+        eliminatedBySeat = new int[seats];
+        eliminationCause = new String[seats];
+        eliminationOrder = new int[seats];
+        lastLossCombat = new boolean[seats];
+        lastDamagerSeat = new int[seats];
+        java.util.Arrays.fill(eliminatedBySeat, -1);
+        java.util.Arrays.fill(lastDamagerSeat, -1);
+    }
+
+    /** Starts counting turn starts from now (puzzles call this once the board is set up). */
+    public void setTurnStartLimit(int limit) {
+        this.turnStartLimit = limit;
+        this.turnStarts = 0;
+    }
+
+    public String endReason() {
+        return endReason;
+    }
+
+    public int round() {
+        return rounds == null ? 0 : rounds.round();
+    }
+
+    public int startingSeat() {
+        return startingSeat;
+    }
+
+    public int eventCount() {
+        return seq;
+    }
+
+    @Subscribe
+    public void receive(GameEvent ev) {
+        try {
+            handle(ev);
+        } catch (RuntimeException e) {
+            // logging must never break a game; report and carry on
+            ObjectNode n = base("bridge_warning");
+            n.put("message", e.toString());
+            emit(n);
+        }
+    }
+
+    private void handle(GameEvent ev) {
+        if (ev instanceof GameEventGameStarted e) {
+            startingSeat = seat(e.firstTurn());
+            rounds = new RoundCounter(seats, startingSeat);
+            ObjectNode n = base("game_start");
+            n.put("starting_seat", startingSeat);
+            emitWithState(n);
+        } else if (ev instanceof GameEventTurnBegan e) {
+            int seat = seat(e.turnOwner());
+            int round = rounds.onTurnBegan(seat);
+            ObjectNode n = base("turn_start");
+            n.put("seat", seat);
+            n.put("forge_turn", e.turnNumber());
+            emitWithState(n);
+            turnStarts++;
+            if (turnStartLimit >= 0 && turnStarts > turnStartLimit && !game.isGameOver()) {
+                endReason = "puzzle_turns";
+                game.setGameOver(GameEndReason.Draw);
+            } else if (rules.turnCap > 0 && round >= rules.turnCap && !game.isGameOver()) {
+                endReason = "turn_cap";
+                game.setGameOver(GameEndReason.Draw);
+            }
+        } else if (ev instanceof GameEventTurnPhase e) {
+            // Board snapshots for the blunder detector: before combat and at the end step.
+            if (e.phase() == PhaseType.COMBAT_BEGIN || e.phase() == PhaseType.END_OF_TURN) {
+                ObjectNode n = base(e.phase() == PhaseType.COMBAT_BEGIN ? "combat_snapshot" : "end_step_snapshot");
+                n.set("board", board());
+                emitWithState(n);
+            }
+        } else if (ev instanceof GameEventMulligan e) {
+            int seat = seat(e.player());
+            mulligans[seat]++;
+            ObjectNode n = base("mulligan");
+            n.put("seat", seat);
+            emit(n);
+        } else if (ev instanceof GameEventLandPlayed e) {
+            ObjectNode n = base("land_played");
+            n.put("seat", seat(e.player()));
+            n.set("card", card(e.land()));
+            emit(n);
+        } else if (ev instanceof GameEventSpellAbilityCast e) {
+            CardView host = e.sa().getHostCard();
+            boolean spell = e.sa().isSpell();
+            ObjectNode n = base(spell ? "spell_cast" : "ability_activated");
+            n.set("source", card(host));
+            n.put("text", e.sa().getDescription());
+            if (e.targetDescription() != null && !e.targetDescription().isEmpty()) {
+                n.put("targets", e.targetDescription());
+            }
+            if (spell && host != null && host.isCommander() && host.getOwner() != null) {
+                commanderCasts[seat(host.getOwner())]++;
+            }
+            emit(n);
+        } else if (ev instanceof GameEventSpellResolved e) {
+            ObjectNode n = base("resolve");
+            n.set("source", card(e.spell().getHostCard()));
+            n.put("fizzled", e.hasFizzled());
+            emit(n);
+        } else if (ev instanceof GameEventAttackersDeclared e) {
+            ObjectNode n = base("attack");
+            n.put("seat", seat(e.player()));
+            ArrayNode list = n.putArray("attackers");
+            for (Entry<GameEntityView, CardView> a : e.attackersMap().entries()) {
+                ObjectNode an = list.addObject();
+                an.set("card", card(a.getValue()));
+                if (a.getKey() instanceof PlayerView pv) {
+                    an.put("defender_seat", seat(pv));
+                } else if (a.getKey() instanceof CardView cv) {
+                    an.set("defender_card", card(cv));
+                }
+            }
+            emit(n);
+        } else if (ev instanceof GameEventBlockersDeclared e) {
+            ObjectNode n = base("block");
+            n.put("seat", seat(e.defendingPlayer()));
+            ArrayNode list = n.putArray("blocks");
+            // Forge maps an unblocked attacker to itself; leave those out.
+            e.blockers().values().forEach(mm -> mm.entries().forEach(b -> {
+                if (b.getKey() == b.getValue() || b.getKey().getId() == b.getValue().getId()) {
+                    return;
+                }
+                ObjectNode bn = list.addObject();
+                bn.set("attacker", card(b.getKey()));
+                bn.set("blocker", card(b.getValue()));
+            }));
+            emit(n);
+        } else if (ev instanceof GameEventPlayerDamaged e) {
+            int target = seat(e.target());
+            ObjectNode n = base("damage");
+            n.set("source", card(e.source()));
+            ObjectNode t = n.putObject("target");
+            t.put("player", target);
+            n.put("amount", e.amount());
+            n.put("combat", e.combat());
+            if (e.source() != null && e.source().getController() != null) {
+                int src = seat(e.source().getController());
+                lastDamagerSeat[target] = src;
+                if (src != target) {
+                    damageDealt[src] += e.amount();
+                }
+            }
+            lastLossCombat[target] = e.combat();
+            emitWithState(n);
+        } else if (ev instanceof GameEventPlayerLivesChanged e) {
+            ObjectNode n = base("life_change");
+            int seat = seat(e.player());
+            n.put("seat", seat);
+            n.put("from", e.oldLives());
+            n.put("to", e.newLives());
+            emitWithState(n);
+        } else if (ev instanceof GameEventCardChangeZone e) {
+            ZoneType from = e.from() == null ? null : e.from().zoneType();
+            ZoneType to = e.to() == null ? null : e.to().zoneType();
+            boolean draw = from == ZoneType.Library && to == ZoneType.Hand;
+            ObjectNode n = base(draw ? "draw" : "zone_change");
+            n.set("card", card(e.card()));
+            if (from != null) {
+                n.put("from", from.name());
+            }
+            if (to != null) {
+                n.put("to", to.name());
+            }
+            if (draw && e.to().player() != null) {
+                n.put("seat", seat(e.to().player()));
+            }
+            emit(n);
+        }
+        checkEliminations();
+        if (seq >= rules.maxEvents && !game.isGameOver()) {
+            endReason = "event_limit";
+            game.setGameOver(GameEndReason.Draw);
+        }
+    }
+
+    /** Emits player_eliminated for anyone who lost since the last event. */
+    private void checkEliminations() {
+        for (Player p : game.getRegisteredPlayers()) {
+            Integer seat = seatByPlayerId.get(p.getId());
+            if (seat == null || eliminationCause[seat] != null) {
+                continue;
+            }
+            PlayerOutcome out = p.getOutcome();
+            if (out == null || out.lossState == null) {
+                continue;
+            }
+            eliminationCause[seat] = out.lossState.name();
+            eliminationRound[seat] = round();
+            eliminationOrder[seat] = ++eliminated;
+            eliminatedBySeat[seat] = lastDamagerSeat[seat];
+            ObjectNode n = base("player_eliminated");
+            n.put("seat", seat);
+            n.put("cause", out.lossState.name());
+            n.put("last_loss_combat", lastLossCombat[seat]);
+            if (lastDamagerSeat[seat] >= 0) {
+                n.put("by_seat", lastDamagerSeat[seat]);
+            }
+            if (out.loseConditionSpell != null) {
+                n.put("spell", out.loseConditionSpell);
+            }
+            emitWithState(n);
+        }
+    }
+
+    ObjectNode base(String type) {
+        ObjectNode n = JSON.createObjectNode();
+        n.put("seq", seq++);
+        n.put("turn", round());
+        PhaseType phase = game.getPhaseHandler().getPhase();
+        if (phase != null) {
+            n.put("phase", phase.name().toLowerCase());
+        }
+        Player active = game.getPhaseHandler().getPlayerTurn();
+        if (active != null) {
+            n.put("active", seatOrMinus(active.getId()));
+        }
+        n.put("type", type);
+        return n;
+    }
+
+    void emit(ObjectNode n) {
+        sink.accept(n);
+    }
+
+    private void emitWithState(ObjectNode n) {
+        n.set("state", state());
+        emit(n);
+    }
+
+    /** Life by seat and commander damage as "ownerSeat->targetSeat" (largest single commander). */
+    ObjectNode state() {
+        ObjectNode s = JSON.createObjectNode();
+        int[] life = new int[seats];
+        Map<String, Integer> cmdr = new HashMap<>();
+        for (Player p : game.getRegisteredPlayers()) {
+            Integer seat = seatByPlayerId.get(p.getId());
+            if (seat == null) {
+                continue;
+            }
+            life[seat] = p.getLife();
+            for (Entry<Card, Integer> d : p.getCommanderDamage()) {
+                Player owner = d.getKey().getOwner();
+                if (owner == null) {
+                    continue;
+                }
+                String key = seatOrMinus(owner.getId()) + "->" + seat;
+                cmdr.merge(key, d.getValue(), Math::max);
+            }
+        }
+        ArrayNode la = s.putArray("life");
+        for (int l : life) {
+            la.add(l);
+        }
+        ObjectNode cd = s.putObject("cmdr_damage");
+        List<String> keys = new ArrayList<>(cmdr.keySet());
+        java.util.Collections.sort(keys);
+        for (String k : keys) {
+            cd.put(k, cmdr.get(k));
+        }
+        return s;
+    }
+
+    /**
+     * What each player has, for the blunder detector. Server-side only: it includes hands.
+     * Mana is approximated by untapped lands.
+     */
+    private ArrayNode board() {
+        ArrayNode players = JSON.createArrayNode();
+        for (Player p : game.getRegisteredPlayers()) {
+            Integer seat = seatByPlayerId.get(p.getId());
+            if (seat == null || p.hasLost()) {
+                continue;
+            }
+            ObjectNode pn = players.addObject();
+            pn.put("seat", seat);
+            int untappedLands = 0;
+            ArrayNode creatures = pn.putArray("creatures");
+            for (Card c : p.getCardsIn(ZoneType.Battlefield)) {
+                if (c.isLand() && !c.isTapped()) {
+                    untappedLands++;
+                }
+                if (c.isCreature()) {
+                    ObjectNode cn = creatures.addObject();
+                    cn.put("card", c.getName());
+                    cn.put("id", c.getId());
+                    cn.put("power", c.getNetPower());
+                    cn.put("tapped", c.isTapped());
+                    cn.put("sick", c.isSick());
+                }
+            }
+            pn.put("untapped_lands", untappedLands);
+            ArrayNode hand = pn.putArray("hand");
+            for (Card c : p.getCardsIn(ZoneType.Hand)) {
+                ObjectNode hn = hand.addObject();
+                hn.put("card", c.getName());
+                hn.put("cmc", c.getCMC());
+                hn.put("land", c.isLand());
+                hn.put("instant_speed", c.isInstant() || c.hasKeyword(Keyword.FLASH));
+            }
+        }
+        return players;
+    }
+
+    private ObjectNode card(CardView c) {
+        ObjectNode n = JSON.createObjectNode();
+        if (c == null) {
+            return n;
+        }
+        n.put("card", c.getName());
+        n.put("id", c.getId());
+        if (c.getOwner() != null) {
+            n.put("owner", seat(c.getOwner()));
+        }
+        if (c.isCommander()) {
+            n.put("commander", true);
+        }
+        if (c.getCurrentState() != null && c.getCurrentState().isLand()) {
+            n.put("land", true);
+        }
+        return n;
+    }
+
+    private int seat(PlayerView pv) {
+        return pv == null ? -1 : seatOrMinus(pv.getId());
+    }
+
+    private int seatOrMinus(int playerId) {
+        Integer s = seatByPlayerId.get(playerId);
+        return s == null ? -1 : s;
+    }
+}

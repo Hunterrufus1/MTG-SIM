@@ -1,0 +1,24 @@
+id: must-answer-02-multiplayer-threat
+category: must_answer
+description: Four players. Seat 2's Craw Wurm is the only thing that can kill us; Doom Blade it before their combat.
+players: 4
+seat: 0
+turns: 2
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=6
+  p0battlefield=Swamp;Swamp
+  p0hand=Doom Blade
+  p0library=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp
+  p1life=40
+  p1battlefield=Island;Island
+  p1library=Island;Island;Island;Island;Island;Island
+  p2life=40
+  p2battlefield=Craw Wurm;Forest
+  p2library=Forest;Forest;Forest;Forest;Forest;Forest
+  p3life=40
+  p3battlefield=Island;Island
+  p3library=Island;Island;Island;Island;Island;Island
+accept:
+  - survives: true
