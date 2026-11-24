@@ -25,5 +25,12 @@ def work(redis_url: str, burst: bool = False) -> None:
     """Run a worker in this process (no fork per job, so the bridge pool stays warm)."""
     from rq import Queue, SimpleWorker
 
+    from app.db import session_factory
+    from app.workers.jobs import recover_runs
+
     conn = redis_connection(redis_url)
+    q = Queue(QUEUE, connection=conn)
+    if q.count == 0:
+        # nothing waiting in Redis: pick up runs a previous worker or a Redis restart left behind
+        recover_runs(session_factory(), lambda rid: enqueue_run(redis_url, rid))
     SimpleWorker([Queue(QUEUE, connection=conn)], connection=conn).work(burst=burst)

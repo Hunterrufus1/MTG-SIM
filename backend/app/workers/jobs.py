@@ -9,16 +9,60 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings, settings
-from app.models import Run
+from app.models import Game, Run
 from app.models.base import utcnow
 from app.runs.batch import GameRecord, run_batch
 from app.runs.rules import Rules
 from app.runs.store import run_decks, save_final_stats, save_game
+
+STALE_AFTER = timedelta(minutes=15)  # a game takes at most max_seconds (10 min) plus saving
+
+
+def _aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def is_stale(run: Run, now: datetime | None = None) -> bool:
+    """A running run whose worker stopped saving games (it died, or the machine restarted)."""
+    beat = run.heartbeat_at or run.started_at
+    return beat is None or _aware(beat) < (now or utcnow()) - STALE_AFTER
+
+
+def _claimable(run: Run) -> ColumnElement[bool]:
+    """Queued, or running with a stale heartbeat. Checked in the UPDATE, so only one worker wins."""
+    if run.status == "queued":
+        return Run.status == "queued"
+    cutoff = utcnow() - STALE_AFTER
+    beat = func.coalesce(Run.heartbeat_at, Run.started_at)
+    return and_(Run.status == "running", or_(beat.is_(None), beat < cutoff))
+
+
+def recover_runs(sessions: sessionmaker[Session], enqueue: Callable[[int], Any]) -> list[int]:
+    """Re-queue runs a dead worker left behind. Called when a worker starts.
+
+    Queued runs are re-queued too, in case Redis lost its queue; a run that ends up queued twice is
+    still played once, because ``execute_run`` claims it atomically."""
+    requeued = []
+    with sessions() as s:
+        for run in s.scalars(select(Run).where(Run.status.in_(("queued", "running", "cancelling")))):
+            if run.status == "cancelling" and is_stale(run):
+                run.status = "cancelled"
+                run.finished_at = utcnow()
+            elif run.status == "queued" or (run.status == "running" and is_stale(run)):
+                requeued.append(run.id)
+        s.commit()
+    requeued.sort()  # oldest first, the order they were queued in
+    for rid in requeued:
+        enqueue(rid)
+    return requeued
+
 
 log = logging.getLogger("mtgsim.worker")
 
@@ -66,15 +110,29 @@ def execute_run(
             log.warning("run %s not found", run_id)
             return "missing"
         run: Run = found
-        if run.status in ("cancelled", "cancelling", "finished", "failed"):
-            if run.status == "cancelling":
-                run.status = "cancelled"
-                run.finished_at = utcnow()
-                s.commit()
+        if run.status == "cancelling":
+            run.status = "cancelled"
+            run.finished_at = utcnow()
+            s.commit()
             return run.status
-        run.status = "running"
-        run.started_at = utcnow()
+        if run.status == "running" and not is_stale(run):
+            log.warning("run %s is already running on another worker", run_id)
+            return "busy"
+        if run.status not in ("queued", "running"):
+            return run.status
+        # claim it: only one worker wins, even if the run was enqueued twice
+        claimed = s.execute(
+            update(Run)
+            .where(Run.id == run.id, _claimable(run))
+            .values(status="running", heartbeat_at=utcnow(), started_at=run.started_at or utcnow())
+        )
         s.commit()
+        if claimed.rowcount != 1:  # type: ignore[attr-defined]
+            return "busy"
+        s.refresh(run)
+        played = set(s.scalars(select(Game.index).where(Game.run_id == run.id)).all())
+        if played:
+            log.info("resuming run %s after %s saved games", run_id, len(played))
         try:
             decks = run_decks(s, run)
             rules = Rules(**run.rules)
@@ -84,6 +142,7 @@ def execute_run(
 
             def progress(done: int, total: int, rec: GameRecord) -> None:
                 save_game(s, run, rec)
+                run.heartbeat_at = utcnow()
                 s.commit()
 
             def should_stop() -> bool:
@@ -99,6 +158,7 @@ def execute_run(
                 cfg.storage_dir / "runs" / str(run.id),
                 progress=progress,
                 should_stop=should_stop,
+                skip=played,
             )
             run.seat_note = res.seat_note
             save_final_stats(s, run)
