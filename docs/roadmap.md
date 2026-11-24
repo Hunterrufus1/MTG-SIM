@@ -12,6 +12,18 @@ The build plan's phases, with items added since. One phase at a time; acceptance
 | 5 | Play mode, look-ahead, validation | |
 | 6 | Later (below) | |
 
+## Phase 4: deck-aware AI
+
+From the plan: archetype detection with override, Commander Spellbook combo awareness, threat scoring, goldfish-based mulligans, card impact stats, puzzle suite to 30.
+
+Added since:
+- **Deck hints** (John, 2026-11-24). Users tell the AI how their deck should be played. Built in Phase 4 together with the AI that uses it (John chose not to ship the input screen early). Saved in the existing `decks.hints` JSON column.
+  - Card tags: protect, tutor target, combo piece, hold until it wins, cast early, don't counter or remove. Where Forge already has a per-card AI setting (card script SVars), the bridge sets it; the rest need new AI code.
+  - Game plan: win conditions, key combos picked from the deck's cards (suggested from Commander Spellbook), archetype override.
+  - Mulligan rules, e.g. "keep only with 3–5 lands and one of these cards".
+  - Free-text notes: shown on the deck page only; the AI can't use them.
+  - Each hint the AI reads needs a test showing it changes play, and bumps `AI_VERSION`. Reports say which runs used hints, so stats with and without hints aren't mixed.
+
 ## Phase 6: later
 
 From the plan:
