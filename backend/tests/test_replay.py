@@ -188,3 +188,16 @@ def test_entering_under_another_players_control_says_so() -> None:
         == "Gravedigger Target returns to the battlefield from the graveyard under the control of Dragons"
     )
     assert log["turns"][-1]["lines"][-1]["seat"] == 1
+
+
+def test_threat_scores_come_from_each_turn_start() -> None:
+    events = [
+        {**e, "threats": {"0": 300, "1": 180}} if e.get("type") == "turn_start" and i == first else e
+        for first in [next(i for i, e in enumerate(EVENTS) if e.get("type") == "turn_start")]
+        for i, e in enumerate(EVENTS)
+    ]
+    boards = full_boards(replay(events, NAMES, COMMANDERS)["steps"])
+    assert boards[0]["threat"] == {} or boards[0]["threat"] == {"0": 300, "1": 180}
+    assert boards[-1]["threat"] == {"0": 300, "1": 180}
+    # logs from before the bridge scored threats have none
+    assert full_boards(replay(EVENTS, NAMES, COMMANDERS)["steps"])[-1]["threat"] == {}

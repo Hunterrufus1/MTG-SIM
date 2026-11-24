@@ -1,0 +1,268 @@
+From be62cff63def8e25b9f57a2b2f55abd5b448d290 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 24 Nov 2026 21:01:57 +0000
+Subject: [PATCH] mtg-sim: threat scoring for attacks, removal and
+ counterspells
+
+---
+ .../java/forge/ai/AiAttackController.java     |   6 +-
+ forge-ai/src/main/java/forge/ai/AiProps.java  |   2 +
+ .../main/java/forge/ai/ComputerUtilCard.java  |   4 +-
+ .../src/main/java/forge/ai/ThreatScore.java   | 149 ++++++++++++++++++
+ .../main/java/forge/ai/ability/CounterAi.java |  30 ++++
+ 5 files changed, 189 insertions(+), 2 deletions(-)
+ create mode 100644 forge-ai/src/main/java/forge/ai/ThreatScore.java
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiAttackController.java b/forge-ai/src/main/java/forge/ai/AiAttackController.java
+index 3cfe0cc6..05ed7b83 100644
+--- a/forge-ai/src/main/java/forge/ai/AiAttackController.java
++++ b/forge-ai/src/main/java/forge/ai/AiAttackController.java
+@@ -232,11 +232,15 @@ public class AiAttackController {
+         }
+ 
+         Map<Player, Integer> threatScores = Maps.newHashMap();
++        final boolean threats = ThreatScore.enabled(ai);
+         for (Player opp : opponents) {
+             final int life = opp.getLife();
+             int score = ComputerUtil.evaluateBoardPosition(ai, opp);
+             int lowLifeThreshold = Math.min(20, opp.getStartingLife());
+-            if (life > 0 && life < lowLifeThreshold) {
++            if (threats) {
++                // mtg-sim: Forge's low-life term plus the commander damage the AI has dealt this player
++                score += ThreatScore.killChance(ai, opp);
++            } else if (life > 0 && life < lowLifeThreshold) {
+                 // TODO commander damage
+                 int lifeDeficit = lowLifeThreshold - life;
+                 score += lifeDeficit * lifeDeficit;
+diff --git a/forge-ai/src/main/java/forge/ai/AiProps.java b/forge-ai/src/main/java/forge/ai/AiProps.java
+index f89edbde..44b99e9b 100644
+--- a/forge-ai/src/main/java/forge/ai/AiProps.java
++++ b/forge-ai/src/main/java/forge/ai/AiProps.java
+@@ -185,6 +185,8 @@ public enum AiProps {
+     FLAT_MC_DECK_PLAN("auto"),
+     /** mtg-sim: auto (read the deck) or a comma list of commander strategies (tokens, counters, ...) to use instead. */
+     FLAT_MC_COMMANDER_STRATEGIES("auto"),
++    /** mtg-sim: aim attacks, removal and counterspells by {@link ThreatScore} instead of the board alone. */
++    THREAT_SCORING("false"),
+     /** Mulligan and bottom cards by the deck plan (see OpeningHand); also part of maximum strength. */
+     FLAT_MC_MULLIGAN("true"),
+     FLAT_MC_LAND_CHOICE("true"),
+diff --git a/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java b/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java
+index 43a128be..4888281e 100644
+--- a/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java
++++ b/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java
+@@ -709,7 +709,9 @@ public class ComputerUtilCard {
+         }
+ 
+         if (c.getController().isOpponentOf(ai)) {
+-            value += ComputerUtil.evaluateBoardPosition(ai, c.getController()) / 4;
++            // mtg-sim: with threat scoring, the permanents of the most dangerous player come first
++            value += ThreatScore.enabled(ai) ? ThreatScore.of(c.getController()) / 2
++                    : ComputerUtil.evaluateBoardPosition(ai, c.getController()) / 4;
+         }
+         return value;
+     }
+diff --git a/forge-ai/src/main/java/forge/ai/ThreatScore.java b/forge-ai/src/main/java/forge/ai/ThreatScore.java
+new file mode 100644
+index 00000000..136e5f73
+--- /dev/null
++++ b/forge-ai/src/main/java/forge/ai/ThreatScore.java
+@@ -0,0 +1,149 @@
++package forge.ai;
++
++import forge.ai.simulation.AntiCombo;
++import forge.game.card.Card;
++import forge.game.card.CounterEnumType;
++import forge.game.player.Player;
++import forge.game.zone.ZoneType;
++
++/**
++ * mtg-sim: how dangerous a player is to the rest of the table, from what everyone can see. One number made of the
++ * power of their board, the cards in their hand, their life, the combo pieces they have in play and the commander
++ * damage their commanders have dealt. The weights are set by hand; the benchmark judges them.
++ *
++ * <p>The AI uses it (when the profile's THREAT_SCORING is on) to choose whose permanent to remove and whose spell to
++ * counter. Attacks keep Forge's own choice (the board the AI can hurt, and its danger to the AI) and add how close the
++ * AI is to killing a player, commander damage included ({@link #killChance}): attacking the leader's blockers made more
++ * bad attacks in the benchmark.
++ */
++public final class ThreatScore {
++    private ThreatScore() {
++    }
++
++    /** Per point of power on a creature. */
++    static final int POWER = 10;
++    /** Per creature, for the body itself (a blocker, a sacrifice, a token for an anthem). */
++    static final int CREATURE = 10;
++    /** A noncreature, nonland permanent: this plus PER_MANA for each point of its mana value. */
++    static final int PERMANENT = 20;
++    static final int PER_MANA = 10;
++    /** Per loyalty counter on a planeswalker. */
++    static final int LOYALTY = 10;
++    /** Per land, for the mana it makes. */
++    static final int LAND = 5;
++    /** Per card in hand. */
++    static final int HAND = 15;
++    /** A player at their starting life gets this much; it scales with life, up to one and a half times. */
++    static final int LIFE = 60;
++    /** Commander damage: a commander that has dealt the lethal amount to one opponent is worth this much. */
++    static final int COMMANDER_DAMAGE = 150;
++
++    public static boolean enabled(final Player ai) {
++        return ai != null && AiProfileUtil.getBoolProperty(ai, AiProps.THREAT_SCORING);
++    }
++
++    /** The threat of a player: 0 for one who has lost or left. Cached like Forge's board evaluation. */
++    public static int of(final Player p) {
++        if (p == null || p.hasLost()) {
++            return 0;
++        }
++        return AiCache.getCached("mtgsimThreatScore", () -> board(p) + hand(p) + life(p) + combo(p) + commanderDamage(p),
++                java.util.List.of(AiCache::identity), p);
++    }
++
++    static int board(final Player p) {
++        int total = 0;
++        for (final Card c : p.getCardsIn(ZoneType.Battlefield)) {
++            if (c.isCreature()) {
++                total += CREATURE + Math.max(0, c.getNetPower()) * POWER;
++            } else if (c.isLand()) {
++                total += LAND;
++            } else {
++                total += PERMANENT + c.getCMC() * PER_MANA;
++                if (c.isPlaneswalker()) {
++                    total += c.getCounters(CounterEnumType.LOYALTY) * LOYALTY;
++                }
++            }
++        }
++        return total;
++    }
++
++    static int hand(final Player p) {
++        return p.getCardsIn(ZoneType.Hand).size() * HAND;
++    }
++
++    static int life(final Player p) {
++        final int start = Math.max(1, p.getStartingLife());
++        return Math.max(0, Math.min(p.getLife(), start * 3 / 2)) * LIFE / start;
++    }
++
++    /** The combo pieces and win conditions the player has in play (AntiCombo's weights: 60 a key, 20 a piece). */
++    static int combo(final Player p) {
++        int total = 0;
++        for (final Card c : p.getCardsIn(ZoneType.Battlefield)) {
++            total += AntiCombo.weight(c);
++        }
++        return total;
++    }
++
++    /** The most commander damage one of the player's commanders has dealt to one opponent, against the lethal amount. */
++    static int commanderDamage(final Player p) {
++        int most = 0;
++        for (final Player opp : p.getOpponents()) {
++            for (final java.util.Map.Entry<Card, Integer> e : opp.getCommanderDamage()) {
++                if (e.getKey().getOwner() == p) {
++                    most = Math.max(most, e.getValue());
++                }
++            }
++        }
++        return scaled(p, most);
++    }
++
++    /**
++     * How close the AI is to killing a player: low life (Forge's own term, the square of what is missing below 20) and
++     * the commander damage the AI's commanders have dealt them.
++     */
++    public static int killChance(final Player ai, final Player opp) {
++        int score = 0;
++        final int life = opp.getLife();
++        final int lowLifeThreshold = Math.min(20, opp.getStartingLife());
++        if (life > 0 && life < lowLifeThreshold) {
++            final int lifeDeficit = lowLifeThreshold - life;
++            score += lifeDeficit * lifeDeficit;
++        }
++        int most = 0;
++        for (final java.util.Map.Entry<Card, Integer> e : opp.getCommanderDamage()) {
++            if (e.getKey().getOwner() == ai) {
++                most = Math.max(most, e.getValue());
++            }
++        }
++        return score + scaled(ai, most) * 2;
++    }
++
++    private static int scaled(final Player p, final int damage) {
++        final int lethal = p.getGame().getRules().getCommanderDamageToLose();
++        if (lethal <= 0 || damage <= 0) {
++            return 0;
++        }
++        return Math.min(damage, lethal) * COMMANDER_DAMAGE / lethal;
++    }
++
++    /** The opponent of the AI with the highest threat, or null with fewer than two opponents left. */
++    public static Player top(final Player ai) {
++        Player best = null;
++        int bestScore = Integer.MIN_VALUE;
++        int alive = 0;
++        for (final Player opp : ai.getOpponents()) {
++            if (opp.hasLost()) {
++                continue;
++            }
++            alive++;
++            final int s = of(opp);
++            if (s > bestScore) {
++                bestScore = s;
++                best = opp;
++            }
++        }
++        return alive < 2 ? null : best;
++    }
++}
+diff --git a/forge-ai/src/main/java/forge/ai/ability/CounterAi.java b/forge-ai/src/main/java/forge/ai/ability/CounterAi.java
+index db6d8c2b..5a73dbcb 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/CounterAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/CounterAi.java
+@@ -220,6 +220,21 @@ public class CounterAi extends SpellAbilityAi {
+             }
+         }
+ 
++        // mtg-sim: with threat scoring in a multiplayer game, a spell of the most dangerous opponent is worth a
++        // counterspell even when it is cheap, and a cheap spell of an opponent far behind is left for the others
++        if (tgtSA != null && ThreatScore.enabled(ai) && !sa.isAbility()) {
++            final Player top = ThreatScore.top(ai);
++            final Player caster = tgtSA.getActivatingPlayer();
++            if (top != null && caster != null) {
++                if (caster == top && tgtCMC >= 2) {
++                    dontCounter = false;
++                } else if (caster != top && tgtCMC <= 3
++                        && ThreatScore.of(caster) * 2 < ThreatScore.of(top) && !targetsAi(ai, tgtSA)) {
++                    dontCounter = true;
++                }
++            }
++        }
++
+         if (dontCounter) {
+             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+         }
+@@ -390,4 +405,19 @@ public class CounterAi extends SpellAbilityAi {
+ 
+         return super.willPayUnlessCost(payer, sa, cost, alreadyPaid, payers);
+     }
++
++    /** mtg-sim: whether a spell aims at the AI or something it controls. */
++    private static boolean targetsAi(final Player ai, final SpellAbility tgtSA) {
++        for (SpellAbility sub = tgtSA; sub != null; sub = sub.getSubAbility()) {
++            if (sub.getTargets() == null) {
++                continue;
++            }
++            for (final forge.game.GameObject o : sub.getTargets()) {
++                if (o == ai || (o instanceof forge.game.card.Card c && c.getController() == ai)) {
++                    return true;
++                }
++            }
++        }
++        return false;
++    }
+ }
+-- 
+2.43.0
+

@@ -31,6 +31,8 @@ export type BoardState = {
   tapped: number[];
   attacking: number[];
   power: Record<string, number>;
+  /** Each player's threat score at the start of the turn (older replays have none). */
+  threat?: Record<string, number>;
 };
 
 export type SeatInfo = { seat: number; slot: number; name: string };
@@ -280,6 +282,11 @@ function SeatPanel({
   const creatures = zones.bf.filter((r) => kinds(r) === "creature" || ctx.power[String(r)] != null);
   const other = zones.bf.filter((r) => !lands.includes(r) && !creatures.includes(r));
   const hand = zones.hand;
+  const threat = zones.out ? undefined : board.threat?.[String(info.seat)];
+  const topThreat =
+    threat != null &&
+    Object.values(board.threat ?? {}).length > 2 &&
+    threat >= Math.max(...Object.values(board.threat ?? {}));
   const cmdrTaken = seats
     .filter((s) => s.seat !== info.seat)
     .map((s) => ({ from: s, n: board.cmdr[`${s.seat}->${info.seat}`] ?? 0 }))
@@ -315,6 +322,12 @@ function SeatPanel({
             {board.life[info.seat] ?? "?"}
           </p>
           <p className="tabular mt-1 text-xs text-ink-2">{Array.isArray(hand) ? hand.length : hand} in hand</p>
+          {threat != null && (
+            <p className="tabular text-xs text-ink-2" title="How dangerous the AI thinks this player is">
+              Threat {threat}
+              {topThreat && " · highest"}
+            </p>
+          )}
         </div>
       </header>
       {cmdrTaken.length > 0 && (

@@ -196,6 +196,13 @@ public final class EventLogger {
             ObjectNode n = base("turn_start");
             n.put("seat", seat);
             n.put("forge_turn", e.turnNumber());
+            // each player's threat score (public information only: board, hand size, life, commander damage)
+            ObjectNode threats = n.putObject("threats");
+            for (Player p : game.getRegisteredPlayers()) {
+                if (!p.hasLost()) {
+                    threats.put(String.valueOf(seatOrMinus(p.getId())), forge.ai.ThreatScore.of(p));
+                }
+            }
             emitWithState(n);
             turnStarts++;
             if (turnStartLimit >= 0 && turnStarts > turnStartLimit && !game.isGameOver()) {
