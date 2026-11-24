@@ -144,6 +144,13 @@ under their owner, so a stolen creature shows on its owner's side; (3) only crea
 power are known, from the combat and end-step snapshots, so lands never show as tapped and toughness is
 the printed one. Fixing these needs the bridge to log controller changes, copies and tapping.
 
+### KI-19 · Sim · run page shows "Unexpected token 'I', "Internal S"... is not valid JSON"
+Found 2026-11-24, Phase 3. During a 100-game run (Tap vs Discard, standard rules, 34 games in) a poll of
+the run page got a plain-text 500 "Internal Server Error". The web client parsed every reply as JSON, so
+it showed the parse error, and the run page never cleared it. The client side is fixed on branch
+`claude/project-thread-fqtuct` (readable message, the next good poll clears it, and the API answers
+unhandled errors with JSON). The server-side cause is still being traced from the API logs.
+
 ## Fixed
 
 ### KI-F1 · Forge AI · nondeterministic attacker order

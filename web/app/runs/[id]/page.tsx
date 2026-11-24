@@ -13,7 +13,8 @@ const ACTIVE = new Set(["queued", "running", "cancelling"]);
 function RunPage({ id }: { id: string }) {
   const [run, setRun] = useState<Run | null>(null);
   const [rep, setRep] = useState<Report | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  const [error, setError] = useState<unknown>(null); // from cancel or share
+  const [pollError, setPollError] = useState<unknown>(null); // from loading; cleared by the next good poll
   const [share, setShare] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -24,8 +25,9 @@ function RunPage({ id }: { id: string }) {
         const s = await api<{ stats: Report }>(`/runs/${id}/stats`);
         setRep(s.stats);
       }
+      setPollError(null);
     } catch (e) {
-      setError(e);
+      setPollError(e);
     }
   }, [id]);
 
@@ -56,7 +58,7 @@ function RunPage({ id }: { id: string }) {
     }
   }
 
-  if (!run) return error ? <ErrorNote error={error} /> : <p className="text-muted">Loading…</p>;
+  if (!run) return pollError ? <ErrorNote error={pollError} /> : <p className="text-muted">Loading…</p>;
   const done = run.games_done + run.games_failed;
   const progress = run.game_count ? done / run.game_count : 0;
   return (
@@ -116,7 +118,7 @@ function RunPage({ id }: { id: string }) {
       )}
 
       {run.status === "failed" && <ErrorNote error={run.error ?? "The run failed."} />}
-      <ErrorNote error={error} />
+      <ErrorNote error={error ?? pollError} />
 
       {!ACTIVE.has(run.status) && (
         <div className="flex flex-wrap items-center gap-3">
