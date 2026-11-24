@@ -12,7 +12,7 @@ from __future__ import annotations
 import gzip
 import json
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -64,9 +64,13 @@ def run_batch(
     ai_profile: str = "",
     progress: Callable[[int, int, GameRecord], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
+    skip: Collection[int] = (),
 ) -> BatchResult:
     """Play the games. ``should_stop`` is checked after each game; when it returns True the batch stops
-    (games already running finish, the rest are skipped) and ``BatchResult.stopped`` is set."""
+    (games already running finish, the rest are skipped) and ``BatchResult.stopped`` is set.
+
+    ``skip`` lists game indices already played (a resumed run). Seeds and seats depend only on the run
+    seed and the index, so the remaining games are the same as if the run had never stopped."""
     players = len(decks)
     plan = seat_orders(players, games)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -91,6 +95,8 @@ def run_batch(
 
     requests = []
     for i, order in enumerate(plan.orders):
+        if i in skip:
+            continue
         requests.append(
             {
                 "game_id": f"{i:04d}",
@@ -111,7 +117,7 @@ def run_batch(
 
     result = BatchResult(out_dir, seat_note=plan.note, engine_version=pool.engine_version)
     start = time.monotonic()
-    with (out_dir / "results.jsonl").open("w") as results_file:
+    with (out_dir / "results.jsonl").open("a" if skip else "w") as results_file:
         for done, (req, res) in enumerate(pool.map_games(requests, sink_for), start=1):
             gid = req["game_id"]
             events = logs.pop(gid, [])
@@ -139,8 +145,8 @@ def run_batch(
                 )
             result.records.append(rec)
             if progress:
-                progress(done, games, rec)
-            if should_stop is not None and done < games and should_stop():
+                progress(done + len(skip), games, rec)
+            if should_stop is not None and done < len(requests) and should_stop():
                 result.stopped = True
                 break
     result.wall_seconds = time.monotonic() - start

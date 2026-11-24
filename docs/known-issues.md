@@ -92,11 +92,6 @@ with fixture JSON shaped like their current responses. Both endpoints are unoffi
 often blocks server requests. Pasting the list always works as a fallback. To do: try real links once
 the site is hosted.
 
-### KI-13 · Sim · a run is stuck "running" if its worker dies mid-run
-Found 2026-11-24, Phase 2. If the worker process is killed (a deploy, out of memory), its run stays
-`running` and nothing picks it up. To do: a heartbeat column and a sweep that requeues runs whose
-worker went quiet, continuing from the games already saved.
-
 ### KI-14 · Stats · partial reports rebuild from every saved game
 Found 2026-11-24, Phase 2. While a run is going, each request to the progress page rebuilds the
 report from all games so far. That's fine at 1,000 games, but it should be cached if many people
@@ -137,3 +132,11 @@ failed and the user was emailed.
 ### KI-F7 · Build/CI · Forge poms unresolvable outside Forge's build
 Found and fixed 2026-11-23, Phase 1. Forge's installed poms keep a literal `${revision}`.
 `scripts/build-forge.sh` rewrites them.
+
+### KI-F9 · Sim · a run was stuck "running" when its worker died (was KI-13)
+Found and fixed 2026-11-24, Phase 2. A machine restart stopped the first 1,000-game acceptance run at
+game 100 and left it `running` forever. Runs now record a heartbeat after every game. When a worker
+starts, it re-queues runs whose heartbeat went quiet (more than 15 minutes) and runs still waiting in
+the queue. `execute_run` claims a run atomically, so two workers can't both play it, and a resumed
+run plays only the missing games. Seeds and seats depend only on the run seed and the game index, so
+the result matches an uninterrupted run.
