@@ -31,6 +31,13 @@ public final class RulesConfig {
     @JsonProperty("max_seconds")
     public int maxSeconds = 600;
 
+    /**
+     * Wall-clock limit per turn: a game whose current turn has run this long is stuck (an AI loop or a
+     * Forge hang) and ends as a draw, instead of waiting out max_seconds. 0 turns it off.
+     */
+    @JsonProperty("max_turn_seconds")
+    public int maxTurnSeconds = 180;
+
     /** Guard against loops: the game ends as a draw after this many logged events. */
     @JsonProperty("max_events")
     public int maxEvents = 200_000;
@@ -55,6 +62,9 @@ public final class RulesConfig {
         }
         if (turnCap < 0 || turnCap == 1) {
             throw new IllegalArgumentException("turn_cap must be 0 (none) or at least 2");
+        }
+        if (maxTurnSeconds < 0) {
+            throw new IllegalArgumentException("max_turn_seconds must be 0 (off) or more");
         }
         if (maxSeconds < 1 || maxEvents < 1 || aiTimeoutSeconds < 1) {
             throw new IllegalArgumentException("max_seconds, max_events and ai_timeout_s must be positive");

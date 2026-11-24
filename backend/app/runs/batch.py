@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import gzip
 import json
+import logging
+import threading
 import time
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
@@ -27,6 +29,11 @@ from app.stats.cards import CardUsage, card_usage
 
 # Bump on every AI change (profile, patch, bridge decision code). Reports compare same-version runs.
 AI_VERSION = "forge-default-1"
+
+# how often a running batch checks whether its run was cancelled
+STOP_POLL_S = 2.0
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -69,8 +76,10 @@ def run_batch(
     skip: Collection[int] = (),
     ai_flat_mc: bool = False,
 ) -> BatchResult:
-    """Play the games. ``should_stop`` is checked after each game; when it returns True the batch stops
-    (games already running finish, the rest are skipped) and ``BatchResult.stopped`` is set.
+    """Play the games. ``should_stop`` is checked after each game and every couple of seconds while games
+    play; when it returns True the batch stops at once (games in progress are killed and not saved, so a
+    resumed run plays them again; the rest are skipped) and ``BatchResult.stopped`` is set. It's called
+    from a second thread, so it mustn't share a database session with ``progress``.
 
     ``ai_flat_mc`` turns on Forge's Monte Carlo look-ahead (slower); the run's ai_version gets "+mc".
 
@@ -134,9 +143,32 @@ def run_batch(
 
     result = BatchResult(out_dir, seat_note=plan.note, engine_version=pool.engine_version)
     start = time.monotonic()
+    stop = threading.Event()
+    finished = threading.Event()
+
+    def watch() -> None:
+        # a cancel stops the games in progress instead of waiting for them (up to max_seconds each)
+        while not finished.wait(STOP_POLL_S):
+            try:
+                wanted = should_stop is not None and should_stop()
+            except Exception:  # a database hiccup shouldn't kill the watcher; the next poll retries
+                log.exception("checking whether to stop failed")
+                continue
+            if wanted:
+                stop.set()
+                pool.abort()
+                return
+
+    watcher = threading.Thread(target=watch, name="batch stop watcher", daemon=True)
+    if should_stop is not None:
+        watcher.start()
     try:
         with (out_dir / "results.jsonl").open("a" if skip else "w") as results_file:
             for done, (req, res) in enumerate(pool.map_games(requests, sink_for), start=1):
+                if stop.is_set():
+                    # cancelled: this game was killed (or finished in the same moment); don't save it
+                    result.stopped = True
+                    break
                 gid = req["game_id"]
                 events = logs.pop(gid, [])
                 idx = int(gid)
@@ -173,6 +205,7 @@ def run_batch(
                     result.stopped = True
                     break
     finally:
+        finished.set()
         # games a stopped run left running, or a crash: nobody will finish their live logs
         for gid, lf in live.items():
             lf.close()

@@ -136,6 +136,12 @@ hasn't finished its game within `max_seconds` + 90 s, records that game as faile
 starts a fresh JVM for the next game. Still unknown: which decks or cards make a game hang. Reopen with
 the run's decks and `bridge-logs/` if a game fails with "did not finish within".
 
+Update 2026-11-24: in John's 855-game check, 3 games were stopped at the 600 s limit (rounds 10, 11
+and 19), costing about 10 minutes each. Here the slowest of 240 4-player games took 333 s in all, so
+one turn running for minutes means the AI is stuck. The bridge now also stops a game when one turn has
+run for `max_turn_seconds` (default 180, 0 turns it off), with the error "round R made no progress for
+N s (stuck turn)", and prints the game thread's stack to the bridge log so the stuck spot can be found.
+
 ### KI-18 · Replay · what the board view can't show yet
 Found 2026-11-24, Phase 3. The replay board is rebuilt from the event log, which doesn't record
 everything: (1) a card shows its latest name for the whole game, so a clone (Body Double) shows as the
@@ -165,7 +171,24 @@ longest 352 s). Win rates in an all-look-ahead pod can't show whether it plays b
 mixed pod (look-ahead on some seats only), which the bridge can't do yet because the setting is per
 game. It stays a user option ("Deep AI"), off by default.
 
+### KI-22 · Forge engine · games crash with a NullPointerException
+Found 2026-11-24, Phase 3. 16 of John's 855 games ended in an error after 2 to 72 s, all
+`NullPointerException`, three of them `Cannot invoke "forge.game.card.Card.getController()" because
+"card" is null`. The run page's error column was empty for them, because only bridge failures filled
+it. Now a crashed game records the exception and the six innermost Forge frames
+(`... at game.GameAction.changeZone:123 < ...`), the full trace goes to the bridge log, and the error
+column shows the message for every failed game. A 240-game 4-player run of the sample precons here
+had no crashes, so the cause is likely a card in John's decks. Next: get the new error text from a run
+with those decks and patch Forge where it happens.
+
 ## Fixed
+
+### KI-F15 · Sim · cancelling a run waited for the games in progress
+Found 2026-11-24, fixed the same day. A cancel was only noticed after a game finished, and then the
+batch waited for every game still playing (up to 10 minutes each in 4-player). The batch now checks
+for a cancel every 2 s and kills the engines playing the current games; those games aren't saved. On
+the run page, a cancel press waits 5 s and asks the user to confirm if any game acted meanwhile
+(`GET /runs/{id}/activity` reports how long ago a live log was last written).
 
 ### KI-F14 · Replay · stolen cards showed on their owner's side
 Found 2026-11-24 (in KI-18), fixed the same day. A card Tinybones' controller cast from exile, or any

@@ -57,6 +57,7 @@ def stderr_tail(path: Path | None, lines: int = 5, limit: int = 600) -> str:
 
 
 DEFAULT_MAX_SECONDS = 600  # RulesConfig.maxSeconds in the bridge
+STOPPED = "stopped"  # the start of the error for a game killed because its run was cancelled
 WATCHDOG_GRACE_S = 90  # on top of max_seconds: the bridge's own 30 s guard, plus a minute to spare
 
 
@@ -68,6 +69,7 @@ def game_deadline(request: Json) -> float:
 
 class Bridge:
     def __init__(self, config: BridgeConfig, stderr_path: Path | None = None):
+        self._aborted = False
         self.config = config
         self._stderr_path = stderr_path
         self._proc: subprocess.Popen[str] | None = None
@@ -97,6 +99,17 @@ class Bridge:
         if ready.get("type") != "ready":
             raise BridgeError(f"bridge did not start: {ready}")
         self.engine_version = str(ready.get("engine_version", ""))
+
+    def abort(self) -> None:
+        """Kill the JVM now (a cancelled run). The game it was playing fails with a "stopped" error, and
+        the next request starts a fresh JVM."""
+        self._aborted = True
+        self.abort_proc()
+
+    def abort_proc(self) -> None:
+        proc = self._proc
+        if proc is not None and proc.poll() is None:
+            proc.kill()
 
     def alive(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
@@ -136,6 +149,10 @@ class Bridge:
     ) -> Json:
         if not self.alive():
             self.start()
+        if self._aborted:  # cancelled while the JVM was starting
+            self._aborted = False
+            self.abort_proc()
+            raise BridgeError(f"{STOPPED}: the run was cancelled")
         if deadline_s is None:
             return self._exchange(msg, done_type, on_event)
         # The bridge stops a game at max_seconds itself, but a JVM that hangs outright (out of heap and
@@ -155,6 +172,10 @@ class Bridge:
         try:
             return self._exchange(msg, done_type, on_event)
         except BridgeError as e:
+            if self._aborted:
+                self._aborted = False
+                self._proc = None
+                raise BridgeError(f"{STOPPED}: the run was cancelled") from e
             if fired.is_set():
                 self._proc = None
                 raise BridgeError(
@@ -231,13 +252,32 @@ class BridgePool:
             list(ex.map(start, range(size)))
         self.size = size
         self.engine_version = self._all[0].engine_version
+        self._stopping = threading.Event()
+        self._busy: set[Bridge] = set()
+        self._busy_lock = threading.Lock()
 
     def run_game(self, request: Json, on_event: EventSink | None = None) -> Json:
         b = self._free.get()
         try:
+            with self._busy_lock:
+                if self._stopping.is_set():
+                    raise BridgeError(f"{STOPPED}: the run was cancelled")
+                b._aborted = False  # a stale abort from a game that finished as it was cancelled
+                self._busy.add(b)
             return b.run_game(request, on_event)
         finally:
+            with self._busy_lock:
+                self._busy.discard(b)
             self._free.put(b)
+
+    def abort(self) -> None:
+        """Stop the games in progress now (a cancelled run): their JVMs are killed and restart on the
+        next game, and games not yet started fail at once until ``map_games`` returns."""
+        with self._busy_lock:
+            self._stopping.set()
+            busy = list(self._busy)
+        for b in busy:
+            b.abort()
 
     def map_games(
         self, requests: Iterable[Json], on_event: Callable[[Json], EventSink | None] | None = None
@@ -261,6 +301,7 @@ class BridgePool:
                 yield f.result()
         finally:
             ex.shutdown(wait=True, cancel_futures=True)
+            self._stopping.clear()  # the pool is warm for the next run
 
     def close(self) -> None:
         for b in self._all:

@@ -47,3 +47,21 @@ def test_a_game_that_answers_in_time_is_not_killed(tmp_path: Path) -> None:
     assert b.run_game({"rules": {"max_seconds": 1}})["end_reason"] == "win"
     assert b.alive()
     b.close()
+
+
+def test_abort_kills_the_game_in_progress_at_once(tmp_path: Path) -> None:
+    import threading
+
+    marker = tmp_path / "hung-once"
+    body = (
+        f"{READY}\nread line\nif [ ! -e {marker} ]; then touch {marker}; read never; fi\n{RESULT}\nread line"
+    )
+    b = Bridge(fake_java(tmp_path, body))
+    threading.Timer(0.5, b.abort).start()
+    t0 = time.monotonic()
+    with pytest.raises(BridgeError, match=r"^stopped: the run was cancelled"):
+        b.run_game({"rules": {"max_seconds": 600}})
+    assert time.monotonic() - t0 < 10
+    # the abort is spent: the next game gets a fresh JVM and plays normally
+    assert b.run_game({"rules": {"max_seconds": 600}})["end_reason"] == "win"
+    b.close()

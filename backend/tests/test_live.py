@@ -101,3 +101,25 @@ def test_live_routes_follow_a_game_and_hide_hands(env: Env) -> None:
     other = env.sign_in("other@example.com", env.new_client())
     assert other.get(f"/runs/{rid}/games/3/live").status_code == 404
     assert other.get(f"/runs/{rid}/live").status_code == 404
+
+
+def test_activity_says_how_long_ago_a_game_acted(env: Env) -> None:
+    import os
+    import time
+
+    c = env.sign_in()
+    run = start(c, make_decks(c, 2), games=10).json()
+    assert c.get(f"/runs/{run['id']}/activity").json() == {
+        "status": "queued",
+        "playing": 0,
+        "seconds_since_action": None,
+    }
+    old = write_live(env, run["id"], 0, EVENTS[:3])
+    os.utime(old, (time.time() - 60, time.time() - 60))
+    got = c.get(f"/runs/{run['id']}/activity").json()
+    assert got["playing"] == 1 and 59 <= got["seconds_since_action"] < 70
+    write_live(env, run["id"], 1, EVENTS[:3])  # the newest game counts
+    got = c.get(f"/runs/{run['id']}/activity").json()
+    assert got["playing"] == 2 and got["seconds_since_action"] < 5
+    other = env.sign_in("other@example.com", env.new_client())
+    assert other.get(f"/runs/{run['id']}/activity").status_code == 404

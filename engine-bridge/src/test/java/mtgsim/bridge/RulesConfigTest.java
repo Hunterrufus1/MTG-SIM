@@ -19,6 +19,7 @@ class RulesConfigTest {
         assertEquals(21, r.commanderDamage);
         assertNull(r.firstMulliganFree);
         assertEquals(25, r.turnCap);
+        assertEquals(180, r.maxTurnSeconds);
         r.validate();
     }
 
@@ -43,5 +44,13 @@ class RulesConfigTest {
         r2.turnCap = 1;
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, r2::validate);
         assertTrue(e.getMessage().contains("turn_cap"));
+    }
+
+    @Test
+    void crashDescriptionNamesWhereItHappened() {
+        Exception e = new RuntimeException("wrapped", new NullPointerException("card is null"));
+        String d = GameRunner.describe(e);
+        assertTrue(d.startsWith("java.lang.NullPointerException: card is null at "), d);
+        assertTrue(d.contains("crashDescriptionNamesWhereItHappened"), d);
     }
 }
