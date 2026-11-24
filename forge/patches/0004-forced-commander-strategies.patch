@@ -1,4 +1,4 @@
-From 9b08b0b968eac62262b1124d8d59cfe9388b8ffe Mon Sep 17 00:00:00 2001
+From fc4da0398adc8b072f9c70a3ad29512546ca6521 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 24 Nov 2026 20:22:01 +0000
 Subject: [PATCH] mtg-sim: commander strategies set by the AI profile
@@ -6,7 +6,8 @@ Subject: [PATCH] mtg-sim: commander strategies set by the AI profile
 ---
  forge-ai/src/main/java/forge/ai/AiProps.java  |  2 ++
  .../forge/ai/simulation/CommanderPlan.java    | 25 ++++++++++++++++++-
- 2 files changed, 26 insertions(+), 1 deletion(-)
+ .../java/forge/ai/simulation/DeckPlan.java    |  4 ++-
+ 3 files changed, 29 insertions(+), 2 deletions(-)
 
 diff --git a/forge-ai/src/main/java/forge/ai/AiProps.java b/forge-ai/src/main/java/forge/ai/AiProps.java
 index 6ede1a98..f89edbde 100644
@@ -62,6 +63,21 @@ index 8bc67420..32561438 100644
      /** Reads the commanders and the cards of a deck (the commanders included). */
      static CommanderPlan scan(final List<Card> cmds, final Iterable<Card> deck) {
          final Set<String> deckNames = new LinkedHashSet<>();
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/DeckPlan.java b/forge-ai/src/main/java/forge/ai/simulation/DeckPlan.java
+index 195f3cf0..0f143bcc 100644
+--- a/forge-ai/src/main/java/forge/ai/simulation/DeckPlan.java
++++ b/forge-ai/src/main/java/forge/ai/simulation/DeckPlan.java
+@@ -147,7 +147,9 @@ public final class DeckPlan {
+         if (s.isEmpty() || s.equals("off") || s.equals("false")) {
+             return NONE;
+         }
+-        final String key = s + "#" + deckKey(player);
++        // mtg-sim: forced commander strategies change the plan too, so they are part of the key
++        final String key = s + "#" + forge.ai.AiProfileUtil.getProperty(player, forge.ai.AiProps.FLAT_MC_COMMANDER_STRATEGIES)
++                + "#" + deckKey(player);
+         DeckPlan plan = KNOWN.get(key);
+         if (plan == null) {
+             plan = read(s, player);
 -- 
 2.43.0
 
