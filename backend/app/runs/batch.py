@@ -149,6 +149,7 @@ def run_batch(
             if should_stop is not None and done < len(requests) and should_stop():
                 result.stopped = True
                 break
+    result.records.sort(key=lambda r: r.index)  # the pool yields games as they finish
     result.wall_seconds = time.monotonic() - start
     return result
 

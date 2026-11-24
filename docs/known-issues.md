@@ -155,3 +155,8 @@ Found and fixed 2026-11-24, Phase 2. Git for Windows checks files out with CRLF 
 `scripts/build-forge.sh` failed in the Docker build with `/usr/bin/env: 'bash\r': No such file or
 directory`. The patches and `forge/FORGE_COMMIT` would have broken the same way. A `.gitattributes`
 now makes Git check out every text file with LF on every OS.
+
+### KI-F11 · Sim · run progress froze behind one long game
+Found and fixed 2026-11-24, Phase 2. The pool handed back games in request order, so while one game
+ran towards its 10-minute limit the progress counter stood still, even though later games had
+finished (John's local run looked stuck at 31/100). The pool now hands back each game as it finishes.
