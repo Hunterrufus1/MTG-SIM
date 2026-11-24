@@ -307,8 +307,8 @@ function NewRun() {
           <span>
             <span className="block">Deep AI (look-ahead)</span>
             <span className="block text-xs text-ink-2">
-              The AI tries out moves before making them, so it makes far fewer mistakes. Games take about 1.6 times as
-              long.
+              The AI tries out moves before making them. Games take about twice as long or more, and in our tests it
+              made only slightly fewer mistakes.
             </span>
           </span>
         </label>
