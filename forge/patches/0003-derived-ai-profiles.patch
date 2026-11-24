@@ -1,0 +1,38 @@
+From c9dcec84a056896fc269f8ed6258559248ced6bd Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 24 Nov 2026 19:31:05 +0000
+Subject: [PATCH] mtg-sim: derived AI profiles, for per-player settings
+
+---
+ .../src/main/java/forge/ai/AiProfileUtil.java     | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiProfileUtil.java b/forge-ai/src/main/java/forge/ai/AiProfileUtil.java
+index 4762c32e..f40b7e39 100644
+--- a/forge-ai/src/main/java/forge/ai/AiProfileUtil.java
++++ b/forge-ai/src/main/java/forge/ai/AiProfileUtil.java
+@@ -120,6 +120,21 @@ public class AiProfileUtil {
+         return profileMap;
+     }
+ 
++    /**
++     * mtg-sim: registers a profile that copies {@code base} with some properties changed, so one player can get a
++     * setting (such as {@link AiProps#FLAT_MC_DECK_PLAN}) without a profile file. Replaces a profile of that name.
++     */
++    public static synchronized void registerDerivedProfile(final String name, final String base,
++            final Map<AiProps, String> changes) {
++        final Map<AiProps, String> props = new HashMap<>();
++        final Map<AiProps, String> baseProps = loadedProfiles.get(base);
++        if (baseProps != null) {
++            props.putAll(baseProps);
++        }
++        props.putAll(changes);
++        loadedProfiles.put(name, props);
++    }
++
+     public static String getProperty(final Player p, final AiProps propName) {
+         String prop = AiProfileUtil.getAIProp(p.getLobbyPlayer(), propName);
+ 
+-- 
+2.43.0
+

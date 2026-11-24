@@ -3,6 +3,7 @@
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, type DeckSummary } from "@/lib/api";
+import { ARCHETYPES, archetypeLabel, planText } from "@/lib/archetypes";
 import { Button, Card, ErrorNote, Field, PageTitle, RequireUser } from "@/components/ui";
 
 type Validation = { ok: boolean; errors: string[]; warnings: string[] };
@@ -23,6 +24,7 @@ function DeckEditor({ id }: { id: string }) {
   const [check, setCheck] = useState<Validation | null>(null);
   const [preset, setPreset] = useState("standard");
   const [format, setFormat] = useState<"4p" | "1v1">("4p");
+  const [typeSaved, setTypeSaved] = useState(false);
 
   useEffect(() => {
     api<DeckSummary>(`/decks/${id}`)
@@ -41,6 +43,18 @@ function DeckEditor({ id }: { id: string }) {
       const d = await api<DeckSummary>(`/decks/${id}`, { method: "PATCH", json: { name, text } });
       setDeck(d);
       setSaved(true);
+    } catch (e) {
+      setError(e);
+    }
+  }
+
+  async function setArchetype(archetype: string) {
+    setError(null);
+    setTypeSaved(false);
+    try {
+      const d = await api<DeckSummary>(`/decks/${id}`, { method: "PATCH", json: { archetype } });
+      setDeck({ ...deck!, archetype_override: d.archetype_override });
+      setTypeSaved(true);
     } catch (e) {
       setError(e);
     }
@@ -88,6 +102,50 @@ function DeckEditor({ id }: { id: string }) {
             Delete deck
           </Button>
         </div>
+      </Card>
+      <Card className="space-y-4">
+        <h2 className="text-lg font-semibold">How the AI plays it</h2>
+        <p className="text-sm">
+          {deck.forge_plan ? (
+            <>
+              The AI reads this deck as <strong>{planText(deck.forge_plan)}</strong>, from its last run.
+            </>
+          ) : (
+            "The AI works out what kind of deck this is when it plays it. Run the deck once to see what it decided."
+          )}
+        </p>
+        <Field
+          label="Deck type"
+          hint="Change this only if the AI misreads your deck. It changes how the AI mulligans and which cards it builds around. Runs started afterwards use it."
+        >
+          <select
+            value={deck.archetype_override ?? ""}
+            onChange={(e) => setArchetype(e.target.value)}
+            aria-label="Deck type"
+          >
+            <option value="">Let the AI decide (recommended)</option>
+            {ARCHETYPES.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <ul className="grid gap-1 text-xs text-ink-2 sm:grid-cols-2">
+          {ARCHETYPES.map((a) => (
+            <li key={a.id}>
+              <span className="font-semibold text-ink">{a.label}</span> {a.text}
+            </li>
+          ))}
+        </ul>
+        {typeSaved && (
+          <p role="status" className="text-sm text-good">
+            ✓ Saved.{" "}
+            {deck.archetype_override
+              ? `New runs play it as ${archetypeLabel(deck.archetype_override)}.`
+              : "New runs let the AI decide."}
+          </p>
+        )}
       </Card>
       <Card className="space-y-4">
         <h2 className="text-lg font-semibold">Check against rules</h2>

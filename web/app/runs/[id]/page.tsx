@@ -2,6 +2,7 @@
 
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { planText } from "@/lib/archetypes";
 import { api, type Report, type Run } from "@/lib/api";
 import { ReportView } from "@/components/report";
 import { PushToggle } from "@/components/push";
@@ -101,6 +102,16 @@ function RunPage({ id }: { id: string }) {
       >
         Run #{run.id} <StatusBadge status={run.status} />
       </PageTitle>
+
+      {run.decks.some((d) => d.plan) && (
+        <p className="text-sm text-ink-2">
+          Deck types:{" "}
+          {run.decks
+            .filter((d) => d.plan)
+            .map((d) => `${d.name}: ${planText(d.plan)}`)
+            .join(" · ")}
+        </p>
+      )}
 
       {ACTIVE.has(run.status) && (
         <Card className="space-y-3">

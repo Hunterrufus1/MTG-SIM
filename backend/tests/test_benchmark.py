@@ -20,8 +20,8 @@ def test_deck_plans_reads_events_before_first_turn() -> None:
     ]
     plans = deck_plans(events)
     assert plans == {
-        0: {"archetype": "ramp", "strategies": ["tokens"], "combos": []},
-        1: {"archetype": "aggro", "strategies": [], "combos": ["x"]},
+        0: {"archetype": "ramp", "strategies": ["tokens"], "combos": [], "forced": False},
+        1: {"archetype": "aggro", "strategies": [], "combos": ["x"], "forced": False},
     }
 
 

@@ -1,5 +1,7 @@
 // Thin client for the FastAPI backend (proxied at /api). Types mirror the API's JSON.
 
+import type { DeckPlan } from "@/lib/archetypes";
+
 export type Rate = { successes: number; trials: number; rate: number; low: number; high: number };
 export type Dist = { count: number; mean: number | null; median: number | null; histogram: Record<string, number> };
 
@@ -15,6 +17,8 @@ export type DeckSummary = {
   updated_at: string;
   cards?: { name: string; qty: number }[];
   errors?: string[];
+  archetype_override?: string | null;
+  forge_plan?: DeckPlan | null;
 };
 
 export type Parsed = {
@@ -53,7 +57,13 @@ export type Run = {
   game_count: number;
   games_done: number;
   games_failed: number;
-  decks: { slot: number; name: string; deck_version_id: number }[];
+  decks: {
+    slot: number;
+    name: string;
+    deck_version_id: number;
+    archetype_override?: string | null;
+    plan?: DeckPlan | null;
+  }[];
   rules: Rules;
   seed: number;
   notify: boolean;

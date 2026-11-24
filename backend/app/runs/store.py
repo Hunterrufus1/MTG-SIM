@@ -32,8 +32,20 @@ def run_decks(session: Session, run: Run) -> list[ParsedDeck]:
             raise LookupError(f"deck version {rd.deck_version_id} is gone")
         d = deck_from_snapshot(dv.snapshot)
         d.name = rd.name
+        d.archetype = rd.archetype_override
         out.append(d)
     return out
+
+
+def note_plans(run: Run, rec: GameRecord) -> None:
+    """Keep Forge's read of each deck (from the game's deck_plan events) on the run's decks, once."""
+    by_slot = {rd.slot: rd for rd in run.decks}
+    for seat, plan in rec.plans.items():
+        if seat >= len(rec.seat_order):
+            continue
+        rd = by_slot.get(rec.seat_order[seat])
+        if rd is not None and rd.plan is None:
+            rd.plan = plan
 
 
 def save_game(session: Session, run: Run, rec: GameRecord) -> Game:
@@ -51,6 +63,7 @@ def save_game(session: Session, run: Run, rec: GameRecord) -> Game:
         session.add(g)
         run.games_failed += 1
         return g
+    note_plans(run, rec)
     s = summarize(rec.index, rec.result)
     g = Game(
         run_id=run.id,

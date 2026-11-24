@@ -19,6 +19,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import forge.StaticData;
+import forge.ai.AiProfileUtil;
+import forge.ai.AiProps;
 import forge.deck.Deck;
 import forge.deck.DeckSection;
 import forge.game.Game;
@@ -92,6 +94,9 @@ public final class GameRunner {
                 throw new IllegalArgumentException("seat_order refers to a missing deck slot: " + slot);
             }
         }
+        for (DeckSpec d : req.decks) {
+            d.forcedArchetype(); // rejects an unknown archetype before the game starts
+        }
 
         // The game thread owns the random stream; seed it there before anything draws from it.
         Future<ObjectNode> f = gameThread.submit(() -> play(req, events));
@@ -133,6 +138,10 @@ public final class GameRunner {
             RegisteredPlayer rp = RegisteredPlayer.forCommander(forgeDecks.get(slot));
             rp.setStartingLife(req.rules.startingLife);
             String profile = seat < req.aiProfile.size() ? req.aiProfile.get(seat) : "";
+            String forced = req.decks.get(slot).forcedArchetype();
+            if (forced != null) {
+                profile = forcedProfile(profile, forced);
+            }
             rp.setPlayer(GamePlayerUtil.createAiPlayer("Seat" + seat + "-" + req.decks.get(slot).name, seat, profile));
             players.add(rp);
             seatOf.put(rp, seat);
@@ -310,5 +319,13 @@ public final class GameRunner {
         for (StackTraceElement f : t.getStackTrace()) {
             System.err.println("    at " + f);
         }
+    }
+
+    /** A profile like {@code base} whose deck plan is forced to {@code archetype} (Forge's FLAT_MC_DECK_PLAN). */
+    static String forcedProfile(String base, String archetype) {
+        String from = base == null || base.isEmpty() ? "Default" : base;
+        String name = from + "+plan=" + archetype;
+        AiProfileUtil.registerDerivedProfile(name, from, Map.of(AiProps.FLAT_MC_DECK_PLAN, archetype));
+        return name;
     }
 }

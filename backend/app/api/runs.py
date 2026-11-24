@@ -69,7 +69,14 @@ def run_out(run: Run) -> dict[str, Any]:
         "games_done": run.games_done,
         "games_failed": run.games_failed,
         "decks": [
-            {"slot": rd.slot, "name": rd.name, "deck_version_id": rd.deck_version_id} for rd in run.decks
+            {
+                "slot": rd.slot,
+                "name": rd.name,
+                "deck_version_id": rd.deck_version_id,
+                "archetype_override": rd.archetype_override,
+                "plan": rd.plan,
+            }
+            for rd in run.decks
         ],
         "rules": run.rules,
         "seed": run.seed,
@@ -138,7 +145,14 @@ def start_run(
         names_seen[name] = names_seen.get(name, 0) + 1
         if names_seen[name] > 1:
             name = f"{name} ({names_seen[name]})"
-        run.decks.append(RunDeck(deck_version_id=d.versions[-1].id, slot=slot, name=name))
+        run.decks.append(
+            RunDeck(
+                deck_version_id=d.versions[-1].id,
+                slot=slot,
+                name=name,
+                archetype_override=(d.hints or {}).get("archetype"),
+            )
+        )
     db.add(run)
     db.commit()
     enqueue: Callable[[int], Any] = request.app.state.enqueue
