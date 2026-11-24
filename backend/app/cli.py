@@ -235,10 +235,20 @@ def cmd_puzzles(args: argparse.Namespace) -> int:
 
 
 def cmd_cards(args: argparse.Namespace) -> int:
-    from app.cards.scryfall import download_oracle_cards, sync_cards
+    from app.cards.scryfall import ScryfallError, download_oracle_cards, sync_cards
     from app.models.base import make_engine
 
-    path = Path(args.file) if args.file else download_oracle_cards(Path("data/scryfall/oracle-cards.json"))
+    default = Path("data/scryfall/oracle-cards.json")
+    try:
+        path = Path(args.file) if args.file else download_oracle_cards(default)
+    except ScryfallError as e:
+        print(f"couldn't download the card list: {e}", file=sys.stderr)
+        print(
+            "Download 'Oracle Cards' from https://scryfall.com/docs/api/bulk-data and run "
+            "`mtgsim cards sync --file <that file>` instead.",
+            file=sys.stderr,
+        )
+        return 1
     n = sync_cards(make_engine(), path)
     print(f"synced {n} cards from {path}")
     return 0

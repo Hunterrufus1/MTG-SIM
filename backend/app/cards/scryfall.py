@@ -21,9 +21,58 @@ from sqlalchemy.orm import Session
 from app.models import Base, Card
 
 BULK_INDEX = "https://api.scryfall.com/bulk-data"
-HEADERS = {"User-Agent": "mtg-sim/0.1", "Accept": "application/json"}
+ORACLE_CARDS = "https://api.scryfall.com/bulk-data/oracle-cards"
+HEADERS = {"User-Agent": "mtg-sim/0.2", "Accept": "application/json;q=0.9,*/*;q=0.8"}
 # Not real cards for deck-building purposes.
 _SKIP_LAYOUTS = {"token", "double_faced_token", "emblem", "art_series", "vanguard", "scheme", "planar"}
+
+
+class ScryfallError(RuntimeError):
+    pass
+
+
+def _get_json(client: httpx.Client, url: str) -> Any:
+    r = client.get(url)
+    if r.is_error:
+        raise ScryfallError(f"Scryfall {url} returned HTTP {r.status_code}: {r.text[:300]}")
+    try:
+        return r.json()
+    except ValueError as e:
+        raise ScryfallError(f"Scryfall {url} didn't return JSON: {r.text[:300]}") from e
+
+
+def _download_link(obj: Any) -> str | None:
+    if not isinstance(obj, dict):
+        return None
+    link = obj.get("download_uri") or obj.get("download_url")
+    return link if isinstance(link, str) else None
+
+
+def oracle_cards_link(client: httpx.Client) -> str:
+    """The URL of today's oracle-cards file. It changes daily, so it's looked up each time.
+
+    Asks for the oracle-cards bulk object directly, then falls back to the bulk-data list and to the
+    entry's own ``uri``, so a change in where Scryfall puts the link doesn't break the sync."""
+    tried: list[str] = []
+    try:
+        obj = _get_json(client, ORACLE_CARDS)
+        if link := _download_link(obj):
+            return link
+        tried.append(f"{ORACLE_CARDS} keys {sorted(obj) if isinstance(obj, dict) else type(obj).__name__}")
+    except ScryfallError as e:
+        tried.append(str(e))
+    index = _get_json(client, BULK_INDEX)
+    entries = index.get("data", []) if isinstance(index, dict) else []
+    entry = next((d for d in entries if isinstance(d, dict) and d.get("type") == "oracle_cards"), None)
+    if entry is None:
+        keys = sorted(index) if isinstance(index, dict) else type(index).__name__
+        raise ScryfallError(f"no oracle_cards entry in the bulk-data list (keys {keys}); tried {tried}")
+    if link := _download_link(entry):
+        return link
+    uri = entry.get("uri")
+    if isinstance(uri, str) and (link := _download_link(_get_json(client, uri))):
+        return link
+    raise ScryfallError(f"no download link for oracle_cards (entry keys {sorted(entry)}); tried {tried}")
 
 
 def download_oracle_cards(dest: Path, client: httpx.Client | None = None) -> Path:
@@ -31,14 +80,16 @@ def download_oracle_cards(dest: Path, client: httpx.Client | None = None) -> Pat
     own = client is None
     client = client or httpx.Client(headers=HEADERS, timeout=120, follow_redirects=True)
     try:
-        index = client.get(BULK_INDEX).raise_for_status().json()
-        entry = next(d for d in index["data"] if d["type"] == "oracle_cards")
-        with client.stream("GET", entry["download_uri"]) as r:
-            r.raise_for_status()
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            with dest.open("wb") as f:
+        link = oracle_cards_link(client)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_suffix(dest.suffix + ".part")
+        with client.stream("GET", link) as r:
+            if r.is_error:
+                raise ScryfallError(f"downloading {link} returned HTTP {r.status_code}")
+            with tmp.open("wb") as f:
                 for chunk in r.iter_bytes():
                     f.write(chunk)
+        tmp.replace(dest)
         return dest
     finally:
         if own:
