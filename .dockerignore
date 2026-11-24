@@ -1,0 +1,14 @@
+.git
+.forge
+**/.venv
+**/node_modules
+**/target
+**/__pycache__
+**/.mypy_cache
+**/.ruff_cache
+**/.pytest_cache
+runs
+backend/runs
+storage
+backend/storage
+web/.next

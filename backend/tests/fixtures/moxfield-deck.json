@@ -1,0 +1,20 @@
+{
+  "id": "abc123",
+  "name": "Superfriends",
+  "format": "commander",
+  "boards": {
+    "mainboard": {
+      "count": 2,
+      "cards": {
+        "x1": {"quantity": 1, "boardType": "mainboard", "card": {"name": "Sol Ring", "set": "c21"}},
+        "x2": {"quantity": 98, "boardType": "mainboard", "card": {"name": "Forest", "set": "c21"}}
+      }
+    },
+    "sideboard": {"count": 1, "cards": {"x3": {"quantity": 1, "card": {"name": "Counterspell"}}}},
+    "maybeboard": {"count": 1, "cards": {"x4": {"quantity": 1, "card": {"name": "Doubling Season"}}}},
+    "commanders": {
+      "count": 1,
+      "cards": {"x5": {"quantity": 1, "boardType": "commanders", "card": {"name": "Atraxa, Praetors' Voice"}}}
+    }
+  }
+}

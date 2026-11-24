@@ -1,0 +1,193 @@
+from typing import Any
+
+import pytest
+from conftest import DECK_TEXT, Env, GamePool
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+from app.models import CardGameStat, Game, Notification, Run
+from app.workers.jobs import execute_run
+
+
+def make_decks(c: TestClient, n: int = 4) -> list[int]:
+    return [
+        c.post("/decks", json={"text": DECK_TEXT.format(i=i), "name": f"D{i}"}).json()["id"] for i in range(n)
+    ]
+
+
+def start(c: TestClient, ids: list[int], games: int = 10, **extra: Any) -> Any:
+    return c.post("/runs", json={"deck_ids": ids, "game_count": games, **extra})
+
+
+def play(env: Env, run_id: int, pool: GamePool | None = None) -> str:
+    return execute_run(run_id, env.sessions, pool or GamePool(), env.cfg)
+
+
+def test_presets(env: Env) -> None:
+    p = env.client.get("/rules/presets").json()
+    assert p["presets"]["standard"]["4p"]["starting_life"] == 40
+    assert p["presets"]["standard"]["4p"]["first_mulligan_free"] is True
+    assert p["presets"]["standard"]["1v1"]["first_mulligan_free"] is False
+    assert p["presets"]["duel"]["1v1"]["starting_life"] == 20
+    assert p["run_sizes"] == [10, 100, 1000]
+
+
+def test_start_run_checks_input(env: Env) -> None:
+    c = env.sign_in()
+    ids = make_decks(c)
+    assert start(c, ids[:3]).status_code == 422
+    assert start(c, ids, games=50).status_code == 422
+    assert start(c, ids, mode="play").status_code == 422
+    r = start(c, ids, rules={"preset": "custom", "turn_cap": 1})
+    assert r.status_code == 422
+    assert env.queued == []
+
+
+def test_run_end_to_end(env: Env) -> None:
+    c = env.sign_in()
+    ids = make_decks(c)
+    r = start(c, ids, games=10, seed=7, rules={"preset": "standard", "starting_life": 30})
+    assert r.status_code == 201, r.text
+    run = r.json()
+    assert run["status"] == "queued" and run["format"] == "4p" and run["rules"]["preset"] == "custom"
+    assert run["rules"]["starting_life"] == 30 and run["notify"] is False
+    assert env.queued == [run["id"]]
+    assert c.get(f"/runs/{run['id']}").json()["queue_position"] == 0
+
+    assert play(env, run["id"], GamePool(winner_seat=0)) == "finished"
+    got = c.get(f"/runs/{run['id']}").json()
+    assert got["status"] == "finished" and got["games_done"] == 10 and got["engine_version"] == "fake-engine"
+
+    rep = c.get(f"/runs/{run['id']}/stats").json()["stats"]
+    assert rep["games"] == 10 and rep["rough"] is True and rep["partial"] is False
+    # seat 0 always wins, and seats rotate, so wins split 3/3/2/2 (10 games over 4 seats)
+    assert sorted(w["successes"] for w in rep["win_rate"]) == [2, 2, 3, 3]
+    assert rep["seat_note"]
+    for w in rep["win_rate"]:
+        assert 0 <= w["low"] <= w["rate"] <= w["high"] <= 1
+    assert "card_win_rate" in rep and "significance" not in rep
+
+    games = c.get(f"/runs/{run['id']}/games").json()
+    assert games["total"] == 10 and len(games["games"]) == 10
+    assert "result" not in games["games"][0]  # no raw results or logs to the client
+    with env.sessions() as s:
+        assert s.scalar(select(func.count()).select_from(CardGameStat)) == 4
+
+
+def test_partial_stats_while_running(env: Env) -> None:
+    c = env.sign_in()
+    run = start(c, make_decks(c), games=10).json()
+    seen: list[dict[str, Any]] = []
+
+    def peek(n: int) -> None:
+        if n == 5:
+            seen.append(c.get(f"/runs/{run['id']}/stats").json())
+
+    play(env, run["id"], GamePool(on_game=peek))
+    # the 5th game is saved after the pool yields it, so the peek sees 4
+    assert seen[0]["run"]["status"] == "running"
+    assert seen[0]["stats"]["partial"] is True and seen[0]["stats"]["games"] == 4
+
+
+def test_cancel_queued_and_running(env: Env) -> None:
+    c = env.sign_in()
+    ids = make_decks(c)
+    queued = start(c, ids).json()
+    assert c.post(f"/runs/{queued['id']}/cancel").json()["status"] == "cancelled"
+    assert play(env, queued["id"]) == "cancelled"
+
+    running = start(c, ids, games=100).json()
+
+    def cancel_at(n: int) -> None:
+        if n == 3:
+            assert c.post(f"/runs/{running['id']}/cancel").json()["status"] == "cancelling"
+
+    assert play(env, running["id"], GamePool(on_game=cancel_at)) == "cancelled"
+    got = c.get(f"/runs/{running['id']}").json()
+    assert got["status"] == "cancelled" and got["games_done"] < 100
+    assert c.post(f"/runs/{running['id']}/cancel").status_code == 200
+    assert c.delete(f"/runs/{running['id']}").status_code == 204
+
+
+def test_deep_run_limit_and_notification(env: Env) -> None:
+    c = env.sign_in()
+    ids = make_decks(c, 2)
+    first = start(c, ids, games=1000)
+    assert first.status_code == 201 and first.json()["notify"] is True and first.json()["format"] == "1v1"
+    assert start(c, ids, games=1000).status_code == 201
+    r = start(c, ids, games=1000)
+    assert r.status_code == 429 and "limit" in r.json()["detail"]
+    assert start(c, ids, games=100).status_code == 201  # only deep runs are limited
+
+    before = len(env.outbox())
+    assert play(env, first.json()["id"]) == "finished"
+    mail = env.outbox()[before:]
+    assert len(mail) == 1 and mail[0]["to"] == "player@example.com"
+    assert f"http://web.test/runs/{first.json()['id']}" in mail[0]["text"]
+    rep = c.get(f"/runs/{first.json()['id']}/stats").json()["stats"]
+    assert "significance" in rep and "who_eliminates_whom" in rep and "card_impact" in rep
+    with env.sessions() as s:
+        assert s.scalar(select(func.count()).select_from(Notification)) == 1
+
+
+def test_run_validation_blocks_unless_forced(env: Env) -> None:
+    c = env.sign_in()
+    ids = make_decks(c, 1) + [
+        c.post("/decks", json={"text": "Commander\n1 X\nDeck\n10 Forest\n"}).json()["id"]
+    ]
+    r = start(c, ids)
+    assert r.status_code == 422 and r.json()["detail"]["decks"][0]["slot"] == 1
+    assert start(c, ids, force=True).status_code == 201
+
+
+def test_runs_are_private_and_share_links_read_only(env: Env) -> None:
+    c = env.sign_in()
+    run = start(c, make_decks(c)).json()
+    play(env, run["id"])
+    other = env.sign_in("other@example.com", env.new_client())
+    assert other.get(f"/runs/{run['id']}").status_code == 404
+    assert other.get(f"/runs/{run['id']}/stats").status_code == 404
+    assert other.get("/runs").json() == []
+
+    share = c.post(f"/runs/{run['id']}/share").json()
+    assert share["url"] == f"http://web.test/share/{share['token']}"
+    assert c.post(f"/runs/{run['id']}/share").json()["token"] == share["token"]
+    anon = env.new_client()
+    body = anon.get(f"/share/{share['token']}").json()
+    assert body["stats"]["games"] == 10 and "error" not in body["run"]
+    assert c.delete(f"/runs/{run['id']}/share").status_code == 204
+    assert anon.get(f"/share/{share['token']}").status_code == 404
+
+
+def test_failed_queue_marks_run_failed(env: Env) -> None:
+    def broken(run_id: int) -> None:
+        raise ConnectionError("redis down")
+
+    env.app.state.enqueue = broken
+    c = env.sign_in()
+    r = start(c, make_decks(c))
+    assert r.status_code == 503
+    assert c.get("/runs").json()[0]["status"] == "failed"
+
+
+def test_job_failure_is_recorded(env: Env) -> None:
+    class Boom(GamePool):
+        def map_games(self, requests: Any, on_event: Any = None) -> Any:
+            raise RuntimeError("bridge exploded")
+            yield
+
+    c = env.sign_in()
+    run = start(c, make_decks(c), notify=True).json()
+    assert play(env, run["id"], Boom()) == "failed"
+    got = c.get(f"/runs/{run['id']}").json()
+    assert got["status"] == "failed" and "bridge exploded" in got["error"]
+    assert "failed" in env.outbox()[-1]["subject"]
+    with env.sessions() as s:
+        assert s.scalar(select(func.count()).select_from(Game)) == 0
+        r = s.get(Run, run["id"])
+        assert r is not None and r.finished_at is not None
+
+
+@pytest.mark.parametrize("missing", [999])
+def test_missing_run(env: Env, missing: int) -> None:
+    assert execute_run(missing, env.sessions, GamePool(), env.cfg) == "missing"

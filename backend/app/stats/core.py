@@ -1,8 +1,8 @@
 """Core run statistics. Every function is pure: games in, numbers out.
 
 Rules (from the plan): draws count as games, not wins; every rate carries a 95% interval.
-Phase 1 covers win rate, win turn, seat, win type, elimination order, mulligans, game length and
-draw rate. Pairwise significance, who-eliminates-whom and card impact come later.
+Covers win rate, win turn, seat, win type, elimination order, who eliminates whom, pairwise
+significance, mulligans, game length and draw rate. Card win rates and card impact are in ``cards.py``.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from app.stats.model import WIN_TYPES, GameSummary
 
 Z95 = 1.959963984540054
 ROUGH_BELOW = 100  # games; reports below this carry a "rough read only" banner
-SHOWN_FROM = {"by_seat": 100}
+SHOWN_FROM = {"by_seat": 100, "eliminations": 100, "significance": 100}
 
 
 @dataclass(frozen=True)
@@ -122,6 +122,54 @@ def elimination_order(games: Sequence[GameSummary], slots: int) -> list[dict[str
     return result
 
 
+def who_eliminates_whom(games: Sequence[GameSummary], slots: int) -> list[list[Rate]]:
+    """matrix[a][b]: share of games in which deck a eliminated deck b (a == b is always 0).
+
+    "Eliminated" is credited to the controller of the last damage source to hit the player, so drains
+    and poison aren't attributed yet (see docs/known-issues.md).
+    """
+    n = len(games)
+    counts = [[0] * slots for _ in range(slots)]
+    for g in games:
+        for p in g.players:
+            if p.eliminated_by_slot is not None and p.eliminated_by_slot != p.slot:
+                counts[p.eliminated_by_slot][p.slot] += 1
+    return [[wilson(counts[a][b], n) for b in range(slots)] for a in range(slots)]
+
+
+def _normal_sf(z: float) -> float:
+    return 0.5 * math.erfc(z / math.sqrt(2))
+
+
+def significance(games: Sequence[GameSummary], slots: int) -> list[dict[str, Any]]:
+    """Pairwise test of win rates for every pair of decks, two-sided, p < 0.05.
+
+    The decks share the same games, so their win counts aren't independent: in each game at most one
+    of them wins. The test uses the multinomial variance of the difference,
+    Var(p_a - p_b) = (p_a + p_b - (p_a - p_b)^2) / n, instead of the textbook two-sample formula,
+    which assumes independent samples. ``p_holm`` is the Holm-adjusted p-value over all pairs.
+    """
+    n = len(games)
+    wins = [sum(1 for g in games if g.winner_slot == s) for s in range(slots)]
+    pairs: list[dict[str, Any]] = []
+    for a in range(slots):
+        for b in range(a + 1, slots):
+            pa, pb = (wins[a] / n, wins[b] / n) if n else (0.0, 0.0)
+            diff = pa - pb
+            var = (pa + pb - diff * diff) / n if n else 0.0
+            p = 1.0 if var <= 0 else min(1.0, 2 * _normal_sf(abs(diff) / math.sqrt(var)))
+            pairs.append({"a": a, "b": b, "diff": diff, "p": p})
+    order = sorted(range(len(pairs)), key=lambda i: pairs[i]["p"])
+    running = 0.0
+    for rank, i in enumerate(order):
+        running = max(running, min(1.0, (len(pairs) - rank) * pairs[i]["p"]))
+        pairs[i]["p_holm"] = running
+    for pr in pairs:
+        pr["significant"] = pr["p"] < 0.05
+        pr["significant_holm"] = pr["p_holm"] < 0.05
+    return pairs
+
+
 def mulligans(games: Sequence[GameSummary], slots: int) -> list[dict[str, Any]]:
     out = []
     for s in range(slots):
@@ -170,6 +218,10 @@ def report(
         rep["elimination_order"] = elimination_order(games, slots)
     if n >= SHOWN_FROM["by_seat"]:
         rep["by_seat"] = by_seat(games, slots)
+    if n >= SHOWN_FROM["eliminations"]:
+        rep["who_eliminates_whom"] = who_eliminates_whom(games, slots)
+    if n >= SHOWN_FROM["significance"]:
+        rep["significance"] = significance(games, slots)
     plain: dict[str, Any] = to_plain(rep)
     return plain
 

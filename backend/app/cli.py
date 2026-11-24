@@ -3,6 +3,7 @@
 mtgsim run --decks a.txt b.txt c.txt d.txt --games 100 --rules standard
 mtgsim puzzles [--dir data/puzzles]
 mtgsim cards sync [--file oracle-cards.json]
+mtgsim api | mtgsim worker | mtgsim vapid
 """
 
 from __future__ import annotations
@@ -155,13 +156,9 @@ def print_card_win_rates(rep: dict[str, Any], shown: int) -> None:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    from dataclasses import asdict
-
     from app.engine.bridge import BridgeConfig, BridgePool
     from app.runs.batch import run_batch
-    from app.stats.blunders import per_100_turns
-    from app.stats.cards import CARD_IMPACT_FROM, card_impact, card_win_rates
-    from app.stats.core import report, to_plain
+    from app.runs.report import full_report
     from app.stats.model import summarize
 
     if len(args.decks) not in (2, 4):
@@ -191,19 +188,13 @@ def cmd_run(args: argparse.Namespace) -> int:
         res = run_batch(pool, decks, rules, args.games, seed, out, args.ai_profile, progress)
     finished = sorted(res.finished, key=lambda r: r.index)
     games = [summarize(r.index, r.result) for r in finished if r.result is not None]
-    rep = report(games, [d.name for d in decks], res.seat_note)
+    by_index = {r.index: r for r in finished}
+    usage = [(g, u) for g in games if (u := by_index[g.index].cards) is not None]
+    blunder_pairs = [(r.seat_order, r.blunders) for r in finished if r.blunders]
+    rep, _ = full_report(games, [d.name for d in decks], res.seat_note, blunder_pairs, usage)
     rep["failed_games"] = [{"index": r.index, "error": r.error} for r in res.records if r.error]
     rep["wall_seconds"] = res.wall_seconds
-    blunders = per_100_turns([(r.seat_order, r.blunders) for r in finished if r.blunders], len(decks))
-    rep["blunders"] = blunders
-    by_index = {r.index: r for r in finished}
-    usage = [(g, by_index[g.index].cards) for g in games if by_index[g.index].cards is not None]
-    rows = card_win_rates(usage, len(decks))  # type: ignore[arg-type]
-    rep["card_win_rate"] = [[to_plain(asdict(r)) for r in deck_rows] for deck_rows in rows]
-    if len(games) >= CARD_IMPACT_FROM:
-        rep["card_impact"] = [
-            card_impact(deck_rows, rep["win_rate"][i]["rate"]) for i, deck_rows in enumerate(rows)
-        ]
+    blunders = rep["blunders"]
     (out / "report.json").write_text(json.dumps(rep, indent=2))
     print_report(rep, blunders)
     print_card_win_rates(rep, args.cards_shown)
@@ -253,6 +244,33 @@ def cmd_cards(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_api(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    uvicorn.run("app.api.main:create_app", factory=True, host=args.host, port=args.port, log_level="info")
+    return 0
+
+
+def cmd_worker(args: argparse.Namespace) -> int:
+    import logging
+
+    from app.config import settings
+    from app.workers.queue import work
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    work(settings().redis_url, burst=args.burst)
+    return 0
+
+
+def cmd_vapid(args: argparse.Namespace) -> int:
+    from app.notify.push import make_vapid_keys
+
+    private, public = make_vapid_keys()
+    print(f"MTGSIM_VAPID_PRIVATE_KEY={private}")
+    print(f"MTGSIM_VAPID_PUBLIC_KEY={public}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="mtgsim")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -288,6 +306,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     sync = cards_sub.add_parser("sync", help="sync Scryfall oracle cards into Postgres")
     sync.add_argument("--file", help="use this bulk file instead of downloading")
     sync.set_defaults(func=cmd_cards)
+
+    api = sub.add_parser("api", help="serve the HTTP API")
+    api.add_argument("--host", default="127.0.0.1")
+    api.add_argument("--port", type=int, default=8000)
+    api.set_defaults(func=cmd_api)
+
+    worker = sub.add_parser("worker", help="play queued runs (keeps a warm engine pool)")
+    worker.add_argument("--burst", action="store_true", help="exit when the queue is empty")
+    worker.set_defaults(func=cmd_worker)
+
+    vapid = sub.add_parser("vapid", help="make a key pair for browser push")
+    vapid.set_defaults(func=cmd_vapid)
 
     args = ap.parse_args(argv)
     result: int = args.func(args)

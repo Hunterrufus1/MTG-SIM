@@ -175,10 +175,15 @@ class BridgePool:
             except BridgeError as e:
                 return req, e
 
-        with ThreadPoolExecutor(self.size) as ex:
+        # Closing the generator early (a cancelled run) drops the games that haven't started; the
+        # ones already running finish first.
+        ex = ThreadPoolExecutor(self.size, thread_name_prefix="Game mtgsim pool")
+        try:
             futures = [ex.submit(one, r) for r in requests]
             for f in futures:
                 yield f.result()
+        finally:
+            ex.shutdown(wait=True, cancel_futures=True)
 
     def close(self) -> None:
         for b in self._all:
