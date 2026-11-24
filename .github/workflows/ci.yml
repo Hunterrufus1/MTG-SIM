@@ -36,6 +36,26 @@ jobs:
       # migrations apply, roll back, and match the models
       - run: alembic upgrade head && alembic downgrade base && alembic upgrade head && alembic check
 
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      - run: npx prettier --check "app/**/*.tsx" "components/**/*.tsx" "lib/**/*.ts"
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npm run build
+
   engine:
     # Builds pinned Forge with our patches, then the bridge, then runs the engine tests and puzzles.
     runs-on: ubuntu-latest
@@ -96,4 +116,16 @@ jobs:
           cache-to: type=gha,mode=max,scope=app
       - run: docker run --rm mtgsim:ci mtgsim --help
       - run: docker run --rm mtgsim:ci sh -c 'test -s "$MTGSIM_BRIDGE_JAR" && test -d "$MTGSIM_FORGE_ASSETS/res/cardsfolder"'
+      - uses: docker/build-push-action@v6
+        with:
+          context: web
+          load: true
+          tags: mtgsim-web:ci
+          build-args: MTGSIM_API_URL=http://api:8000
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - run: |
+          docker run -d --name web -p 3000:3000 mtgsim-web:ci
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:3000/ | grep -q "mtg-sim"
 

@@ -1,0 +1,148 @@
+// Thin client for the FastAPI backend (proxied at /api). Types mirror the API's JSON.
+
+export type Rate = { successes: number; trials: number; rate: number; low: number; high: number };
+export type Dist = { count: number; mean: number | null; median: number | null; histogram: Record<string, number> };
+
+export type User = { id: number; email: string; auth_provider: string };
+
+export type DeckSummary = {
+  id: number;
+  name: string;
+  commanders: string[];
+  source_url: string | null;
+  card_count: number;
+  version_id: number | null;
+  updated_at: string;
+  cards?: { name: string; qty: number }[];
+  errors?: string[];
+};
+
+export type Parsed = {
+  name: string;
+  commanders: string[];
+  cards: { name: string; qty: number }[];
+  card_count: number;
+  errors: string[];
+  unknown_cards: string[];
+  cards_checked: boolean;
+};
+
+export type Rules = {
+  preset: string;
+  starting_life: number;
+  commander_damage: number;
+  banned_list: string;
+  first_mulligan_free: boolean;
+  turn_cap: number;
+  color_identity_check: boolean;
+  mulligan?: string;
+};
+
+export type Presets = {
+  presets: Record<string, Record<"4p" | "1v1", Rules>>;
+  options: Record<string, (number | string)[]>;
+  run_sizes: number[];
+};
+
+export type Run = {
+  id: number;
+  status: "queued" | "running" | "cancelling" | "cancelled" | "finished" | "failed";
+  format: "4p" | "1v1";
+  mode: string;
+  game_count: number;
+  games_done: number;
+  games_failed: number;
+  decks: { slot: number; name: string; deck_version_id: number }[];
+  rules: Rules;
+  seed: number;
+  notify: boolean;
+  error?: string | null;
+  ai_version: string;
+  engine_version: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  queue_position?: number;
+};
+
+export type CardRow = {
+  card: string;
+  games_drawn: number;
+  wins_when_drawn: number;
+  rate_drawn: Rate;
+  rate_not_drawn: Rate;
+  delta: number;
+  games_cast: number;
+  rate_cast: Rate;
+  low_sample: boolean;
+};
+
+export type Report = {
+  games: number;
+  players: number;
+  decks: string[];
+  rough: boolean;
+  partial?: boolean;
+  seat_note: string | null;
+  expected_win_rate: number;
+  win_rate: Rate[];
+  draw_rate: Rate;
+  end_reasons: Record<string, number>;
+  win_turn: { all: Dist; by_slot: Dist[] };
+  win_type: Record<string, Rate>;
+  mulligans: { mean: number | null; keep_7: Rate }[];
+  game_length: { mean_rounds: number | null; mean_seconds: number | null };
+  elimination_order?: Record<string, Rate>[];
+  by_seat?: { table: Rate[][]; first_seat: Rate; first_seat_advantage: number };
+  who_eliminates_whom?: Rate[][];
+  significance?: {
+    a: number;
+    b: number;
+    diff: number;
+    p: number;
+    p_holm: number;
+    significant: boolean;
+    significant_holm: boolean;
+  }[];
+  blunders?: {
+    turns: number;
+    counts: Record<string, number>;
+    per_100_turns: Record<string, number | null>;
+    total_per_100_turns: number | null;
+  }[];
+  card_win_rate?: CardRow[][];
+  card_impact?: { card: string; games_cast: number; impact: number; low: number; high: number }[][];
+  games_planned?: number;
+  games_failed?: number;
+};
+
+export class ApiError extends Error {
+  status: number;
+  detail: unknown;
+  constructor(status: number, detail: unknown) {
+    super(typeof detail === "string" ? detail : ((detail as { message?: string })?.message ?? `HTTP ${status}`));
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+export async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  const { json, ...rest } = init ?? {};
+  const res = await fetch(`/api${path}`, {
+    credentials: "same-origin",
+    ...rest,
+    headers: { ...(json !== undefined ? { "Content-Type": "application/json" } : {}), ...(rest.headers ?? {}) },
+    body: json !== undefined ? JSON.stringify(json) : rest.body,
+  });
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : undefined;
+  if (!res.ok) {
+    const detail = data?.detail ?? data ?? res.statusText;
+    throw new ApiError(res.status, Array.isArray(detail) ? detail.map((d) => d.msg).join("; ") : detail);
+  }
+  return data as T;
+}
+
+export const pct = (x: number, digits = 1) => `${(100 * x).toFixed(digits)}%`;
+export const interval = (r: Rate) => `${(100 * r.low).toFixed(1)}–${(100 * r.high).toFixed(1)}%`;
