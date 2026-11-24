@@ -46,6 +46,10 @@ public final class RulesConfig {
      * Seconds the AI may think per decision. Forge's default is 5; a deadline that fires changes
      * the game, so batches use a large value to stay deterministic under load.
      */
+    /** Forge's Monte Carlo look-ahead (AiController's flat MC search). Off by default: it is slower. */
+    @JsonProperty("ai_flat_mc")
+    public boolean aiFlatMc = false;
+
     @JsonProperty("ai_timeout_s")
     public int aiTimeoutSeconds = 60;
 

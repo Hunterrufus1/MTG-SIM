@@ -19,7 +19,7 @@ from app.api.deps import DB, Cards, Cfg, CurrentUser, new_token
 from app.config import Settings
 from app.models import DeckVersion, Game, Run, RunDeck, RunStats, ShareLink, User
 from app.models.base import utcnow
-from app.runs.batch import AI_VERSION, live_path
+from app.runs.batch import ai_version, live_path, uses_flat_mc
 from app.runs.playlog import public_log, read_events
 from app.runs.replay import replay
 from app.runs.rules import preset
@@ -55,6 +55,7 @@ class RunIn(BaseModel):
     mode: str = "batch"
     seed: int | None = Field(default=None, ge=1, lt=2**31)
     notify: bool | None = None
+    look_ahead: bool = False  # Forge's Monte Carlo look-ahead: fewer blunders, slower games
     force: bool = False  # start even if decks have validation errors
 
 
@@ -75,6 +76,7 @@ def run_out(run: Run) -> dict[str, Any]:
         "notify": run.notify,
         "error": run.error,
         "ai_version": run.ai_version,
+        "look_ahead": uses_flat_mc(run.ai_version),
         "engine_version": run.engine_version,
         "created_at": run.created_at.isoformat(),
         "started_at": run.started_at.isoformat() if run.started_at else None,
@@ -127,7 +129,7 @@ def start_run(
         mode=body.mode,
         status="queued",
         notify=body.notify if body.notify is not None else body.game_count >= DEEP_FROM,
-        ai_version=AI_VERSION,
+        ai_version=ai_version(body.look_ahead),
         seed=body.seed or random.SystemRandom().randrange(1, 2**31),
     )
     names_seen: dict[str, int] = {}

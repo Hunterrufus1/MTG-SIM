@@ -158,7 +158,20 @@ PR 17 (readable message, the next good poll clears it, and the API answers unhan
 naming the failing path). The server-side cause is unknown: no API logs were kept. If it happens again,
 the message names the endpoint; get the traceback with `docker compose logs api`.
 
-### KI-20 · Forge engine · games crash with a NullPointerException
+### KI-20 · Stats · the unused-mana blunder probably over-counts
+Found 2026-11-24, Phase 4 benchmark. `unused_mana` is 13.9 per 100 turns with look-ahead off and still
+13.4 with it on, two thirds of all blunders. The check counts untapped lands against a spell's mana
+value and ignores colours, mana from creatures and rocks, and spells held for a reason (a counter, a
+combo piece). Make it colour-aware and count other mana sources before using it to judge AI changes.
+
+### KI-21 · Forge AI · look-ahead is slow and barely changes the blunder count
+Found 2026-11-24, Phase 4 benchmark (200 games each, same seed). With Forge's look-ahead on, blunders
+went from 20.2 to 19.4 per 100 turns while games took 2.3 times as long (41 s to 97 s on average, the
+longest 352 s). Win rates in an all-look-ahead pod can't show whether it plays better; that needs a
+mixed pod (look-ahead on some seats only), which the bridge can't do yet because the setting is per
+game. It stays a user option ("Deep AI"), off by default.
+
+### KI-22 · Forge engine · games crash with a NullPointerException
 Found 2026-11-24, Phase 3. 16 of John's 855 games ended in an error after 2 to 72 s, all
 `NullPointerException`, three of them `Cannot invoke "forge.game.card.Card.getController()" because
 "card" is null`. The run page's error column was empty for them, because only bridge failures filled

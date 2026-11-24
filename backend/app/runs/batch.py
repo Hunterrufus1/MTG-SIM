@@ -21,6 +21,7 @@ from typing import IO, Any
 
 from app.decks.parser import ParsedDeck
 from app.engine.bridge import BridgeError, BridgePool
+from app.runs.benchmark import deck_plans
 from app.runs.rules import Rules
 from app.runs.seats import game_seed, seat_orders
 from app.stats.blunders import GameBlunders, detect
@@ -45,6 +46,7 @@ class GameRecord:
     log_path: Path | None
     blunders: GameBlunders | None = None
     cards: CardUsage | None = None
+    plans: dict[int, dict[str, Any]] = field(default_factory=dict)  # seat -> Forge's read of the deck
 
 
 @dataclass
@@ -72,11 +74,14 @@ def run_batch(
     progress: Callable[[int, int, GameRecord], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
     skip: Collection[int] = (),
+    ai_flat_mc: bool = False,
 ) -> BatchResult:
     """Play the games. ``should_stop`` is checked after each game and every couple of seconds while games
     play; when it returns True the batch stops at once (games in progress are killed and not saved, so a
     resumed run plays them again; the rest are skipped) and ``BatchResult.stopped`` is set. It's called
     from a second thread, so it mustn't share a database session with ``progress``.
+
+    ``ai_flat_mc`` turns on Forge's Monte Carlo look-ahead (slower); the run's ai_version gets "+mc".
 
     ``skip`` lists game indices already played (a resumed run). Seeds and seats depend only on the run
     seed and the index, so the remaining games are the same as if the run had never stopped."""
@@ -93,7 +98,7 @@ def run_batch(
                 "seed": seed,
                 "rules": rules.to_json(),
                 "decks": bridge_decks,
-                "ai_version": AI_VERSION,
+                "ai_version": ai_version(ai_flat_mc),
                 "ai_profile": ai_profile,
                 "engine_version": pool.engine_version,
                 "seat_note": plan.note,
@@ -111,7 +116,7 @@ def run_batch(
                 "game_id": f"{i:04d}",
                 "decks": bridge_decks,
                 "seat_order": order,
-                "rules": rules.to_bridge(),
+                "rules": {**rules.to_bridge(), "ai_flat_mc": ai_flat_mc},
                 "seed": game_seed(seed, i),
                 "ai_profile": [ai_profile] * players,
             }
@@ -191,6 +196,7 @@ def run_batch(
                         log_path,
                         detect(events),
                         card_usage(events, commanders),
+                        deck_plans(events),
                     )
                 result.records.append(rec)
                 if progress:
@@ -207,6 +213,15 @@ def run_batch(
     result.records.sort(key=lambda r: r.index)  # the pool yields games as they finish
     result.wall_seconds = time.monotonic() - start
     return result
+
+
+def ai_version(flat_mc: bool = False) -> str:
+    return AI_VERSION + ("+mc" if flat_mc else "")
+
+
+def uses_flat_mc(version: str) -> bool:
+    """Whether a run with this ai_version had Forge's look-ahead on (the run table keeps only the version)."""
+    return version.endswith("+mc")
 
 
 def live_path(out_dir: Path, index: int) -> Path:

@@ -192,8 +192,10 @@ function RunPage({ id }: { id: string }) {
       {done > 0 && <GameList apiBase={`/runs/${id}`} linkBase={`/runs/${id}`} decks={run.decks} />}
 
       <p className="text-xs text-muted">
-        Seed {run.seed} · AI {run.ai_version} · engine {run.engine_version ?? "–"} · life {run.rules.starting_life},
-        commander damage {run.rules.commander_damage || "off"}, turn cap {run.rules.turn_cap || "none"}
+        Seed {run.seed} · AI {run.ai_version}
+        {run.look_ahead ? " (deep AI, look-ahead on)" : ""} · engine {run.engine_version ?? "–"} · life{" "}
+        {run.rules.starting_life}, commander damage {run.rules.commander_damage || "off"}, turn cap{" "}
+        {run.rules.turn_cap || "none"}
       </p>
     </div>
   );

@@ -1,5 +1,10 @@
 package mtgsim.bridge;
 
+import forge.ai.PlayerControllerAi;
+import forge.ai.simulation.ComboPlan;
+import forge.ai.simulation.CommanderPlan;
+import forge.ai.simulation.DeckPlan;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -139,6 +144,37 @@ public final class EventLogger {
         }
     }
 
+    /**
+     * What Forge's AI makes of a seat's deck: its archetype, the commander's strategies and the combos it knows.
+     * The AI reads this once per game and plays to it; we log it so reports can group decks by archetype.
+     */
+    private void emitDeckPlan(Player p) {
+        if (!(p.getController() instanceof PlayerControllerAi ai)) {
+            return;
+        }
+        DeckPlan plan;
+        try {
+            plan = ai.getAi().deckPlan(p);
+        } catch (RuntimeException e) {
+            return; // a plan Forge can't read changes nothing in the game; the report just won't group this seat
+        }
+        ObjectNode n = base("deck_plan");
+        n.put("seat", seat(p.getView()));
+        n.put("archetype", plan.archetype.name().toLowerCase(java.util.Locale.ROOT));
+        ArrayNode strategies = n.putArray("strategies");
+        for (CommanderPlan.Strategy s : plan.commander.getStrategies()) {
+            strategies.add(s.name().toLowerCase(java.util.Locale.ROOT));
+        }
+        ArrayNode combos = n.putArray("combos");
+        for (CommanderPlan.KnownCombo c : plan.commander.getCombos()) {
+            combos.add(c.name);
+        }
+        for (ComboPlan.Combo c : plan.combos.getCombos()) {
+            combos.add(c.kind.name().toLowerCase(java.util.Locale.ROOT));
+        }
+        emit(n);
+    }
+
     private void handle(GameEvent ev) {
         if (ev instanceof GameEventGameStarted e) {
             startingSeat = seat(e.firstTurn());
@@ -146,6 +182,9 @@ public final class EventLogger {
             ObjectNode n = base("game_start");
             n.put("starting_seat", startingSeat);
             emitWithState(n);
+            for (Player p : game.getRegisteredPlayers()) {
+                emitDeckPlan(p);
+            }
         } else if (ev instanceof GameEventTurnBegan e) {
             int seat = seat(e.turnOwner());
             int round = rounds.onTurnBegan(seat);

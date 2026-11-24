@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import Settings, settings
 from app.models import Game, Run
 from app.models.base import utcnow
-from app.runs.batch import GameRecord, run_batch
+from app.runs.batch import GameRecord, run_batch, uses_flat_mc
 from app.runs.rules import Rules
 from app.runs.store import run_decks, save_final_stats, save_game
 
@@ -163,6 +163,7 @@ def execute_run(
                 progress=progress,
                 should_stop=should_stop,
                 skip=played,
+                ai_flat_mc=uses_flat_mc(run.ai_version),
             )
             run.seat_note = res.seat_note
             save_final_stats(s, run)

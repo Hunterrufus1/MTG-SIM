@@ -207,3 +207,20 @@ def test_unhandled_error_is_json(env: Env, monkeypatch: pytest.MonkeyPatch) -> N
     assert r.status_code == 500
     assert r.headers["content-type"].startswith("application/json")
     assert f"/runs/{run['id']}/stats" in r.json()["detail"]
+
+
+def test_look_ahead_option_reaches_the_engine(env: Env) -> None:
+    c = env.sign_in()
+    ids = make_decks(c)
+    plain = start(c, ids, games=10).json()
+    assert plain["look_ahead"] is False and not plain["ai_version"].endswith("+mc")
+    deep = start(c, ids, games=10, look_ahead=True).json()
+    assert deep["look_ahead"] is True and deep["ai_version"].endswith("+mc")
+
+    pool = GamePool()
+    assert play(env, deep["id"], pool) == "finished"
+    assert pool.requests and all(r["rules"]["ai_flat_mc"] is True for r in pool.requests)
+    off = GamePool()
+    assert play(env, plain["id"], off) == "finished"
+    assert all(r["rules"]["ai_flat_mc"] is False for r in off.requests)
+    assert c.get(f"/runs/{deep['id']}").json()["look_ahead"] is True

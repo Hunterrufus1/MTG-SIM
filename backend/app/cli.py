@@ -1,6 +1,7 @@
 """mtgsim command line.
 
 mtgsim run --decks a.txt b.txt c.txt d.txt --games 100 --rules standard
+mtgsim benchmark [--games 200] [--mc] [--compare data/benchmarks/x.json]
 mtgsim puzzles [--dir data/puzzles]
 mtgsim cards sync [--file oracle-cards.jsonl] [--aliases-file unique-artwork.jsonl]
 mtgsim api | mtgsim worker | mtgsim vapid
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from app.decks.parser import ParsedDeck, parse_decklist
+from app.runs.benchmark import GAMES, SEED
 from app.runs.rules import Rules, custom, preset
 
 
@@ -206,6 +208,47 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0 if not rep["failed_games"] else 1
 
 
+def cmd_benchmark(args: argparse.Namespace) -> int:
+    from app.engine.bridge import BridgeConfig, BridgePool
+    from app.runs import benchmark
+    from app.runs.batch import ai_version, run_batch
+
+    decks = _load_decks([str(p) for p in benchmark.pod_paths(Path(args.decks_dir))])
+    rules = preset("standard", "4p")
+    version = ai_version(args.mc)
+    out = Path(args.out or f"runs/benchmark-{version}")
+    workers = args.workers or max(1, min(len(os.sched_getaffinity(0)), args.games))
+    print(f"Benchmark {version}: {args.games} games, seed {args.seed}, {workers} worker(s). Output: {out}")
+
+    def progress(done: int, total: int, rec: Any) -> None:
+        status = "ok" if rec.result else f"FAILED: {rec.error}"
+        print(f"  game {done}/{total} ({rec.index}) {status}", file=sys.stderr)
+
+    out.mkdir(parents=True, exist_ok=True)
+    with BridgePool(BridgeConfig.from_env(), workers, stderr_dir=out) as pool:
+        res = run_batch(pool, decks, rules, args.games, args.seed, out, progress=progress, ai_flat_mc=args.mc)
+    games = [
+        {"seat_order": r.seat_order, "result": r.result, "blunders": r.blunders, "plans": r.plans}
+        for r in res.finished
+        if r.blunders is not None
+    ]
+    summary = benchmark.summarize([d.name for d in decks], games, version, args.seed, args.mc)
+    summary["failed_games"] = len(res.records) - len(res.finished)
+    summary["wall_seconds"] = round(res.wall_seconds)
+    summary["workers"] = workers
+    path = Path(args.json or out / "benchmark.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(summary, indent=2) + "\n")
+    print(f"\nBlunders per 100 turns: {summary['overall']['total_per_100_turns']}")
+    for d in summary["decks"]:
+        print(f"  {d['deck']:<10} {d['archetype']:<9} {d['total_per_100_turns']}  win {d['win_rate']}")
+    print(f"Seconds per game: {summary['seconds_per_game']}. Summary: {path}")
+    if args.compare:
+        old = json.loads(Path(args.compare).read_text())
+        print("\n" + "\n".join(benchmark.compare(old, summary)))
+    return 0 if not summary["failed_games"] else 1
+
+
 def cmd_puzzles(args: argparse.Namespace) -> int:
     from app.engine.bridge import Bridge, BridgeConfig
     from app.puzzles.harness import load_puzzles, run_puzzle
@@ -326,6 +369,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     run.add_argument("--force", action="store_true", help="run even if deck validation fails")
     run.add_argument("--cards-shown", type=int, default=5, help="best and worst cards to print per deck")
     run.set_defaults(func=cmd_run)
+
+    bench = sub.add_parser("benchmark", help="play the fixed AI benchmark pod and summarise blunders")
+    bench.add_argument("--games", type=int, default=GAMES)
+    bench.add_argument("--seed", type=int, default=SEED)
+    bench.add_argument("--mc", action="store_true", help="turn on Forge's Monte Carlo look-ahead")
+    bench.add_argument("--decks-dir", default="../data/decks")
+    bench.add_argument("--workers", type=int)
+    bench.add_argument("--out", help="run folder (default runs/benchmark-<ai version>)")
+    bench.add_argument("--json", help="where to write the summary (default <out>/benchmark.json)")
+    bench.add_argument("--compare", help="an earlier summary to compare against")
+    bench.set_defaults(func=cmd_benchmark)
 
     pz = sub.add_parser("puzzles", help="run the AI puzzle suite")
     pz.add_argument("--dir", default="data/puzzles")

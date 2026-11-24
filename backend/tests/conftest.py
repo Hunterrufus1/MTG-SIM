@@ -26,6 +26,7 @@ class GamePool:
         self.winner_seat = winner_seat
         self.on_game = on_game
         self.played = 0
+        self.requests: list[dict[str, Any]] = []
         self.aborted = False
 
     def abort(self) -> None:
@@ -35,6 +36,7 @@ class GamePool:
         self, requests: Iterable[dict[str, Any]], on_event: Callable[[dict[str, Any]], Any] | None = None
     ) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
         for req in requests:
+            self.requests.append(req)
             sink = on_event(req) if on_event else None
             order = req["seat_order"]
             n = len(order)
