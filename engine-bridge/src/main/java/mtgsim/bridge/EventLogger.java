@@ -172,6 +172,10 @@ public final class EventLogger {
             boolean spell = e.sa().isSpell();
             ObjectNode n = base(spell ? "spell_cast" : "ability_activated");
             n.set("source", card(host));
+            // who cast it: not always the card's owner (Tinybones, stolen creatures, cards cast from exile)
+            if (e.si() != null && e.si().getActivatingPlayer() != null) {
+                n.put("seat", seat(e.si().getActivatingPlayer()));
+            }
             n.put("text", e.sa().getDescription());
             if (e.targetDescription() != null && !e.targetDescription().isEmpty()) {
                 n.put("targets", e.targetDescription());

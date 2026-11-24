@@ -73,7 +73,15 @@ def card_usage(events: Iterable[dict[str, Any]], commanders: Sequence[Sequence[s
         elif kind == "spell_cast":
             src = ev.get("source", {})
             owner = src.get("owner")
-            if owner is not None and _countable(src) and not skip(int(owner), str(src["card"])):
+            # a card counts as cast for its own deck only when its owner cast it, not an opponent
+            # casting it from exile (Tinybones) or a copy they took. Older logs have no caster seat.
+            caster = ev.get("seat", owner)
+            if (
+                owner is not None
+                and caster == owner
+                and _countable(src)
+                and not skip(int(owner), str(src["card"]))
+            ):
                 usage.cast.setdefault(int(owner), set()).add(str(src["card"]))
     return usage
 

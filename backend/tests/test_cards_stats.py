@@ -28,6 +28,17 @@ def test_usage_counts_kept_hand_and_later_draws() -> None:
     assert u.cast[0] == {"Llanowar Elves"}
 
 
+def test_usage_skips_a_card_an_opponent_cast() -> None:
+    """Seat 1 casting seat 0's card from exile (Tinybones) isn't a cast for seat 0's deck (KI-20)."""
+    events = [
+        {"type": "turn_start", "seat": 1},
+        {"type": "spell_cast", "seat": 1, "source": c("Authority of the Consuls", 0, 7)},
+        {"type": "spell_cast", "seat": 0, "source": c("Sol Ring", 0, 1)},
+    ]
+    u = card_usage(events, commanders=[[], []])
+    assert u.cast == {0: {"Sol Ring"}}
+
+
 def game(i: int, order: tuple[int, ...], winner: int | None) -> GameSummary:
     players = tuple(
         PlayerSummary(slot=s, seat=k, mulligans=0, won=s == winner, final_life=0) for k, s in enumerate(order)

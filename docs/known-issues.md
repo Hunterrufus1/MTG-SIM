@@ -153,6 +153,14 @@ unhandled errors with JSON). The server-side cause is still being traced from th
 
 ## Fixed
 
+### KI-F12 · Sim · play log names a card's owner as the caster (Tinybones looked like the owner casting from exile)
+Found and fixed 2026-11-24, Phase 3. Tinybones, Bauble Burglar exiled Tap's discarded Authority of the
+Consuls, and the log then read "Tap casts Authority of the Consuls". Forge's script is right (only
+Tinybones' controller may cast it, on their turn); the bridge's `spell_cast` event had no caster, so the play
+log used the card's owner. The bridge now adds `seat` (the activating player) to `spell_cast` and
+`ability_activated`; the play log uses it (falling back to the owner for older logs), and card stats count a
+cast for a deck only when its owner cast it. PR 17.
+
 ### KI-F1 · Forge AI · nondeterministic attacker order
 Found and fixed 2026-11-23, Phase 1. `AiAttackController` checked forced attackers on a thread pool,
 so in 1 of 5 replays the attacker order differed. Fixed by `forge/patches/0002-deterministic-forced-attackers.patch`.

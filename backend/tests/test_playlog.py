@@ -120,6 +120,32 @@ def test_public_log_reads_like_a_game() -> None:
     assert log["turns"][1]["life"] == [40, 40] and log["turns"][1]["active"] == 0
 
 
+def test_caster_is_who_cast_it_not_the_owner() -> None:
+    """Tinybones lets seat 1 cast seat 0's exiled card: the log names seat 1 (KI-20)."""
+    events = [
+        {"type": "game_start", "turn": 0, "starting_seat": 1, "state": {"life": [40, 40]}},
+        {"type": "turn_start", "turn": 1, "seat": 1, "state": {"life": [40, 40]}},
+        {
+            "type": "spell_cast",
+            "turn": 1,
+            "seat": 1,
+            "source": card("Authority of the Consuls", 0),
+            "text": "",
+        },
+        {"type": "ability_activated", "turn": 1, "seat": 1, "source": card("Stolen Bear", 0), "text": ""},
+        # older logs have no caster seat: fall back to the owner
+        {"type": "spell_cast", "turn": 1, "source": card("Llanowar Elves", 0), "text": ""},
+    ]
+    assert lines(public_log(events, NAMES))[-3:] == [
+        "Dragons casts Authority of the Consuls",
+        "Stolen Bear uses an ability",
+        "Elves casts Llanowar Elves",
+    ]
+    log = public_log(events, NAMES)
+    seats = [ln.get("seat") for t in log["turns"] for ln in t["lines"]][-3:]
+    assert seats == [1, 1, 0]
+
+
 def test_public_log_never_names_hidden_cards() -> None:
     out = json.dumps(public_log(EVENTS, NAMES))
     assert HIDDEN not in out
