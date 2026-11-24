@@ -1,0 +1,118 @@
+# Known issues
+
+A running list of the bugs, bad AI plays and gaps we find while building the simulator. Add an entry as
+soon as something turns up, and move it to **Fixed** with the commit or PR when it's resolved. Forge
+behaviour that is by design (not a bug) goes in `docs/forge-notes.md` instead. That file can link here.
+
+Each entry has an id, an area, the date and phase it was found in, and its status. The areas are
+Scryfall, Forge AI, Forge engine, Sim (bridge and backend), Stats, and Build/CI.
+
+## Open
+
+### KI-1 · Forge AI · misses lethal in 4-player puzzles
+Found 2026-11-23, Phase 1. `lethal-04-pick-the-open-player`: only seat 2 is low and has no blockers,
+and the AI doesn't send its whole team at them. It's listed as a known failure in
+`data/puzzles/baseline.json`. To fix in Phase 4 (deck-aware AI).
+
+### KI-2 · Forge AI · taps out instead of holding up a counter
+Found 2026-11-23, Phase 1. `hold-up-02-dont-tap-out`: the AI is on 5 life against an open red player
+with cards in hand. It casts the Ogre and taps below Counterspell, then dies to Lava Axe. It's a
+known failure in the baseline. To fix in Phase 4.
+
+### KI-3 · Forge AI · doesn't bounce a lethal flier on the opponent's turn
+Found 2026-11-23, Phase 1. `must-answer-03-bounce-the-flier`: Serra Angel hits for exactly lethal, our
+Bears can't block it, and the AI holds Unsummon instead of using it. It's a known failure in the
+baseline. To fix in Phase 4.
+
+### KI-4 · Forge AI · heuristic blunder rate is high and differs by deck
+Found 2026-11-24, Phase 1 (100 four-player games). The heuristic blunder rates per 100 turns were:
+
+| Deck | Blunders per 100 turns |
+|---|---|
+| elves | 21.4 |
+| wizards | 27.8 |
+| dragons | 12.7 |
+| deathtoll | 26.9 |
+
+The breakdown by type:
+
+| Blunder type | Per 100 turns, by deck |
+|---|---|
+| unused mana | 9.0 to 19.4 |
+| bad attack | 1.5 to 11.9 |
+| missed lethal | 0.2 to 0.6 |
+
+The detector is a heuristic, so some of these aren't real mistakes. A deck the AI plays badly will
+look weaker than it is. This is a baseline for Phase 4. Next step: sample flagged turns by hand to
+measure the detector's false-positive rate.
+
+### KI-5 · Forge AI · wall-clock deadlines in AI decisions
+Found 2026-11-23, Phase 0. `AiController` and `AvailableActions` use `System.nanoTime()` deadlines
+for some decisions, and `Game.AI_TIMEOUT` defaults to 5 s. On a loaded machine, a decision can time
+out differently, so the same seed can play a different game. **Mitigated:** the bridge sets
+`AI_TIMEOUT` to 60 s, and 20 of 20 seeded replays matched. It isn't eliminated, though. A very slow
+host, or many workers per core, could still diverge. A full fix would patch those deadlines to count
+actions instead of time.
+
+### KI-6 · Scryfall · sync never run against the live API
+Found 2026-11-23, Phase 1. The build sandbox can't reach `api.scryfall.com`, so `mtgsim cards sync`
+has only been tested with fixture files. The Scryfall bulk-data format, Duel Commander legality
+(Scryfall `duel`), and names that differ between Forge and Scryfall (split, adventure and MDFC cards,
+accents) are unchecked against real data. To do: run a real sync, then validate the four sample decks.
+
+### KI-7 · Stats · card win rate is biased by game length
+Found 2026-11-23, Phase 1. Longer games draw more cards, so in decks that win long games every card
+looks a little better. In decks that win fast, every card looks a little worse. The `delta` column
+(drawn minus not drawn) removes the deck's overall rate but not all of the length effect. It's
+documented in `docs/stats-spec.md`. A possible fix is to compare per draw or to stratify by game
+length.
+
+### KI-8 · Stats · "who eliminated whom" is approximate
+Found 2026-11-23, Phase 1. The stat credits the controller of the last damage source to hit the
+player. Life loss without damage (drain), poison and alternate wins aren't attributed yet.
+
+### KI-9 · Stats · combo wins are not identified
+Found 2026-11-23, Phase 1. Forge's `LifeReachedZero` covers both combat and drain, so wins are only
+split into combat and noncombat (from the last life loss). Combo detection waits for Commander
+Spellbook in Phase 4.
+
+### KI-10 · Forge AI · commander plan still assumes 21 commander damage
+Found 2026-11-23, Phase 1. Our patch makes the loss threshold configurable, and the AI's lethal check
+uses it. Forge's `CommanderPlan` still weights commander damage against 21. That's harmless at the
+default, but with a custom threshold the AI under- or over-values commander attacks.
+
+### KI-11 · Sim · stopped games count as draws
+Found 2026-11-23, Phase 1. A game ended by the turn cap, `max_seconds` (600 s), the event limit or a
+bridge error counts as a draw. The `end_reason` field in the report tells these apart, but a slow host
+could turn real games into timeout "draws". In the first 100-game run all 100 games ended in a win.
+
+## Fixed
+
+### KI-F1 · Forge AI · nondeterministic attacker order
+Found and fixed 2026-11-23, Phase 1. `AiAttackController` checked forced attackers on a thread pool,
+so in 1 of 5 replays the attacker order differed. Fixed by `forge/patches/0002-deterministic-forced-attackers.patch`.
+
+### KI-F2 · Forge engine · puzzle state applied asynchronously
+Found and fixed 2026-11-23, Phase 1. Forge runs state changes inline only on threads named `Game...`,
+so the bridge's puzzle setup raced the game. Fixed by naming all bridge threads `Game mtgsim ...`.
+
+### KI-F3 · Forge engine · blockers event lists unblocked attackers as self-blocks
+Found and fixed 2026-11-23, Phase 1. `GameEventBlockersDeclared` maps an unblocked attacker to
+itself. The event logger now drops those.
+
+### KI-F4 · Sim · turn-capped games could report a winner
+Found and fixed 2026-11-23, Phase 1. A game the bridge stopped could still report a winner. Now any
+bridge-ended game is a draw.
+
+### KI-F5 · Sim · Forge "+" foil marker in card names
+Found and fixed 2026-11-23, Phase 1. Converted precon lists carried a trailing `+`, so names didn't
+match. The parser now strips it.
+
+### KI-F6 · Build/CI · `app/runs` package missing from git
+Found and fixed 2026-11-24, Phase 1. The `runs/` ignore rule, meant for batch output, also matched
+`backend/app/runs/`, so CI couldn't import it. The rule is now anchored to `/runs/` and
+`/backend/runs/` (PR #3, merged).
+
+### KI-F7 · Build/CI · Forge poms unresolvable outside Forge's build
+Found and fixed 2026-11-23, Phase 1. Forge's installed poms keep a literal `${revision}`.
+`scripts/build-forge.sh` rewrites them.
