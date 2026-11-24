@@ -30,6 +30,7 @@ docker compose up -d postgres redis mailpit  # card sync, API and workers
 
 ## Run
 - Batch: `mtgsim run --decks a.txt b.txt c.txt d.txt --games 100 --rules standard [--seed N] [--workers N] [--set commander_damage=0]`. Writes `runs/run-<seed>/` (run.json, results.jsonl, games/*.jsonl.gz, report.json).
+- Benchmark: `mtgsim benchmark [--games 200] [--mc] [--compare data/benchmarks/<old>.json]` plays the fixed pod (four sample decks, fixed seed, standard rules) and writes blunders per 100 turns per deck and per Forge archetype plus seconds per game. Judge every AI change against the baselines in `data/benchmarks/`.
 - Puzzles: `mtgsim puzzles --dir ../data/puzzles --baseline ../data/puzzles/baseline.json`.
 - Cards: `MTGSIM_DATABASE_URL=postgresql+psycopg://mtgsim:mtgsim@localhost:5432/mtgsim mtgsim cards sync` (downloads Scryfall oracle cards, `--file` to use a local copy, then the unique-artwork file for renamed printings such as Secret Lair, `--aliases-file` / `--no-aliases`). Deck names are rewritten to oracle names on parse and save. Then `run` validates banned list and colour identity.
 - Migrations: `cd backend && alembic upgrade head`.

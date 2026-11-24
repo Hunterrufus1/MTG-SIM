@@ -93,3 +93,16 @@ Recommendation: run a **pinned Forge fork** with a small patch adding `commander
 - **Puzzles** use Forge's `GameState` text format with `p0..p3` keys, so 4-player puzzles work. The harness applies it through `Match.startGame(game, hook)`.
 - **Win type** isn't in Forge's outcome: `LifeReachedZero` covers both combat and drain. The bridge records whether each player's last life loss was combat damage; the backend calls the win `combat` or `noncombat`. Combo detection proper waits for Commander Spellbook (Phase 4).
 - **Who eliminated whom** is approximated by the controller of the last damage source to hit the player. Life loss without damage (drain) and poison aren't attributed yet.
+
+## Phase 4 findings (deck-aware AI)
+
+The plan assumed Forge's AI plays every deck the same way. The pinned Forge already reads decks:
+
+- **`DeckPlan`** (`forge.ai.simulation`) classifies each deck as one of AGGRO, BURN, CONTROL, COMBO, RAMP, LANDS or MIDRANGE. The AI profile property `FLAT_MC_DECK_PLAN` is `auto` by default, or an archetype name to force it. `AiController.deckPlan(Player)` caches the result.
+- **`CommanderPlan`** adds commander strategies (VOLTRON, TOKENS, ARISTOCRATS, SPELLSLINGER, COUNTERS, LANDFALL, GRAVEYARD, ARTIFACTS, TRIBAL, STAX) and known two-card combos from `res/ai/commander-bracket-combos.txt` and `ai-commander-combos.txt`.
+- **`ComboPlan` / `ComboCatalog`** read `res/ai/ai-combos.txt`; **`AntiCombo`** aims removal at combos it can see on other boards.
+- **Smart mulligans** (`OpeningHand`) are on: `FLAT_MC_MULLIGAN` defaults to true.
+- **Threat choice**: `AiAttackController.choosePreferredDefenderPlayer` scores opponents by `evaluateBoardPosition` plus a low-life bonus. Commander damage is a TODO there.
+- **Monte Carlo look-ahead was off in every run so far.** `Game.AI_FLAT_MONTE_CARLO` defaults to false and the bridge never set it. The `ai_flat_mc` rule (bridge) and `mtgsim benchmark --mc` turn it on; such runs get `+mc` on their `ai_version`.
+- The bridge now logs a `deck_plan` event per seat right after `game_start` (archetype, strategies, combos). It only reads the cached plan, so games are unchanged: seed 7, 4 games gave identical results before and after, with 4 more events each.
+- In the benchmark pod Forge sees elves and deathtoll as RAMP and dragons and wizards as AGGRO. No control or combo deck is in the pod, so per-archetype numbers cover only those two.

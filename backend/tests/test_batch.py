@@ -87,4 +87,5 @@ def test_batch_writes_reproducible_run(tmp_path: Path) -> None:
         "commander_damage": 21,
         "first_mulligan_free": True,
         "turn_cap": 25,
+        "ai_flat_mc": False,
     }
