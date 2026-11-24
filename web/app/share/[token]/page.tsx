@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api, type Report, type Run } from "@/lib/api";
 import { ReportView } from "@/components/report";
 import { ErrorNote, PageTitle } from "@/components/ui";
+import { GameList } from "@/components/games";
 
 export default function SharedReport() {
   const { token } = useParams<{ token: string }>();
@@ -22,6 +23,7 @@ export default function SharedReport() {
         {run.decks.map((d) => d.name).join(" vs ")}
       </PageTitle>
       <ReportView rep={stats} />
+      <GameList apiBase={`/share/${token}`} linkBase={`/share/${token}`} decks={run.decks} />
     </div>
   );
 }

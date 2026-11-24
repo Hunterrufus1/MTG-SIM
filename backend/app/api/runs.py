@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -17,6 +18,7 @@ from app.api.deps import DB, Cards, Cfg, CurrentUser, new_token
 from app.models import Game, Run, RunDeck, RunStats, ShareLink, User
 from app.models.base import utcnow
 from app.runs.batch import AI_VERSION
+from app.runs.playlog import public_log, read_events
 from app.runs.rules import preset
 from app.runs.store import build_report, deck_from_snapshot
 
@@ -214,10 +216,8 @@ def get_stats(run_id: int, db: DB, user: CurrentUser) -> dict[str, Any]:
     return {"run": run_out(run), "stats": run_stats(db, run)}
 
 
-@router.get("/runs/{run_id}/games")
-def list_games(run_id: int, db: DB, user: CurrentUser, limit: int = 100, offset: int = 0) -> dict[str, Any]:
-    """Game summaries. Full event logs (which include hands) stay on the server until replays in Phase 3."""
-    run = own_run(db, user, run_id)
+def game_summaries(db: Session, run: Run, limit: int, offset: int) -> dict[str, Any]:
+    """Game summaries. Raw event logs (which include hands) never leave the server; see ``game_log``."""
     games = db.scalars(
         select(Game).where(Game.run_id == run.id).order_by(Game.index).limit(min(limit, 500)).offset(offset)
     ).all()
@@ -238,6 +238,43 @@ def list_games(run_id: int, db: DB, user: CurrentUser, limit: int = 100, offset:
             for g in games
         ],
     }
+
+
+@router.get("/runs/{run_id}/games")
+def list_games(run_id: int, db: DB, user: CurrentUser, limit: int = 100, offset: int = 0) -> dict[str, Any]:
+    return game_summaries(db, own_run(db, user, run_id), limit, offset)
+
+
+def game_log(db: Session, run: Run, index: int) -> dict[str, Any]:
+    """One game's public play log: only what every player at the table saw (no hands, no draws named)."""
+    g = db.scalar(select(Game).where(Game.run_id == run.id, Game.index == index))
+    if g is None:
+        raise HTTPException(404, "no such game")
+    names_by_slot = {rd.slot: rd.name for rd in run.decks}
+    names = [names_by_slot.get(slot, f"deck {slot + 1}") for slot in g.seat_order]
+    out: dict[str, Any] = {
+        "index": g.index,
+        "seats": [
+            {"seat": i, "slot": slot, "name": n}
+            for i, (slot, n) in enumerate(zip(g.seat_order, names, strict=True))
+        ],
+        "winner_slot": g.winner_slot,
+        "win_turn": g.win_turn,
+        "win_type": g.win_type,
+        "end_reason": g.end_reason,
+        "turns": [],
+        "available": False,
+    }
+    path = Path(g.log_uri) if g.log_uri else None
+    if path is None or not path.is_file():
+        return out
+    out.update(public_log(read_events(path), names), available=True)
+    return out
+
+
+@router.get("/runs/{run_id}/games/{index}/log")
+def get_game_log(run_id: int, index: int, db: DB, user: CurrentUser) -> dict[str, Any]:
+    return game_log(db, own_run(db, user, run_id), index)
 
 
 @router.post("/runs/{run_id}/share")
@@ -263,7 +300,7 @@ def unshare_run(run_id: int, db: DB, user: CurrentUser) -> None:
 
 @router.get("/share/{token}")
 def shared(token: str, db: DB) -> dict[str, Any]:
-    """A read-only report. No account details, seeds of other runs or game logs."""
+    """A read-only report. No account details or seeds of other runs; game logs only in public form."""
     link = db.scalar(select(ShareLink).where(ShareLink.token == token, ShareLink.revoked_at.is_(None)))
     if link is None:
         raise HTTPException(404, "this link doesn't exist or was turned off")
@@ -273,3 +310,24 @@ def shared(token: str, db: DB) -> dict[str, Any]:
     out = run_out(run)
     out.pop("error", None)
     return {"run": out, "stats": run_stats(db, run)}
+
+
+def shared_run(db: Session, token: str) -> Run:
+    link = db.scalar(select(ShareLink).where(ShareLink.token == token, ShareLink.revoked_at.is_(None)))
+    run = db.get(Run, link.run_id) if link is not None else None
+    if run is None:
+        raise HTTPException(404, "this link doesn't exist or was turned off")
+    return run
+
+
+@router.get("/share/{token}/games")
+def list_shared_games(token: str, db: DB, limit: int = 100, offset: int = 0) -> dict[str, Any]:
+    out = game_summaries(db, shared_run(db, token), limit, offset)
+    for g in out["games"]:
+        g.pop("error", None)
+    return out
+
+
+@router.get("/share/{token}/games/{index}/log")
+def get_shared_game_log(token: str, index: int, db: DB) -> dict[str, Any]:
+    return game_log(db, shared_run(db, token), index)
