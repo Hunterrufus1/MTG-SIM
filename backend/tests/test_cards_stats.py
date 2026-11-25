@@ -89,3 +89,13 @@ def test_card_impact_verdicts_and_badges() -> None:
     assert by["Maybe"]["verdict"] == "unclear" and by["Maybe"]["reliability"] == "little"
     assert "Rare" not in by  # cast in fewer than 5 games
     assert [x["card"] for x in card_impact(rows, deck_rate=0.5)][0] == "Bolt"
+
+
+def test_card_impact_of_a_deck_that_never_won_is_unclear() -> None:
+    from app.stats.cards import CardRow
+    from app.stats.core import wilson
+
+    r = wilson(0, 6)
+    row = CardRow("Beast Whisperer", 6, 0, r, wilson(0, 4), 0.0, 6, r, True)
+    (x,) = card_impact([row], deck_rate=0.0)
+    assert x["low"] == 0.0 and x["verdict"] == "unclear"

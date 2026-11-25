@@ -153,7 +153,8 @@ def card_impact(
     for r in rows:
         if r.games_cast < min_games:
             continue
-        low, high = r.rate_cast.low - deck_rate, r.rate_cast.high - deck_rate
+        # rounded so float noise (a 0 win rate's interval starting at 1e-17) can't make a verdict
+        low, high = round(r.rate_cast.low - deck_rate, 6), round(r.rate_cast.high - deck_rate, 6)
         out.append(
             {
                 "card": r.card,

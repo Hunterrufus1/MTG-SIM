@@ -246,7 +246,8 @@ const RELIABILITY: Record<string, { label: string; text: string }> = {
 };
 
 function pts(x: number): string {
-  return `${x > 0 ? "+" : ""}${(100 * x).toFixed(1)}`;
+  const v = (100 * x).toFixed(1);
+  return v === "0.0" || v === "-0.0" ? "0.0" : `${x > 0 ? "+" : ""}${v}`;
 }
 
 function ImpactTable({ rows }: { rows: CardImpact[] }) {
@@ -263,7 +264,7 @@ function ImpactTable({ rows }: { rows: CardImpact[] }) {
             checked={showAll}
             onChange={(e) => setShowAll(e.target.checked)}
           />
-          Show {hidden} cards cast in fewer than 30 games
+          Show {hidden} {hidden === 1 ? "card" : "cards"} cast in fewer than 30 games
         </label>
       )}
       {shown.length === 0 ? (
