@@ -26,7 +26,14 @@ def base() -> dict:
 
 
 def test_bad_puzzles_are_rejected() -> None:
-    for broken in ({"category": "nope"}, {"accept": []}, {"accept": [{"wins": True}]}, {"seat": 5}):
+    for broken in (
+        {"category": "nope"},
+        {"accept": []},
+        {"accept": [{"wins": True}]},
+        {"seat": 5},
+        {"rules": {"turn_cap": 3}},
+        {"rules": ["ai_spell_timing"]},
+    ):
         with pytest.raises(PuzzleError):
             parse_puzzle({**base(), **broken})
 
@@ -61,3 +68,9 @@ def test_evaluate_checks() -> None:
     pz3 = parse_puzzle({**base(), "accept": [{"survives": True}]})
     assert evaluate(pz3, result({}, {})).passed
     assert not evaluate(pz3, result({"lost": True}, {})).passed
+
+
+def test_rules_go_to_the_bridge() -> None:
+    assert "rules" not in parse_puzzle(base()).to_bridge()
+    pz = parse_puzzle({**base(), "rules": {"ai_spell_timing": True}})
+    assert pz.to_bridge()["rules"] == {"ai_spell_timing": True}

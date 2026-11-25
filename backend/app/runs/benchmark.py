@@ -64,6 +64,8 @@ def summarize(
     turns = [0] * slots
     counts = [Counter[str]() for _ in range(slots)]
     wins = [0] * slots
+    mulls = [0] * slots
+    seen = [0] * slots
     # one-seat look-ahead runs: games and wins of each deck with the look-ahead and without it
     mc_games = [0] * slots
     mc_wins = [0] * slots
@@ -84,6 +86,10 @@ def summarize(
         else:
             wins[int(res["winner_slot"])] += 1
         looked = {int(p["slot"]) for p in res.get("players", []) if p.get("look_ahead")}
+        for p in res.get("players", []):
+            if "mulligans" in p:
+                seen[int(p["slot"])] += 1
+                mulls[int(p["slot"])] += int(p["mulligans"])
         for slot in g["seat_order"]:
             won = res.get("winner_slot") == slot
             if slot in looked:
@@ -112,6 +118,7 @@ def summarize(
                 "archetype": archetypes[s].most_common(1)[0][0] if archetypes[s] else "unknown",
                 "strategies": sorted(k for k, v in strategies[s].items() if n and v >= n / 2),
                 "win_rate": round(wins[s] / n, 4) if n else None,
+                "mulligans_per_game": round(mulls[s] / seen[s], 2) if seen[s] else None,
                 **_rates(counts[s], turns[s]),
             }
         )
@@ -197,6 +204,11 @@ def compare(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
                 f"{d['deck']} ({d['archetype']}): "
                 + fmt(o["total_per_100_turns"], d["total_per_100_turns"])
                 + f", win rate {o['win_rate']} -> {d['win_rate']}"
+                + (
+                    f", mulligans {o['mulligans_per_game']} -> {d['mulligans_per_game']}"
+                    if o.get("mulligans_per_game") is not None and d.get("mulligans_per_game") is not None
+                    else ""
+                )
             )
     for a, r in new["archetypes"].items():
         o = old["archetypes"].get(a)

@@ -1,0 +1,255 @@
+From 4a132963ad816f66b2ca1958a5a50359e5a69308 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 25 Nov 2026 16:36:54 +0000
+Subject: [PATCH] mtg-sim: spell timing, sorcery-speed spells before
+ instant-speed interaction
+
+---
+ .../src/main/java/forge/ai/AiController.java  |   6 +
+ forge-ai/src/main/java/forge/ai/AiProps.java  |   2 +
+ .../main/java/forge/ai/ComputerUtilMana.java  |   5 +-
+ .../src/main/java/forge/ai/SpellTiming.java   | 156 ++++++++++++++++++
+ .../java/forge/ai/simulation/OpeningHand.java |   4 +-
+ 5 files changed, 170 insertions(+), 3 deletions(-)
+ create mode 100644 forge-ai/src/main/java/forge/ai/SpellTiming.java
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
+index 2c057df0..87a5f925 100644
+--- a/forge-ai/src/main/java/forge/ai/AiController.java
++++ b/forge-ai/src/main/java/forge/ai/AiController.java
+@@ -3261,6 +3261,9 @@ public class AiController {
+             reportSortFallback(all);
+         }
+         ComputerUtilAbility.putCastPayoffsFirst(all);
++        // mtg-sim: sorcery-speed spells before instant-speed interaction on the AI's own turn (see SpellTiming)
++        final SpellTiming.Turn timing = SpellTiming.enabled(player) ? SpellTiming.read(player) : null;
++        SpellTiming.order(timing, all);
+ 
+         // read on this thread, before the evaluation thread starts: the plan is fixed for the whole game
+         final ComboPlan combos = deckPlan(player).combos;
+@@ -3284,6 +3287,9 @@ public class AiController {
+                     if (skipCounter && sa.getApi() == ApiType.Counter) {
+                         continue;
+                     }
++                    if (SpellTiming.hold(timing, sa)) {
++                        continue; // mtg-sim: waits for the sorcery-speed spells, or keeps a counterspell's mana up
++                    }
+ 
+                     if (sa.getHostCard().hasKeyword(Keyword.STORM)
+                             && sa.getApi() != ApiType.Counter // AI would suck at trying to deliberately proc a Storm counterspell
+diff --git a/forge-ai/src/main/java/forge/ai/AiProps.java b/forge-ai/src/main/java/forge/ai/AiProps.java
+index 3a9e6fcb..34d6b4db 100644
+--- a/forge-ai/src/main/java/forge/ai/AiProps.java
++++ b/forge-ai/src/main/java/forge/ai/AiProps.java
+@@ -189,6 +189,8 @@ public enum AiProps {
+     THREAT_SCORING("false"),
+     /** mtg-sim: Commander opening hands kept by lands and a plan, not by the 60 card archetype rules. */
+     COMMANDER_MULLIGAN("false"),
++    /** mtg-sim: sorcery-speed spells first, instant-speed interaction kept for later (see {@link SpellTiming}). */
++    SPELL_TIMING("false"),
+     /** mtg-sim: add up every opponent's next attack before the AI's next turn (see ComputerUtil.predictNextCombatsRemainingLife). */
+     CRACK_BACK("false"),
+     /** Mulligan and bottom cards by the deck plan (see OpeningHand); also part of maximum strength. */
+diff --git a/forge-ai/src/main/java/forge/ai/ComputerUtilMana.java b/forge-ai/src/main/java/forge/ai/ComputerUtilMana.java
+index 7fc654cc..4dfb9366 100644
+--- a/forge-ai/src/main/java/forge/ai/ComputerUtilMana.java
++++ b/forge-ai/src/main/java/forge/ai/ComputerUtilMana.java
+@@ -1682,7 +1682,10 @@ public class ComputerUtilMana {
+             return false;
+         }
+ 
+-        if (curPhase == PhaseType.MAIN2 || curPhase == PhaseType.CLEANUP) {
++        if (curPhase == PhaseType.MAIN2 || curPhase == PhaseType.CLEANUP
++                // mtg-sim: a reservation for the AI's own Main 2 ends with its turn; when the spell it was for is never
++                // cast, the lands stayed reserved through the opponents' turns and the AI could not pay for its counterspell
++                || SpellTiming.enabled(ai) && !ai.getGame().getPhaseHandler().isPlayerTurn(ai)) {
+             AiCardMemory.clearMemorySet(ai, AiCardMemory.MemorySet.HELD_MANA_SOURCES_FOR_MAIN2);
+         } else if (AiCardMemory.isRememberedCard(ai, sourceCard, AiCardMemory.MemorySet.HELD_MANA_SOURCES_FOR_MAIN2)) {
+             // mana source is held elsewhere for a Main 2 spell
+diff --git a/forge-ai/src/main/java/forge/ai/SpellTiming.java b/forge-ai/src/main/java/forge/ai/SpellTiming.java
+new file mode 100644
+index 00000000..ba230c51
+--- /dev/null
++++ b/forge-ai/src/main/java/forge/ai/SpellTiming.java
+@@ -0,0 +1,156 @@
++package forge.ai;
++
++import java.util.ArrayList;
++import java.util.List;
++
++import forge.game.Game;
++import forge.game.ability.ApiType;
++import forge.game.card.Card;
++import forge.game.keyword.Keyword;
++import forge.game.phase.PhaseHandler;
++import forge.game.phase.PhaseType;
++import forge.game.player.Player;
++import forge.game.spellability.SpellAbility;
++import forge.game.zone.ZoneType;
++
++/**
++ * mtg-sim: when a deck full of instants spends its mana. Forge's AI casts instant-speed removal and card draw on its own
++ * turn as soon as it likes a target, often before combat, and keeps its creatures for the second main phase, so a
++ * spell-heavy deck spent its mana on a removal spell and then had nothing left for the creature it meant to cast.
++ * With {@link AiProps#SPELL_TIMING} on:
++ * <ul>
++ * <li>on its own turn the AI spends its mana on sorcery-speed spells first: instant-speed interaction (removal, bounce,
++ * burn, edicts, card draw) waits while a sorcery-speed spell of the hand or command zone is affordable, and is cast
++ * after it or on an opponent's turn, when there is more to answer;</li>
++ * <li>with a counterspell in hand it does not tap below the counterspell's cost for a sorcery-speed spell, except its
++ * commander, a mana rock or dork, or a land search: those are how it gets more mana.</li>
++ * </ul>
++ */
++public final class SpellTiming {
++    private SpellTiming() {
++    }
++
++    public static boolean enabled(final Player ai) {
++        return AiProfileUtil.getBoolProperty(ai, AiProps.SPELL_TIMING);
++    }
++
++    /** What the AI's hand and mana look like at this priority, worked out once for the list of plays. */
++    public static final class Turn {
++        final int mana;
++        final boolean sorceryCastable;
++        final int cheapestCounter;
++
++        Turn(final int mana, final boolean sorceryCastable, final int cheapestCounter) {
++            this.mana = mana;
++            this.sorceryCastable = sorceryCastable;
++            this.cheapestCounter = cheapestCounter;
++        }
++    }
++
++    /** Null when nothing is held at this priority: not the AI's own turn before its end step, or a spell on the stack. */
++    public static Turn read(final Player ai) {
++        final Game game = ai.getGame();
++        final PhaseHandler ph = game.getPhaseHandler();
++        if (!ph.isPlayerTurn(ai) || ph.getPhase() == null || ph.getPhase().isAfter(PhaseType.MAIN2)
++                || !game.getStack().isEmpty()) {
++            return null;
++        }
++        final int mana = ComputerUtilMana.getAvailableManaEstimate(ai, false);
++        boolean sorcery = false;
++        int counter = Integer.MAX_VALUE;
++        // the hand and the command zone, not only what can be cast at this moment: in combat the creature of the
++        // second main phase is not among the plays, and it is what the mana is kept for
++        final List<Card> cards = new ArrayList<>(ai.getCardsIn(ZoneType.Hand));
++        cards.addAll(ai.getCardsIn(ZoneType.Command));
++        for (final Card c : cards) {
++            if (c.isLand() || c.getCMC() > mana) {
++                continue;
++            }
++            for (final SpellAbility sa : c.getSpellAbilities()) {
++                if (!sa.isSpell()) {
++                    continue;
++                }
++                if (sa.getApi() == ApiType.Counter) {
++                    counter = Math.min(counter, c.getCMC());
++                } else if (!sorcery && !instantSpeed(c)) {
++                    try {
++                        sa.setActivatingPlayer(ai);
++                        sorcery = ComputerUtilCost.canPayCost(sa, ai, false); // castable in a main phase still to come
++                    } catch (final RuntimeException e) {
++                        // not castable after all
++                    }
++                }
++            }
++        }
++        return new Turn(mana, sorcery, counter);
++    }
++
++    /** Sorcery-speed spells before the instant-speed interaction (a stable sort: the rest keeps Forge's order). */
++    public static void order(final Turn t, final List<SpellAbility> plays) {
++        if (t == null || !t.sorceryCastable) {
++            return;
++        }
++        final List<SpellAbility> later = new ArrayList<>();
++        plays.removeIf(sa -> isInteraction(sa) && later.add(sa));
++        plays.addAll(later);
++    }
++
++    /** Whether to pass on this play for now. */
++    public static boolean hold(final Turn t, final SpellAbility sa) {
++        if (t == null || !sa.isSpell() || sa.getHostCard() == null) {
++            return false;
++        }
++        if (t.sorceryCastable && isInteraction(sa)) {
++            return true; // the mana goes to the sorcery-speed spell first; this one can wait for an opponent's turn
++        }
++        final Card c = sa.getHostCard();
++        if (t.cheapestCounter != Integer.MAX_VALUE && sa.getApi() != ApiType.Counter && !instantSpeed(c)
++                && !c.isLand() && !c.isCommander() && !isRamp(c)) {
++            return t.mana - c.getCMC() < t.cheapestCounter; // keep the counterspell's mana up
++        }
++        return false;
++    }
++
++    static boolean instantSpeed(final Card c) {
++        return c.isInstant() || c.hasKeyword(Keyword.FLASH);
++    }
++
++    /** Instant-speed removal, bounce, burn, edicts and card draw: as good on an opponent's turn as on the AI's own. */
++    static boolean isInteraction(final SpellAbility sa) {
++        final Card c = sa.getHostCard();
++        if (!sa.isSpell() || c == null || !c.isInstant() || sa.getApi() == null) {
++            return false;
++        }
++        switch (sa.getApi()) {
++            case Destroy:
++            case DestroyAll:
++            case DealDamage:
++            case DamageAll:
++            case Sacrifice:
++            case Draw:
++            case Dig:
++            case Charm:
++                return true;
++            case ChangeZone:
++            case ChangeZoneAll:
++                // exile or bounce from the battlefield; a land search or reanimation is development, not interaction
++                return "Battlefield".equals(sa.getParam("Origin"));
++            default:
++                return false;
++        }
++    }
++
++    /** A mana rock or dork, or a spell that puts a land onto the battlefield. */
++    static boolean isRamp(final Card c) {
++        for (final SpellAbility sa : c.getSpellAbilities()) {
++            if (sa.getApi() == ApiType.Mana && sa.isAbility()) {
++                return true;
++            }
++            if (sa.getApi() == ApiType.ChangeZone && "Library".equals(sa.getParam("Origin"))
++                    && "Battlefield".equals(sa.getParam("Destination"))) {
++                return true;
++            }
++        }
++        return false;
++    }
++}
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/OpeningHand.java b/forge-ai/src/main/java/forge/ai/simulation/OpeningHand.java
+index 6646d92e..f062a6d5 100644
+--- a/forge-ai/src/main/java/forge/ai/simulation/OpeningHand.java
++++ b/forge-ai/src/main/java/forge/ai/simulation/OpeningHand.java
+@@ -753,7 +753,7 @@ public final class OpeningHand {
+      * when it has the lands for the first turns and a plan for them: a play of mana value 3 or less that its lands can
+      * cast, a mana rock or ramp spell, or a commander of mana value 4 or less in its colours.
+      */
+-    static final class CommanderHand {
++    public static final class CommanderHand {
+         private CommanderHand() {
+         }
+ 
+@@ -793,7 +793,7 @@ public final class OpeningHand {
+         }
+ 
+         /** The rule itself, on counts only: lands, castable ramp, castable plays of mana value 3 or less. */
+-        static boolean keeps(final int size, final int lands, final int ramp, final int plays, final boolean commanderSoon) {
++        public static boolean keeps(final int size, final int lands, final int ramp, final int plays, final boolean commanderSoon) {
+             if (size <= 4) {
+                 return true;
+             }
+-- 
+2.43.0
+

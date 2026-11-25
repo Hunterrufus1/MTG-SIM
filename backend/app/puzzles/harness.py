@@ -15,6 +15,8 @@ given number of turns, and passes when the final state meets any one accepted an
       p0life=20
       p0battlefield=Grizzly Bears;Hill Giant
       p1life=5
+    rules:                      # optional bridge rule overrides, e.g. an AI setting that is off by default
+      ai_spell_timing: true
     accept:
       - eliminated: [1]         # these seats lost
       - win: true               # the tested seat won
@@ -54,15 +56,19 @@ class Puzzle:
     accept: list[dict[str, Any]]
     seed: int = 1
     path: Path | None = field(default=None, compare=False)
+    rules: dict[str, Any] = field(default_factory=dict)
 
     def to_bridge(self) -> dict[str, Any]:
-        return {
+        req: dict[str, Any] = {
             "puzzle_id": self.id,
             "players": self.players,
             "state": self.state,
             "turns": self.turns,
             "seed": self.seed,
         }
+        if self.rules:
+            req["rules"] = dict(self.rules)
+        return req
 
 
 @dataclass(frozen=True)
@@ -94,6 +100,9 @@ def parse_puzzle(data: dict[str, Any], path: Path | None = None) -> Puzzle:
     seat = int(data.get("seat", 0))
     if not 0 <= seat < players:
         raise PuzzleError(f"{where}: seat out of range")
+    rules = data.get("rules", {})
+    if not isinstance(rules, dict) or not all(isinstance(k, str) and k.startswith("ai_") for k in rules):
+        raise PuzzleError(f"{where}: 'rules' must map AI rule names (ai_...) to values")
     return Puzzle(
         id=str(data["id"]),
         category=str(data["category"]),
@@ -105,6 +114,7 @@ def parse_puzzle(data: dict[str, Any], path: Path | None = None) -> Puzzle:
         accept=accept,
         seed=int(data.get("seed", 1)),
         path=path,
+        rules=rules,
     )
 
 

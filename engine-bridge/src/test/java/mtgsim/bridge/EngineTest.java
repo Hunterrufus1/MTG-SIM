@@ -301,6 +301,69 @@ class EngineTest {
     }
 
     @Test
+    void commanderHandRule() {
+        // size, lands, castable ramp, castable plays of mana value 3 or less, commander castable by turn 4
+        assertTrue(forge.ai.simulation.OpeningHand.CommanderHand.keeps(7, 3, 1, 1, false), "three lands and a rock");
+        assertTrue(forge.ai.simulation.OpeningHand.CommanderHand.keeps(7, 4, 0, 0, true), "four lands and a cheap commander");
+        assertFalse(forge.ai.simulation.OpeningHand.CommanderHand.keeps(7, 4, 0, 0, false), "four lands, nothing to cast");
+        assertTrue(forge.ai.simulation.OpeningHand.CommanderHand.keeps(7, 2, 1, 1, false), "two lands and a rock");
+        assertTrue(forge.ai.simulation.OpeningHand.CommanderHand.keeps(7, 2, 0, 2, false), "two lands and two cheap plays");
+        assertFalse(forge.ai.simulation.OpeningHand.CommanderHand.keeps(7, 2, 0, 1, true), "two lands, one play");
+        assertFalse(forge.ai.simulation.OpeningHand.CommanderHand.keeps(7, 1, 1, 3, true), "one land");
+        assertFalse(forge.ai.simulation.OpeningHand.CommanderHand.keeps(7, 6, 0, 1, true), "six lands");
+        assertTrue(forge.ai.simulation.OpeningHand.CommanderHand.keeps(7, 5, 0, 1, false), "five lands and a play");
+        assertFalse(forge.ai.simulation.OpeningHand.CommanderHand.keeps(6, 5, 0, 1, true), "five lands of six");
+        assertTrue(forge.ai.simulation.OpeningHand.CommanderHand.keeps(5, 2, 0, 0, false), "five cards, two lands");
+        assertFalse(forge.ai.simulation.OpeningHand.CommanderHand.keeps(5, 1, 0, 2, false), "five cards, one land");
+        assertTrue(forge.ai.simulation.OpeningHand.CommanderHand.keeps(4, 0, 0, 0, false), "four cards are always kept");
+    }
+
+    @Test
+    void commanderMulliganKeepsPlayableHands() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        int hands = 0;
+        for (long seed = 1; seed <= 6; seed++) {
+            GameRunner.Request req = pod(seed);
+            req.rules.turnCap = 2;
+            List<ObjectNode> events = new ArrayList<>();
+            new GameRunner().run(req, events::add);
+            ObjectNode opening = events.stream().filter(e -> "opening_hands".equals(e.get("type").asText()))
+                    .findFirst().orElseThrow();
+            for (com.fasterxml.jackson.databind.JsonNode p : opening.get("players")) {
+                int size = p.get("size").asInt();
+                int lands = p.get("lands").asInt();
+                assertEquals(size, p.get("cards").size());
+                if (size >= 6) {
+                    hands++;
+                    // the first player has not drawn yet, so the kept hand is what the mulligan rule saw (a land that is no early
+                    // mana, Temple of the False God, may be a sixth land)
+                    assertTrue(lands >= 2 && lands <= size - 1, "kept " + lands + " lands of " + size + ": " + p);
+                }
+            }
+        }
+        assertTrue(hands >= 20, "too few hands checked: " + hands);
+    }
+
+    @Test
+    void spellTimingChangesPlay() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Same seeds with spell timing off and on: when the spell-heavy decks cast their instants must differ somewhere.
+        int changed = 0;
+        for (long seed = 1; seed <= 3; seed++) {
+            GameRunner.Request off = pod(seed);
+            off.rules.turnCap = 8;
+            off.rules.aiSpellTiming = false;
+            GameRunner.Request on = pod(seed);
+            on.rules.turnCap = 8;
+            on.rules.aiSpellTiming = true;
+            if (!play(off).equals(play(on))) {
+                changed++;
+            }
+        }
+        assertTrue(changed > 0, "spell timing changed none of 3 games");
+    }
+
+    @Test
     void lookAheadForOneSeatOnly() throws Exception {
         assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
         GameRunner.Request one = duel(2);

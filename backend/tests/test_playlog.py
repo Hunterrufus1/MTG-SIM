@@ -176,3 +176,19 @@ def test_game_log_route(env: Env) -> None:
     assert listed["total"] == 10 and [g["index"] for g in listed["games"]] == list(range(10))
     c.delete(f"/runs/{run['id']}/share")
     assert anon.get(f"/share/{token}/games/0/log").status_code == 404
+
+
+def test_opening_hands_stay_hidden() -> None:
+    # the bridge logs every kept opening hand for mulligan stats; the public log must not show it
+    events = [
+        *EVENTS[:1],
+        {
+            "type": "opening_hands",
+            "turn": 0,
+            "players": [{"seat": 0, "mulligans": 1, "cards": ["Secret Tutor"], "size": 1, "lands": 0}],
+        },
+        *EVENTS[1:],
+    ]
+    out = json.dumps(public_log(events, NAMES))
+    assert "Secret Tutor" not in out
+    assert out == json.dumps(public_log(EVENTS, NAMES))

@@ -9,7 +9,8 @@ Detected (per turn of the player at fault):
   was at least an opponent's life, that opponent had no untapped creatures, and the player didn't
   attack that opponent with at least that much power.
 - ``unused_mana``: at the end step the player had a sorcery-speed spell in hand with mana value at
-  or below their untapped land count.
+  or below their untapped land count, after setting aside mana for the most expensive instant or
+  flash card they could cast (mana held up for interaction is not a blunder).
 - ``bad_attack``: an attacker was blocked and died in combat while none of its blockers died.
 
 Not yet detected (planned): removal aimed at the weakest opponent while another has a lethal board.
@@ -41,6 +42,12 @@ class GameBlunders:
 
 def _player(board: list[dict[str, Any]], seat: int) -> dict[str, Any] | None:
     return next((p for p in board if p["seat"] == seat), None)
+
+
+def held_up(hand: Sequence[dict[str, Any]], mana: int) -> int:
+    """Mana a player may fairly keep open: the cost of the dearest instant or flash card they can cast."""
+    costs = [h["cmc"] for h in hand if not h["land"] and h["instant_speed"] and 0 < h["cmc"] <= mana]
+    return max(costs, default=0)
 
 
 def detect(events: Iterable[Event]) -> GameBlunders:
@@ -123,13 +130,18 @@ def detect(events: Iterable[Event]) -> GameBlunders:
             if me is None:
                 continue
             mana = me["untapped_lands"]
+            spare = mana - held_up(me["hand"], mana)
             castable = [
-                h for h in me["hand"] if not h["land"] and not h["instant_speed"] and 0 < h["cmc"] <= mana
+                h for h in me["hand"] if not h["land"] and not h["instant_speed"] and 0 < h["cmc"] <= spare
             ]
             if castable:
                 best = max(castable, key=lambda h: h["cmc"])
+                held = f", {mana - spare} held up" if spare < mana else ""
                 out.add(
-                    active, "unused_mana", turn, f"{mana} untapped lands, held {best['card']} ({best['cmc']})"
+                    active,
+                    "unused_mana",
+                    turn,
+                    f"{mana} untapped lands{held}, held {best['card']} ({best['cmc']})",
                 )
         elif kind == "game_end":
             close_combat()

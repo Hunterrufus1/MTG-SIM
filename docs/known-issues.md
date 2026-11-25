@@ -18,6 +18,10 @@ and the AI doesn't send its whole team at them. It's listed as a known failure i
 Found 2026-11-23, Phase 1. `hold-up-02-dont-tap-out`: the AI is on 5 life against an open red player
 with cards in hand. It casts the Ogre and taps below Counterspell, then dies to Lava Axe. It's a
 known failure in the baseline. To fix in Phase 4.
+Update 2026-11-25: with spell timing (Forge patch 0008) the AI now keeps the Ogre in hand, but it still
+dies. Its Counterspell is refused with `CantPlaySa` (`Spell.canPlayFromHost` returns null) once the AI's
+own turn has passed, even with no Ogre in hand; with the opponent's turn first (hold-up-01) it counters.
+The cause is in Forge's casting checks, not in tapping out.
 
 ### KI-3 · Forge AI · doesn't bounce a lethal flier on the opponent's turn
 Found 2026-11-23, Phase 1. `must-answer-03-bounce-the-flier`: Serra Angel hits for exactly lethal, our
@@ -163,6 +167,10 @@ Found 2026-11-24, Phase 4 benchmark. `unused_mana` is 13.9 per 100 turns with lo
 13.4 with it on, two thirds of all blunders. The check counts untapped lands against a spell's mana
 value and ignores colours, mana from creatures and rocks, and spells held for a reason (a counter, a
 combo piece). Make it colour-aware and count other mana sources before using it to judge AI changes.
+Update 2026-11-25 (John): mana held up for interaction no longer counts. The check sets aside the cost
+of the dearest instant or flash card the player could cast. Re-scored on the same 200 games
+(`data/benchmarks/forge-default-4-rescored.json`): unused mana 14.5 → 11.8 per 100 turns, wizards
+15.7 → 8.5. Colours and other mana sources are still ignored.
 
 ### KI-21 · Forge AI · look-ahead is slow and barely changes the blunder count
 Found 2026-11-24, Phase 4 benchmark (200 games each, same seed). With Forge's look-ahead on, blunders
@@ -184,6 +192,28 @@ with those decks and patch Forge where it happens.
 ### KI-23 · Tests · `test_hands_are_counts_unless_asked` failed once
 Found 2026-11-24, Phase 4 step 3. One full `pytest` run failed `tests/test_replay.py::test_hands_are_counts_unless_asked`;
 six reruns of the test and two more full runs passed. Probably order or timing dependent. Watch CI for it.
+
+### KI-24 · API · sign-in emails have no rate limit
+Found 2026-11-25, Phase 5 planning. `magic_link` in `backend/app/api/auth.py` sends an email for every
+request, so a bot could use up the sending account's daily limit (sign-in mail goes through a Gmail app
+password, John 2026-11-25) and lock everyone out of email sign-in.
+Add a per-address and per-IP limit before go-live.
+
+### KI-25 · API · the shared engine has no per-user limit
+Found 2026-11-25, Phase 5 planning. The site's one shared engine (runs of up to 10 games) is a single
+queue for all users, so one user can keep it busy. Add a per-user limit before go-live.
+
+### KI-26 · Forge AI · Mirror of the Forebears is never cast
+Found 2026-11-25, Phase 4 benchmark. It's the card most often left in hand by the unused-mana check, in
+both the wizards and dragons decks (163 end steps in 200 games). Forge's AI never casts it, probably
+because its only ability copies a creature until end of turn and the AI sees no use for that.
+
+### KI-27 · Forge AI · tribal Commander decks are read as aggro
+Found 2026-11-25, Phase 4. `CommanderPlan.archetypeHint` makes every tribal or voltron commander deck
+AGGRO, so the wizards and dragons decks were mulliganed by 60-card aggro rules (three plays of mana
+value 3 or less by turn three): dragons went to five cards in 10% of games and threw back hands with
+three lands and a mana rock. The mulligan now has its own Commander rule (Forge patch 0007), but the
+archetype itself is unchanged and still steers Forge's look-ahead when that is on.
 
 ## Fixed
 

@@ -139,3 +139,32 @@ def test_per_100_turns_maps_seats_to_slots() -> None:
     assert rates[0]["counts"]["unused_mana"] == 1 and rates[0]["turns"] == 1
     assert rates[0]["per_100_turns"]["unused_mana"] == 100.0
     assert rates[1]["total_per_100_turns"] == 0.0
+
+
+def test_unused_mana_ignores_mana_held_for_interaction() -> None:
+    bear = {"card": "Bear", "cmc": 2, "land": False, "instant_speed": False}
+    counter = {"card": "Counterspell", "cmc": 2, "land": False, "instant_speed": True}
+    flash = {"card": "Ambush Viper", "cmc": 2, "land": False, "instant_speed": True}
+
+    def end_step(seat: int, turn: int, lands: int, hand: list[dict[str, object]]) -> list[dict[str, object]]:
+        return [
+            {"type": "turn_start", "seat": seat, "turn": turn},
+            {
+                "type": "end_step_snapshot",
+                "turn": turn,
+                "board": [p(seat, [], lands=lands, hand=hand)],
+                "state": {"life": [40, 40]},
+            },
+        ]
+
+    # 3 lands, a counterspell held up: the bear no longer fits in the 1 spare mana.
+    assert not detect(end_step(0, 2, 3, [bear, counter])).by_seat
+    # Flash creatures count as held-up interaction too.
+    assert not detect(end_step(0, 2, 2, [bear, flash])).by_seat
+    # 4 lands: room for both, so holding the bear is still a blunder.
+    b = detect(end_step(0, 2, 4, [bear, counter]))
+    assert b.by_seat[0]["unused_mana"] == 1
+    assert "2 held up" in b.examples[0]["detail"]
+    # An instant too dear to cast holds nothing up.
+    dear = {"card": "Cyclonic Rift", "cmc": 7, "land": False, "instant_speed": True}
+    assert detect(end_step(0, 2, 3, [bear, dear])).by_seat[0]["unused_mana"] == 1

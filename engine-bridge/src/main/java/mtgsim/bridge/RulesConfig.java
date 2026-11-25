@@ -65,6 +65,18 @@ public final class RulesConfig {
     @JsonProperty("ai_crack_back")
     public boolean aiCrackBack = false;
 
+    /** Commander opening hands kept by lands and a plan (Forge patch 0007), not the 60 card archetype rules. */
+    @JsonProperty("ai_commander_mulligan")
+    public boolean aiCommanderMulligan = true;
+
+    /**
+     * Sorcery-speed spells before instant-speed interaction, counterspell mana kept up (Forge patch 0008). Off by
+     * default: the AI casts far more instants on opponents' turns with it, but the benchmark showed no gain (wizards
+     * won 7.5% of games against 12% without it, bad attacks +0.5 per 100 turns); see docs/forge-notes.md.
+     */
+    @JsonProperty("ai_spell_timing")
+    public boolean aiSpellTiming = false;
+
     @JsonProperty("ai_timeout_s")
     public int aiTimeoutSeconds = 60;
 

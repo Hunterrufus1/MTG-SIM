@@ -38,14 +38,22 @@ def test_summarize_maps_seats_to_decks_and_archetypes() -> None:
     games = [
         {
             "seat_order": [0, 1],
-            "result": {"winner_slot": 0, "duration_ms": 30000},
+            "result": {
+                "winner_slot": 0,
+                "duration_ms": 30000,
+                "players": [{"slot": 0, "mulligans": 2}, {"slot": 1, "mulligans": 0}],
+            },
             "blunders": _blunders({0: 10, 1: 10}, {0: {"unused_mana": 2}, 1: {"bad_attack": 1}}),
             "plans": plans,
         },
         {
             # seats swapped: seat 0 plays deck slot 1 (aggro), seat 1 plays slot 0 (ramp)
             "seat_order": [1, 0],
-            "result": {"winner_slot": None, "duration_ms": 50000},
+            "result": {
+                "winner_slot": None,
+                "duration_ms": 50000,
+                "players": [{"slot": 1, "mulligans": 1}, {"slot": 0, "mulligans": 1}],
+            },
             "blunders": _blunders({0: 10, 1: 10}, {0: {"missed_lethal": 1}, 1: {"unused_mana": 1}}),
             "plans": {0: plans[1], 1: plans[0]},
         },
@@ -60,6 +68,7 @@ def test_summarize_maps_seats_to_decks_and_archetypes() -> None:
         "bad_attack": 1,
     }
     assert a["win_rate"] == 0.5 and b["win_rate"] == 0.0 and s["draws"] == 1
+    assert a["mulligans_per_game"] == 1.5 and b["mulligans_per_game"] == 0.5
     assert s["archetypes"]["ramp"]["total_per_100_turns"] == 15.0
     assert s["archetypes"]["aggro"]["total_per_100_turns"] == 10.0
     assert s["overall"]["turns"] == 40 and s["overall"]["total_per_100_turns"] == 12.5
@@ -71,12 +80,14 @@ def test_summarize_maps_seats_to_decks_and_archetypes() -> None:
     lines = compare(s, better)
     assert lines[0] == "v1 -> v2"
     assert "12.50 -> 10.00 (-2.50)" in lines[1]
+    assert any("mulligans 1.5 -> 1.5" in line for line in lines)
 
 
 def test_summarize_with_no_games() -> None:
     s = summarize(["A"], [], "v1", 1, False)
     assert s["games"] == 0 and s["overall"]["total_per_100_turns"] is None
     assert s["seconds_per_game"]["mean"] is None and s["decks"][0]["archetype"] == "unknown"
+    assert s["decks"][0]["mulligans_per_game"] is None
 
 
 def test_flat_mc_reaches_the_bridge_and_marks_the_version(tmp_path: Path) -> None:

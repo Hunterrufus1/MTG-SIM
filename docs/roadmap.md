@@ -33,6 +33,7 @@ Added since:
   - Each hint the AI reads needs a test showing it changes play, and bumps `AI_VERSION`. Reports say which runs used hints, so stats with and without hints aren't mixed.
 - **Threat scoring** (step 4). One public score per player each turn (board, hand size, life, combo pieces in play, commander damage dealt), used for removal, counterspells, board wipes and evasive attackers (the rest of an attack keeps Forge's choice of player, plus commander damage and lethal in reach); shown on the replay board. Hand-tuned weights; see `docs/forge-notes.md`. Benchmark: missed lethal down a third, games 13% faster, other blunders unchanged.
 - **Step 5** (John, 2026-11-24, replacing mulligan rules, win conditions, deck notes and goldfish mulligans): crack-back awareness (built, off by default: no gain in the benchmark), look-ahead tested on one seat (it doesn't win more), and card impact on every report with Helps / Hurts / Unclear and a reliability badge.
+- **Step 6** (John, 2026-11-25): smarter mulligans, spell-heavy decks, and no blunder for mana held up for interaction. Commander mulligans keep hands with lands and a plan (on); spell timing casts sorcery-speed spells first and keeps instants and counterspell mana for opponents' turns (built, off by default: no gain in the benchmark); the unused-mana check sets aside mana for the instants and flash cards in hand. Kept opening hands are logged (`opening_hands`, server-side only) and benchmarks report mulligans per game.
 - **Deep AI option** (John, 2026-11-24). Forge's Monte Carlo look-ahead had been off in every run. It's now a "Deep AI (look-ahead)" checkbox on the new-run page, off by default because games take longer. Runs with it get `+mc` on their `ai_version`, so they aren't mixed with plain runs. Benchmark numbers for both are in `data/benchmarks/`.
 
 ## Phase 5: go live with a local runner
@@ -43,8 +44,8 @@ John's choice (2026-11-24): the site is hosted for free and plays only small sha
 - The runner: Java with a bundled runtime, reusing the engine bridge, one engine per core, resumes after a restart, streams live games. Command line and Docker first.
 - Web: "My computers" page, "My computer" choice on run setup, "Waiting for your computer" on the run page.
 - Installers for Windows (`.msi`), Mac (`.dmg`) and Linux (`.deb`, `.rpm`, `.tar.gz`) built by `jpackage` on GitHub Actions and published on GitHub Releases. Unsigned (John, 2026-11-24: everything stays free); the download page explains the one-time Windows and macOS warnings.
-- Hosting: Oracle Cloud Always Free VM with Cloudflare Tunnel (`docs/hosting.md`). The site keeps one small engine, shared by all users in one queue, for "Watch 1 game" and runs of up to 10 four-player games (John, 2026-11-24). Bigger runs need the runner.
-- Acceptance: pair and play a 100-game run on Windows, Mac and Linux; results match a run made the current way with the same seed; a run resumes after the runner is closed mid-run.
+- Hosting: Oracle Cloud Always Free VM (`docs/hosting.md`). Address (John, 2026-11-25): a free DuckDNS subdomain for now, served by Caddy (automatic HTTPS) with ports 80 and 443 open, instead of a Cloudflare Tunnel. The site keeps one small engine, shared by all users in one queue, for "Watch 1 game" and runs of up to 10 four-player games (John, 2026-11-24). Bigger runs need the runner. Before go-live: rate limits on sign-in emails and on the shared engine (KI-24, KI-25).
+- Acceptance: pair and play a 100-game run on Windows, Mac and Linux (John has no Mac, so the Mac runner is tested by GitHub Actions on macOS); results match a run made the current way with the same seed; a run resumes after the runner is closed mid-run.
 
 ## Phase 7: later
 
