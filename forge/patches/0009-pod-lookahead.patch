@@ -1,0 +1,191 @@
+From 1a3e8520a422c559a87c79c4d549475afc00e4a5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 25 Nov 2026 17:56:31 +0000
+Subject: [PATCH] mtg-sim: look-ahead for a pod, opponents averaged and tribal
+ not aggro
+
+---
+ forge-ai/src/main/java/forge/ai/AiProps.java  |  2 ++
+ .../forge/ai/simulation/CommanderPlan.java    | 15 +++++++++-
+ .../java/forge/ai/simulation/DeckPlan.java    |  7 +++--
+ .../ai/simulation/FlatMonteCarloPicker.java   |  5 +++-
+ .../ai/simulation/GameStateEvaluator.java     | 28 +++++++++++++++++--
+ 5 files changed, 50 insertions(+), 7 deletions(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiProps.java b/forge-ai/src/main/java/forge/ai/AiProps.java
+index 34d6b4db..dc1b90d8 100644
+--- a/forge-ai/src/main/java/forge/ai/AiProps.java
++++ b/forge-ai/src/main/java/forge/ai/AiProps.java
+@@ -191,6 +191,8 @@ public enum AiProps {
+     COMMANDER_MULLIGAN("false"),
+     /** mtg-sim: sorcery-speed spells first, instant-speed interaction kept for later (see {@link SpellTiming}). */
+     SPELL_TIMING("false"),
++    /** mtg-sim: look-ahead for a pod: opponents' boards and hands weigh as their average, tribal is not aggro. */
++    POD_LOOKAHEAD("false"),
+     /** mtg-sim: add up every opponent's next attack before the AI's next turn (see ComputerUtil.predictNextCombatsRemainingLife). */
+     CRACK_BACK("false"),
+     /** Mulligan and bottom cards by the deck plan (see OpeningHand); also part of maximum strength. */
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/CommanderPlan.java b/forge-ai/src/main/java/forge/ai/simulation/CommanderPlan.java
+index 32561438..75d06492 100644
+--- a/forge-ai/src/main/java/forge/ai/simulation/CommanderPlan.java
++++ b/forge-ai/src/main/java/forge/ai/simulation/CommanderPlan.java
+@@ -168,10 +168,23 @@ public final class CommanderPlan {
+      * to control, landfall wants mana. Null when the strategy says nothing about the archetype.
+      */
+     DeckPlan.Archetype archetypeHint() {
++        return archetypeHint(true);
++    }
++
++    /**
++     * mtg-sim: {@code tribalIsAggro} false leaves a tribal deck to the archetype read of its cards (MIDRANGE for most
++     * 99 card lists): a tribe of wizards or dragons is no aggro deck, and the aggro plan mulliganed and rated its
++     * look-ahead like one (see AiProps.POD_LOOKAHEAD).
++     */
++    DeckPlan.Archetype archetypeHint(final boolean tribalIsAggro) {
+         for (final Strategy s : strategies) {
+             switch (s) {
+-                case VOLTRON:
+                 case TRIBAL:
++                    if (!tribalIsAggro) {
++                        break;
++                    }
++                    return DeckPlan.Archetype.AGGRO;
++                case VOLTRON:
+                     return DeckPlan.Archetype.AGGRO;
+                 case STAX:
+                     return DeckPlan.Archetype.CONTROL;
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/DeckPlan.java b/forge-ai/src/main/java/forge/ai/simulation/DeckPlan.java
+index 0f143bcc..5db80801 100644
+--- a/forge-ai/src/main/java/forge/ai/simulation/DeckPlan.java
++++ b/forge-ai/src/main/java/forge/ai/simulation/DeckPlan.java
+@@ -149,6 +149,7 @@ public final class DeckPlan {
+         }
+         // mtg-sim: forced commander strategies change the plan too, so they are part of the key
+         final String key = s + "#" + forge.ai.AiProfileUtil.getProperty(player, forge.ai.AiProps.FLAT_MC_COMMANDER_STRATEGIES)
++                + "#" + forge.ai.AiProfileUtil.getProperty(player, forge.ai.AiProps.POD_LOOKAHEAD)
+                 + "#" + deckKey(player);
+         DeckPlan plan = KNOWN.get(key);
+         if (plan == null) {
+@@ -178,9 +179,11 @@ public final class DeckPlan {
+             // lands (the long playouts of a combo plan stay: the plan keeps the combo)
+             arch = Archetype.LANDS;
+         }
+-        if (arch == Archetype.MIDRANGE && cmd.archetypeHint() != null) {
++        final DeckPlan.Archetype hint = cmd.archetypeHint(
++                !forge.ai.AiProfileUtil.getBoolProperty(player, forge.ai.AiProps.POD_LOOKAHEAD));
++        if (arch == Archetype.MIDRANGE && hint != null) {
+             // 99 singleton cards never look like aggro or control to the counters of classify: the commander says
+-            arch = cmd.archetypeHint();
++            arch = hint;
+         }
+         return of(arch).withScan(combos).withCommander(cmd);
+     }
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/FlatMonteCarloPicker.java b/forge-ai/src/main/java/forge/ai/simulation/FlatMonteCarloPicker.java
+index f6e090b5..d6d78eb2 100644
+--- a/forge-ai/src/main/java/forge/ai/simulation/FlatMonteCarloPicker.java
++++ b/forge-ai/src/main/java/forge/ai/simulation/FlatMonteCarloPicker.java
+@@ -244,6 +244,8 @@ public final class FlatMonteCarloPicker {
+         public boolean landChoice = true;
+         /** Also decide on the opponent's turn: responses on the stack and instant-speed plays at their end step. */
+         public boolean reactive = true;
++        /** mtg-sim: opponents' boards and hands weigh as their average in a pod (AiProps.POD_LOOKAHEAD). */
++        public boolean podLookahead = false;
+ 
+         public static Config fromProfile(final AiController ai, final Player player) {
+             final Config cfg = new Config();
+@@ -272,6 +274,7 @@ public final class FlatMonteCarloPicker {
+             cfg.riskWeightPercent = cfg.riskWeightPercent * cfg.plan.riskPercent / 100;
+             cfg.landChoice = ai.getBoolProperty(AiProps.FLAT_MC_LAND_CHOICE);
+             cfg.reactive = ai.getBoolProperty(AiProps.FLAT_MC_REACTIVE);
++            cfg.podLookahead = ai.getBoolProperty(AiProps.POD_LOOKAHEAD);
+             cfg.controlFactor = controlFactor(player, cfg.categoryHold);
+             return cfg;
+         }
+@@ -2038,7 +2041,7 @@ public final class FlatMonteCarloPicker {
+             return simAi.hasWon() ? WIN_VALUE : LOSS_VALUE;
+         }
+         // At the second main phase the evaluator needs no further game copy for combat.
+-        final Score score = new GameStateEvaluator().getScoreForGameState(simGame, simAi);
++        final Score score = new GameStateEvaluator().averageOpponents(cfg.podLookahead).getScoreForGameState(simGame, simAi);
+         // Ordinary positions stay strictly between the terminal values, so only a real win equals WIN_VALUE.
+         long value = (long) score.value + StrategicEvaluator.adjust(simAi, cfg);
+         if (TRACE) {
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/GameStateEvaluator.java b/forge-ai/src/main/java/forge/ai/simulation/GameStateEvaluator.java
+index 3b8ae34f..fbb5450c 100644
+--- a/forge-ai/src/main/java/forge/ai/simulation/GameStateEvaluator.java
++++ b/forge-ai/src/main/java/forge/ai/simulation/GameStateEvaluator.java
+@@ -23,6 +23,13 @@ import static java.lang.Math.min;
+ 
+ public class GameStateEvaluator {
+     private boolean debugging = false;
++    /** mtg-sim: with several opponents, their boards and hands count as their average (see AiProps.POD_LOOKAHEAD). */
++    private boolean averageOpponents = false;
++
++    public GameStateEvaluator averageOpponents(final boolean on) {
++        this.averageOpponents = on;
++        return this;
++    }
+     private SimulationCreatureEvaluator eval = new SimulationCreatureEvaluator();
+ 
+     public void setDebugging(boolean debugging) {
+@@ -128,10 +135,11 @@ public class GameStateEvaluator {
+         int opponentLife = 0;
+         int opponentLifePlayers = 0;
+         int opponents = 0;
++        int oppHandScore = 0;
+         for (Player player : game.getPlayers()) {
+             int cards = player.getCardsIn(ZoneType.Hand).size();
+             if (player.isOpponentOf(aiPlayer)) {
+-                score -= 4 * cards;
++                oppHandScore += 4 * cards;
+                 opponentCards += cards;
+                 if (!player.cantLoseForZeroOrLessLife()) {
+                     opponentLife += player.getLife();
+@@ -155,6 +163,10 @@ public class GameStateEvaluator {
+                 }
+             }
+         }
++        // mtg-sim: one opponent's share when they are averaged; summed, three opponents' boards outweigh the AI's own,
++        // and a 1-for-1 removal spell looked as good as a creature of the AI's own
++        final int oppDivisor = averageOpponents && opponents > 1 ? opponents : 1;
++        score -= oppHandScore / oppDivisor;
+         debugPrint("My cards in hand: " + aiCards);
+         if (teammates > 0) {
+             debugPrint("Allied cards in hand: " + teammateCards);
+@@ -185,6 +197,8 @@ public class GameStateEvaluator {
+ 
+         // TODO evaluate holding mana open for counterspells
+ 
++        int oppBoard = 0;
++        int oppAvailable = 0;
+         boolean millConversion = false;
+         PhaseType gamePhase = game.getPhaseHandler().getPhase();
+         for (Card c : game.getCardsIncludePhasingIn(ZoneType.Battlefield)) {
+@@ -207,14 +221,22 @@ public class GameStateEvaluator {
+             // Keep its value on the AI's side of the score instead of treating Donate as handing the opponent a gift.
+             int multiplier = c.getController().isOpponentOf(aiPlayer) && !DonateCombo.isGiftedTarget(aiPlayer, c) ? -1 : 1;
+             debugPrint("  Battlefield: " + str + " = " + (multiplier < 0 ? "-" : "") + value);
+-            score += multiplier * value;
+-            availableScore += multiplier * availableValue;
++            if (multiplier < 0) {
++                oppBoard += value;
++                oppAvailable += availableValue;
++            } else {
++                score += value;
++                availableScore += availableValue;
++            }
+             String nonAbilityText = c.getNonAbilityText();
+             if (!nonAbilityText.isEmpty()) {
+                 debugPrint("    "+nonAbilityText.replaceAll("CARDNAME", c.getName()));
+             }
+         }
+ 
++        score -= oppBoard / oppDivisor;
++        availableScore -= oppAvailable / oppDivisor;
++
+         if (millConversion) {
+             // The Mindskinner and the like: our damage becomes a mill, so the opponent's library counts like a life total
+             // (a card per point of damage, worth what a life point is worth above) and the rollouts can see an attack paying off
+-- 
+2.43.0
+

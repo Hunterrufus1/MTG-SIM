@@ -131,7 +131,9 @@ def start_run(
             problems.append({"slot": slot, "deck": d.name, "errors": v.errors})
     if problems and not body.force:
         raise HTTPException(422, {"message": "some decks don't pass the rules", "decks": problems})
-    if body.game_count >= DEEP_FROM and deep_runs_today(db, user) >= cfg.deep_runs_per_day:
+    # 0 means no limit (John, 2026-11-25); a hosted site can set MTGSIM_DEEP_RUNS_PER_DAY
+    limit = cfg.deep_runs_per_day
+    if limit > 0 and body.game_count >= DEEP_FROM and deep_runs_today(db, user) >= limit:
         raise HTTPException(
             429,
             f"you've started {cfg.deep_runs_per_day} 1,000-game runs today; the limit resets at midnight UTC",

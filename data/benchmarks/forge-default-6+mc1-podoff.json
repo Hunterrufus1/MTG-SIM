@@ -1,0 +1,205 @@
+{
+  "ai_version": "forge-default-6+mc1",
+  "flat_mc": false,
+  "seed": 20261124,
+  "games": 200,
+  "draws": 0,
+  "seconds_per_game": {
+    "mean": 36.9,
+    "median": 33.0,
+    "max": 129.9
+  },
+  "overall": {
+    "turns": 9687,
+    "counts": {
+      "missed_lethal": 52,
+      "unused_mana": 1134,
+      "bad_attack": 577
+    },
+    "per_100_turns": {
+      "missed_lethal": 0.54,
+      "unused_mana": 11.71,
+      "bad_attack": 5.96
+    },
+    "total_per_100_turns": 18.2
+  },
+  "decks": [
+    {
+      "deck": "elves",
+      "archetype": "ramp",
+      "strategies": [
+        "tokens",
+        "tribal"
+      ],
+      "win_rate": 0.335,
+      "mulligans_per_game": 0.38,
+      "turns": 2379,
+      "counts": {
+        "missed_lethal": 20,
+        "unused_mana": 184,
+        "bad_attack": 222
+      },
+      "per_100_turns": {
+        "missed_lethal": 0.84,
+        "unused_mana": 7.73,
+        "bad_attack": 9.33
+      },
+      "total_per_100_turns": 17.91,
+      "look_ahead": {
+        "games": 50,
+        "wins": 16,
+        "win_rate": 0.32,
+        "low": 0.2076,
+        "high": 0.4581
+      },
+      "without_look_ahead": {
+        "games": 150,
+        "wins": 51,
+        "win_rate": 0.34,
+        "low": 0.269,
+        "high": 0.419
+      }
+    },
+    {
+      "deck": "dragons",
+      "archetype": "aggro",
+      "strategies": [
+        "artifacts",
+        "tribal"
+      ],
+      "win_rate": 0.37,
+      "mulligans_per_game": 0.56,
+      "turns": 2407,
+      "counts": {
+        "missed_lethal": 21,
+        "unused_mana": 344,
+        "bad_attack": 55
+      },
+      "per_100_turns": {
+        "missed_lethal": 0.87,
+        "unused_mana": 14.29,
+        "bad_attack": 2.29
+      },
+      "total_per_100_turns": 17.45,
+      "look_ahead": {
+        "games": 50,
+        "wins": 23,
+        "win_rate": 0.46,
+        "low": 0.3297,
+        "high": 0.596
+      },
+      "without_look_ahead": {
+        "games": 150,
+        "wins": 51,
+        "win_rate": 0.34,
+        "low": 0.269,
+        "high": 0.419
+      }
+    },
+    {
+      "deck": "wizards",
+      "archetype": "aggro",
+      "strategies": [
+        "spellslinger",
+        "tribal"
+      ],
+      "win_rate": 0.06,
+      "mulligans_per_game": 0.52,
+      "turns": 2429,
+      "counts": {
+        "missed_lethal": 5,
+        "unused_mana": 202,
+        "bad_attack": 184
+      },
+      "per_100_turns": {
+        "missed_lethal": 0.21,
+        "unused_mana": 8.32,
+        "bad_attack": 7.58
+      },
+      "total_per_100_turns": 16.1,
+      "look_ahead": {
+        "games": 50,
+        "wins": 2,
+        "win_rate": 0.04,
+        "low": 0.011,
+        "high": 0.1346
+      },
+      "without_look_ahead": {
+        "games": 150,
+        "wins": 10,
+        "win_rate": 0.0667,
+        "low": 0.0366,
+        "high": 0.1184
+      }
+    },
+    {
+      "deck": "deathtoll",
+      "archetype": "ramp",
+      "strategies": [
+        "graveyard",
+        "tokens"
+      ],
+      "win_rate": 0.235,
+      "mulligans_per_game": 0.34,
+      "turns": 2472,
+      "counts": {
+        "missed_lethal": 6,
+        "unused_mana": 404,
+        "bad_attack": 116
+      },
+      "per_100_turns": {
+        "missed_lethal": 0.24,
+        "unused_mana": 16.34,
+        "bad_attack": 4.69
+      },
+      "total_per_100_turns": 21.28,
+      "look_ahead": {
+        "games": 50,
+        "wins": 14,
+        "win_rate": 0.28,
+        "low": 0.1747,
+        "high": 0.4167
+      },
+      "without_look_ahead": {
+        "games": 150,
+        "wins": 33,
+        "win_rate": 0.22,
+        "low": 0.1612,
+        "high": 0.2928
+      }
+    }
+  ],
+  "archetypes": {
+    "aggro": {
+      "turns": 4836,
+      "counts": {
+        "missed_lethal": 26,
+        "unused_mana": 546,
+        "bad_attack": 239
+      },
+      "per_100_turns": {
+        "missed_lethal": 0.54,
+        "unused_mana": 11.29,
+        "bad_attack": 4.94
+      },
+      "total_per_100_turns": 16.77
+    },
+    "ramp": {
+      "turns": 4851,
+      "counts": {
+        "missed_lethal": 26,
+        "unused_mana": 588,
+        "bad_attack": 338
+      },
+      "per_100_turns": {
+        "missed_lethal": 0.54,
+        "unused_mana": 12.12,
+        "bad_attack": 6.97
+      },
+      "total_per_100_turns": 19.62
+    }
+  },
+  "failed_games": 0,
+  "wall_seconds": 1866,
+  "workers": 4
+}

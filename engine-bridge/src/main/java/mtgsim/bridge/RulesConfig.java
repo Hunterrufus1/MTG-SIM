@@ -77,6 +77,14 @@ public final class RulesConfig {
     @JsonProperty("ai_spell_timing")
     public boolean aiSpellTiming = false;
 
+    /**
+     * Look-ahead tuned for a pod (Forge patch 0009): opponents' boards and hands weigh as their average, and a tribal
+     * commander no longer makes the deck aggro. Only changes play when look-ahead is on, apart from the cards a
+     * mulligan puts on the bottom.
+     */
+    @JsonProperty("ai_pod_lookahead")
+    public boolean aiPodLookahead = true;
+
     @JsonProperty("ai_timeout_s")
     public int aiTimeoutSeconds = 60;
 

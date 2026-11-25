@@ -100,6 +100,9 @@ public final class PuzzleRunner {
             if (req.rules.aiSpellTiming) {
                 profile = GameRunner.derivedProfile(profile, "timing", forge.ai.AiProps.SPELL_TIMING, "true");
             }
+            if (req.rules.aiPodLookahead) {
+                profile = GameRunner.derivedProfile(profile, "pod", forge.ai.AiProps.POD_LOOKAHEAD, "true");
+            }
             rp.setPlayer(GamePlayerUtil.createAiPlayer("P" + seat, seat, profile));
             players.add(rp);
         }
