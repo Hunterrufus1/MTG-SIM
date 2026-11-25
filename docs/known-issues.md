@@ -179,7 +179,7 @@ longest 352 s). Win rates in an all-look-ahead pod can't show whether it plays b
 mixed pod (look-ahead on some seats only), which the bridge can't do yet because the setting is per
 game. It stays a user option ("Deep AI"), off by default. Measured with look-ahead on one seat (2026-11-25, 200 games): that deck won 22% of games against 25.8% without it, so it doesn't win more either.
 
-Update 2026-11-25: with the pod look-ahead (opponents averaged, Forge patch 0009) the look-ahead seat won 28.5% against 23.5% without it in the same one-seat test, and games were faster (40 s against 51 s). The ranges still overlap.
+Update 2026-11-25: with the pod look-ahead (opponents averaged, Forge patch 0009) the look-ahead seat won 28.5% against 23.5% without it in the same one-seat test, and games were faster (40 s against 51 s). A control run with the rule off on the same day gave 27.5% against 24.2%, so on today's AI look-ahead already helps a little, and the patch adds about a point. The ranges still overlap.
 ### KI-22 · Forge engine · games crash with a NullPointerException
 Found 2026-11-24, Phase 3. 16 of John's 855 games ended in an error after 2 to 72 s, all
 `NullPointerException`, three of them `Cannot invoke "forge.game.card.Card.getController()" because
