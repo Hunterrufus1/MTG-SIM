@@ -169,7 +169,7 @@ Found 2026-11-24, Phase 4 benchmark (200 games each, same seed). With Forge's lo
 went from 20.2 to 19.4 per 100 turns while games took 2.3 times as long (41 s to 97 s on average, the
 longest 352 s). Win rates in an all-look-ahead pod can't show whether it plays better; that needs a
 mixed pod (look-ahead on some seats only), which the bridge can't do yet because the setting is per
-game. It stays a user option ("Deep AI"), off by default.
+game. It stays a user option ("Deep AI"), off by default. Measured with look-ahead on one seat (2026-11-25, 200 games): that deck won 22% of games against 25.8% without it, so it doesn't win more either.
 
 ### KI-22 · Forge engine · games crash with a NullPointerException
 Found 2026-11-24, Phase 3. 16 of John's 855 games ended in an error after 2 to 72 s, all
