@@ -28,7 +28,7 @@ from app.stats.blunders import GameBlunders, detect
 from app.stats.cards import CardUsage, card_usage
 
 # Bump on every AI change (profile, patch, bridge decision code). Reports compare same-version runs.
-AI_VERSION = "forge-default-4"
+AI_VERSION = "forge-default-5"
 
 # how often a running batch checks whether its run was cancelled
 STOP_POLL_S = 2.0
@@ -75,6 +75,7 @@ def run_batch(
     should_stop: Callable[[], bool] | None = None,
     skip: Collection[int] = (),
     ai_flat_mc: bool = False,
+    flat_mc_one_seat: bool = False,
 ) -> BatchResult:
     """Play the games. ``should_stop`` is checked after each game and every couple of seconds while games
     play; when it returns True the batch stops at once (games in progress are killed and not saved, so a
@@ -82,6 +83,8 @@ def run_batch(
     from a second thread, so it mustn't share a database session with ``progress``.
 
     ``ai_flat_mc`` turns on Forge's Monte Carlo look-ahead (slower); the run's ai_version gets "+mc".
+    ``flat_mc_one_seat`` turns it on for one deck per game instead (deck ``i % players`` in game ``i``), to
+    measure whether it wins more; the ai_version gets "+mc1".
 
     ``skip`` lists game indices already played (a resumed run). Seeds and seats depend only on the run
     seed and the index, so the remaining games are the same as if the run had never stopped."""
@@ -98,7 +101,7 @@ def run_batch(
                 "seed": seed,
                 "rules": rules.to_json(),
                 "decks": bridge_decks,
-                "ai_version": ai_version(ai_flat_mc),
+                "ai_version": ai_version(ai_flat_mc, flat_mc_one_seat),
                 "ai_profile": ai_profile,
                 "engine_version": pool.engine_version,
                 "seat_note": plan.note,
@@ -116,7 +119,11 @@ def run_batch(
                 "game_id": f"{i:04d}",
                 "decks": bridge_decks,
                 "seat_order": order,
-                "rules": {**rules.to_bridge(), "ai_flat_mc": ai_flat_mc},
+                "rules": {
+                    **rules.to_bridge(),
+                    "ai_flat_mc": ai_flat_mc,
+                    **({"ai_flat_mc_slots": [i % players]} if flat_mc_one_seat else {}),
+                },
                 "seed": game_seed(seed, i),
                 "ai_profile": [ai_profile] * players,
             }
@@ -215,8 +222,8 @@ def run_batch(
     return result
 
 
-def ai_version(flat_mc: bool = False) -> str:
-    return AI_VERSION + ("+mc" if flat_mc else "")
+def ai_version(flat_mc: bool = False, one_seat: bool = False) -> str:
+    return AI_VERSION + ("+mc" if flat_mc else "+mc1" if one_seat else "")
 
 
 def uses_flat_mc(version: str) -> bool:

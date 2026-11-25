@@ -192,6 +192,9 @@ public final class EventLogger {
         } else if (ev instanceof GameEventTurnBegan e) {
             int seat = seat(e.turnOwner());
             int round = rounds.onTurnBegan(seat);
+            if (turnStarts == 0) {
+                emitOpeningHands();
+            }
             turnStartNanos = System.nanoTime();
             ObjectNode n = base("turn_start");
             n.put("seat", seat);
@@ -431,6 +434,34 @@ public final class EventLogger {
             cd.put(k, cmdr.get(k));
         }
         return s;
+    }
+
+    /**
+     * The hand each player kept, for mulligan stats. Server-side only: it names the cards in every hand.
+     */
+    private void emitOpeningHands() {
+        ObjectNode n = base("opening_hands");
+        ArrayNode players = n.putArray("players");
+        for (Player p : game.getRegisteredPlayers()) {
+            Integer seat = seatByPlayerId.get(p.getId());
+            if (seat == null) {
+                continue;
+            }
+            ObjectNode pn = players.addObject();
+            pn.put("seat", seat);
+            pn.put("mulligans", mulligans[seat]);
+            int lands = 0;
+            ArrayNode cards = pn.putArray("cards");
+            for (Card c : p.getCardsIn(ZoneType.Hand)) {
+                cards.add(c.getName());
+                if (c.isLand()) {
+                    lands++;
+                }
+            }
+            pn.put("size", cards.size());
+            pn.put("lands", lands);
+        }
+        emit(n);
     }
 
     /**

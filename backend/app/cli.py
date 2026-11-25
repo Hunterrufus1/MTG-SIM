@@ -215,7 +215,7 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
 
     decks = _load_decks([str(p) for p in benchmark.pod_paths(Path(args.decks_dir))])
     rules = preset("standard", "4p")
-    version = ai_version(args.mc)
+    version = ai_version(args.mc, args.mc_one_seat)
     out = Path(args.out or f"runs/benchmark-{version}")
     workers = args.workers or max(1, min(len(os.sched_getaffinity(0)), args.games))
     print(f"Benchmark {version}: {args.games} games, seed {args.seed}, {workers} worker(s). Output: {out}")
@@ -226,7 +226,17 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
 
     out.mkdir(parents=True, exist_ok=True)
     with BridgePool(BridgeConfig.from_env(), workers, stderr_dir=out) as pool:
-        res = run_batch(pool, decks, rules, args.games, args.seed, out, progress=progress, ai_flat_mc=args.mc)
+        res = run_batch(
+            pool,
+            decks,
+            rules,
+            args.games,
+            args.seed,
+            out,
+            progress=progress,
+            ai_flat_mc=args.mc,
+            flat_mc_one_seat=args.mc_one_seat,
+        )
     games = [
         {"seat_order": r.seat_order, "result": r.result, "blunders": r.blunders, "plans": r.plans}
         for r in res.finished
@@ -243,6 +253,8 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
     for d in summary["decks"]:
         print(f"  {d['deck']:<10} {d['archetype']:<9} {d['total_per_100_turns']}  win {d['win_rate']}")
     print(f"Seconds per game: {summary['seconds_per_game']}. Summary: {path}")
+    if args.mc_one_seat:
+        print("\n" + "\n".join(benchmark.look_ahead_lines(summary)))
     if args.compare:
         old = json.loads(Path(args.compare).read_text())
         print("\n" + "\n".join(benchmark.compare(old, summary)))
@@ -374,6 +386,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     bench.add_argument("--games", type=int, default=GAMES)
     bench.add_argument("--seed", type=int, default=SEED)
     bench.add_argument("--mc", action="store_true", help="turn on Forge's Monte Carlo look-ahead")
+    bench.add_argument(
+        "--mc-one-seat",
+        action="store_true",
+        help="look-ahead for one deck per game (in turn), to see whether it wins more",
+    )
     bench.add_argument("--decks-dir", default="../data/decks")
     bench.add_argument("--workers", type=int)
     bench.add_argument("--out", help="run folder (default runs/benchmark-<ai version>)")

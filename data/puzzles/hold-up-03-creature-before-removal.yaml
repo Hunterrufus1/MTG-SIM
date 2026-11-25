@@ -1,0 +1,20 @@
+id: hold-up-03-creature-before-removal
+category: hold_up
+description: Three Swamps, Go for the Throat and Vampire Nighthawk in hand. Cast the Nighthawk on our turn; the instant can wait for theirs instead of taking the mana.
+players: 2
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Swamp;Swamp;Swamp
+  p0hand=Go for the Throat;Vampire Nighthawk
+  p0library=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp
+  p1life=40
+  p1battlefield=Forest;Forest;Grizzly Bears
+  p1library=Forest;Forest;Forest;Forest;Forest;Forest
+accept:
+  - in_zone: {seat: 0, zone: battlefield, card: Vampire Nighthawk}
+rules:
+  ai_spell_timing: true  # off by default (no gain in the benchmark); this puzzle checks what it does

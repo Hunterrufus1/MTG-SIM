@@ -1,6 +1,8 @@
 # Hosting on a near-zero budget
 
 Everything runs from `docker-compose.yml` on one machine. No part of the stack needs a paid service.
+Phase 5 will rewrite this page for the chosen setup (DuckDNS, Caddy, Gmail); John's steps are in the
+project files (`phase5/your-steps.md`).
 
 ## The machine
 
@@ -17,9 +19,9 @@ Any other spare machine works the same way.
 | Piece | Choice | Cost |
 | --- | --- | --- |
 | Web, API, worker, Postgres, Redis | docker compose on the VM | free |
-| HTTPS and a public address | Cloudflare Tunnel (`cloudflared`), no open ports needed | free |
-| Domain | a cheap domain, or a free subdomain | about $10/year, or free |
-| Email (sign-in links, run finished) | plain SMTP: Brevo free tier (300/day) or a Gmail app password | free |
+| HTTPS and a public address | a free DuckDNS subdomain, with Caddy for HTTPS and ports 80 and 443 open (John's choice, 2026-11-25); Cloudflare Tunnel with your own domain also works | free |
+| Domain | a free DuckDNS subdomain for now (a cheap domain later, about $10/year) | free |
+| Email (sign-in links, run finished) | plain SMTP with a Gmail app password (John's choice, 2026-11-25; Brevo's free tier also works) | free |
 | Sign in with Google | a Google Cloud OAuth client | free |
 | Browser push | Web Push with our own VAPID keys (`mtgsim vapid`) | free |
 | Game logs | the VM's disk (`/storage` volume) | free |

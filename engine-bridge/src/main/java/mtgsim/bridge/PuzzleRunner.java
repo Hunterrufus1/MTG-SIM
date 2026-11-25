@@ -91,6 +91,15 @@ public final class PuzzleRunner {
             if (req.rules.aiThreatScoring) {
                 profile = GameRunner.derivedProfile(profile, "threat", forge.ai.AiProps.THREAT_SCORING, "true");
             }
+            if (req.rules.aiCrackBack) {
+                profile = GameRunner.derivedProfile(profile, "crackback", forge.ai.AiProps.CRACK_BACK, "true");
+            }
+            if (req.rules.aiCommanderMulligan) {
+                profile = GameRunner.derivedProfile(profile, "mulligan", forge.ai.AiProps.COMMANDER_MULLIGAN, "true");
+            }
+            if (req.rules.aiSpellTiming) {
+                profile = GameRunner.derivedProfile(profile, "timing", forge.ai.AiProps.SPELL_TIMING, "true");
+            }
             rp.setPlayer(GamePlayerUtil.createAiPlayer("P" + seat, seat, profile));
             players.add(rp);
         }

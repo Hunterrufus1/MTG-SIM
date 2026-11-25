@@ -201,3 +201,14 @@ def test_threat_scores_come_from_each_turn_start() -> None:
     assert boards[-1]["threat"] == {"0": 300, "1": 180}
     # logs from before the bridge scored threats have none
     assert full_boards(replay(EVENTS, NAMES, COMMANDERS)["steps"])[-1]["threat"] == {}
+
+
+def test_opening_hands_event_changes_nothing() -> None:
+    hands = {
+        "type": "opening_hands",
+        "turn": 0,
+        "players": [{"seat": 0, "mulligans": 0, "cards": ["Secret Tutor"], "size": 1, "lands": 0}],
+    }
+    with_hands = replay([EVENTS[0], hands, *EVENTS[1:]], NAMES, COMMANDERS)
+    assert "Secret Tutor" not in json.dumps(with_hands)
+    assert with_hands == replay(EVENTS, NAMES, COMMANDERS)
