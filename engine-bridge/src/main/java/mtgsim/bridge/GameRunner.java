@@ -154,6 +154,9 @@ public final class GameRunner {
             if (req.rules.aiSpellTiming) {
                 profile = derivedProfile(profile, "timing", AiProps.SPELL_TIMING, "true");
             }
+            if (req.rules.aiPodLookahead) {
+                profile = derivedProfile(profile, "pod", AiProps.POD_LOOKAHEAD, "true");
+            }
             String forced = spec.forcedArchetype();
             if (forced != null) {
                 profile = forcedProfile(profile, forced);

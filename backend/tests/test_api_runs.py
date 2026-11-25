@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -107,6 +108,14 @@ def test_cancel_queued_and_running(env: Env) -> None:
     assert got["status"] == "cancelled" and got["games_done"] < 100
     assert c.post(f"/runs/{running['id']}/cancel").status_code == 200
     assert c.delete(f"/runs/{running['id']}").status_code == 204
+
+
+def test_no_deep_run_limit_by_default(tmp_path: Path) -> None:
+    env = Env(tmp_path, deep_runs_per_day=0)
+    c = env.sign_in()
+    ids = make_decks(c, 2)
+    for _ in range(4):
+        assert start(c, ids, games=1000).status_code == 201
 
 
 def test_deep_run_limit_and_notification(env: Env) -> None:

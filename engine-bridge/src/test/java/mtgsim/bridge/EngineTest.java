@@ -364,6 +364,42 @@ class EngineTest {
     }
 
     @Test
+    void podLookaheadDoesNotReadTribalAsAggro() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Arcane Wizardry (seat 1) has a tribal commander: Forge reads it as aggro unless the pod look-ahead is on
+        for (boolean pod : new boolean[] {false, true}) {
+            GameRunner.Request req = pod(4);
+            req.rules.turnCap = 2;
+            req.rules.aiPodLookahead = pod;
+            List<ObjectNode> events = new ArrayList<>();
+            new GameRunner().run(req, events::add);
+            String arch = deckPlan(events, 1).get("archetype").asText();
+            assertEquals(pod ? "midrange" : "aggro", arch, "pod look-ahead " + pod);
+        }
+    }
+
+    @Test
+    void podLookaheadChangesLookAheadPlay() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Same seeds with look-ahead on one seat: averaging the opponents must change what that seat does somewhere.
+        int changed = 0;
+        for (long seed = 1; seed <= 3; seed++) {
+            GameRunner.Request off = pod(seed);
+            off.rules.turnCap = 5;
+            off.rules.aiFlatMcSlots = List.of(1);
+            off.rules.aiPodLookahead = false;
+            GameRunner.Request on = pod(seed);
+            on.rules.turnCap = 5;
+            on.rules.aiFlatMcSlots = List.of(1);
+            on.rules.aiPodLookahead = true;
+            if (!play(off).equals(play(on))) {
+                changed++;
+            }
+        }
+        assertTrue(changed > 0, "the pod look-ahead changed none of 3 games");
+    }
+
+    @Test
     void lookAheadForOneSeatOnly() throws Exception {
         assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
         GameRunner.Request one = duel(2);

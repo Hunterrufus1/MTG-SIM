@@ -58,7 +58,7 @@ class Settings:
             vapid_private_key=os.environ.get("MTGSIM_VAPID_PRIVATE_KEY") or None,
             vapid_public_key=os.environ.get("MTGSIM_VAPID_PUBLIC_KEY") or None,
             vapid_subject=os.environ.get("MTGSIM_VAPID_SUBJECT", "mailto:admin@localhost"),
-            deep_runs_per_day=_int("MTGSIM_DEEP_RUNS_PER_DAY", 2),
+            deep_runs_per_day=_int("MTGSIM_DEEP_RUNS_PER_DAY", 0),  # 0: no limit
             cookie_secure=_bool("MTGSIM_COOKIE_SECURE", False),
             session_days=_int("MTGSIM_SESSION_DAYS", 30),
             bridges=_int("MTGSIM_BRIDGES", max(1, len(os.sched_getaffinity(0)))),

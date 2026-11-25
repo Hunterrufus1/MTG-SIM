@@ -39,7 +39,7 @@ MTGSIM_VAPID_PRIVATE_KEY=...           # from `mtgsim vapid`
 MTGSIM_VAPID_PUBLIC_KEY=...
 MTGSIM_VAPID_SUBJECT=mailto:you@your.domain
 MTGSIM_BRIDGES=4                       # engine processes in the worker; ~1.3 GB of memory each
-MTGSIM_DEEP_RUNS_PER_DAY=2
+MTGSIM_DEEP_RUNS_PER_DAY=0               # 1,000-game runs per user per day; 0 = no limit (the default)
 ```
 
 Change the Postgres password in `docker-compose.yml` before exposing anything. The compose file only
@@ -59,8 +59,8 @@ On a 4-core free VM with 4 bridges:
 | 1,000 games | about 2.5 to 3.5 hours |
 
 So the whole site manages roughly 7 to 10 deep runs a day. The queue runs one run at a time, in
-order, and the run page shows each user's place in it. The daily limit (2 deep runs per user) stops one
-person filling the queue.
+order, and the run page shows each user's place in it. There is no daily limit on deep runs by default
+(John, 2026-11-25); set `MTGSIM_DEEP_RUNS_PER_DAY` to stop one person filling a shared queue.
 
 More capacity, still free: run `mtgsim worker` on any other machine that can reach the same Postgres,
 Redis and storage, such as a desktop at home over the tunnel. This is the plan's "desktop runner".
