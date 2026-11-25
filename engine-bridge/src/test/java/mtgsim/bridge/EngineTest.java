@@ -292,6 +292,7 @@ class EngineTest {
             off.rules.aiCrackBack = false;
             GameRunner.Request on = pod(seed);
             on.rules.turnCap = 8;
+            on.rules.aiCrackBack = true;
             if (!play(off).equals(play(on))) {
                 changed++;
             }

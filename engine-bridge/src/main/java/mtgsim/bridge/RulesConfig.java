@@ -58,9 +58,12 @@ public final class RulesConfig {
     @JsonProperty("ai_threat_scoring")
     public boolean aiThreatScoring = true;
 
-    /** Our crack-back check (Forge patch 0006): every opponent's next attack added up. On by default. */
+    /**
+     * Our crack-back check (Forge patch 0006): every opponent's next attack added up. Off by default: the benchmark
+     * showed no gain (bad attacks +1.0 per 100 turns, within noise); see docs/forge-notes.md.
+     */
     @JsonProperty("ai_crack_back")
-    public boolean aiCrackBack = true;
+    public boolean aiCrackBack = false;
 
     @JsonProperty("ai_timeout_s")
     public int aiTimeoutSeconds = 60;
