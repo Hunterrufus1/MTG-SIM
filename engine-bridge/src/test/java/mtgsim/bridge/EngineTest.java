@@ -422,4 +422,63 @@ class EngineTest {
         }
         assertTrue(changed > 0, "look-ahead on slot 1 changed none of 3 games");
     }
+
+    static List<ObjectNode> puzzle(String... state) throws Exception {
+        PuzzleRunner.Request req = new PuzzleRunner.Request();
+        req.puzzleId = "stats";
+        req.state = List.of(state);
+        List<ObjectNode> events = new ArrayList<>();
+        new PuzzleRunner().run(req, events::add);
+        return events;
+    }
+
+    static ObjectNode lastStats(List<ObjectNode> events, String card) {
+        ObjectNode last = null;
+        for (ObjectNode e : events) {
+            if (e.path("type").asText().equals("card_stats") && e.path("card").path("card").asText().equals(card)) {
+                last = e;
+            }
+        }
+        return last;
+    }
+
+    @Test
+    void staticAbilitiesShowInCardStats() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        List<ObjectNode> events = puzzle("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=40",
+                "p0battlefield=Swamp;Swamp;Swamp;Swamp;Swamp", "p0hand=Maha, Its Feathers Night",
+                "p0library=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp", "p1battlefield=Craw Wurm;Forest;Forest",
+                "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+        ObjectNode wurm = lastStats(events, "Craw Wurm");
+        assertTrue(wurm != null, "no card_stats for Craw Wurm");
+        assertEquals("6/1", wurm.get("power").asInt() + "/" + wurm.get("toughness").asInt());
+        for (ObjectNode e : events) {
+            if (e.path("type").asText().equals("card_stats")) {
+                assertFalse(e.path("card").path("land").asBoolean(), "card_stats for a land: " + e);
+            }
+        }
+    }
+
+    @Test
+    void reaperShrinksAndStealsOpponentsCreatures() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        List<ObjectNode> events = puzzle("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=40",
+                "p0battlefield=Swamp;Mountain;Forest;Swamp;Swamp", "p0hand=The Reaper, King No More",
+                "p0library=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp",
+                "p1battlefield=Llanowar Elves;Grizzly Bears;Forest;Forest",
+                "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+        // the -1/-1 counters go on the opponent's creatures (Forge's script lacked IsCurse, so the AI shrank its own)
+        ObjectNode bears = lastStats(events, "Grizzly Bears");
+        assertTrue(bears != null, "no card_stats for Grizzly Bears");
+        assertEquals(1, bears.path("counters").path("-1/-1").asInt(), bears.toString());
+        assertEquals(1, bears.get("toughness").asInt());
+        ObjectNode reaper = lastStats(events, "The Reaper, King No More");
+        assertEquals(0, reaper.path("counters").path("-1/-1").asInt(), reaper.toString());
+        // the Elves die and come back under seat 0's control
+        boolean stolen = events.stream().anyMatch(e -> e.path("type").asText().equals("zone_change")
+                && e.path("card").path("card").asText().equals("Llanowar Elves")
+                && e.path("from").asText().equals("Graveyard") && e.path("to").asText().equals("Battlefield")
+                && e.path("seat").asInt() == 0);
+        assertTrue(stolen, "Llanowar Elves didn't come back under seat 0");
+    }
 }

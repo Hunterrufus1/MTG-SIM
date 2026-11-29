@@ -33,6 +33,10 @@ class _Board:
         self.tapped: set[int] = set()
         self.attacking: set[int] = set()
         self.power: dict[int, int] = {}
+        # current power/toughness ("3/2") and counters ({"-1/-1": 1}) of permanents, from card_stats events
+        # and the snapshots; counters, pumps and static abilities (base toughness 1) all show here
+        self.pt: dict[int, str] = {}
+        self.counters: dict[int, dict[str, int]] = {}
         # each player's threat score at the start of the turn (public information: board, hand size, life)
         self.threat: dict[str, int] = {}
         self._next_fake = -1_000_000
@@ -133,6 +137,8 @@ class _Board:
             self.tapped.discard(cid)
             self.attacking.discard(cid)
             self.power.pop(cid, None)
+            self.pt.pop(cid, None)
+            self.counters.pop(cid, None)
         where = seat if to == "Battlefield" and isinstance(seat, int) else c.get("owner")
         self._place(cid, where, to)
 
@@ -154,6 +160,22 @@ class _Board:
             self.move(e.get("card") or {}, str(frm) if frm else None, str(to), e.get("seat"))
         elif kind == "control_change":
             self.take_control(int((e.get("card") or {}).get("id", 0)), e.get("seat"))
+        elif kind == "card_stats":
+            c = e.get("card") or {}
+            cid = int(c.get("id", 0))
+            if isinstance(e.get("power"), int) and isinstance(e.get("toughness"), int):
+                self.power[cid] = e["power"]
+                self.pt[cid] = f"{e['power']}/{e['toughness']}"
+                if cid in self.cards:
+                    self.cards[cid].setdefault("kind", "creature")
+            else:  # no longer a creature
+                self.power.pop(cid, None)
+                self.pt.pop(cid, None)
+            counters = {str(k): int(v) for k, v in (e.get("counters") or {}).items() if int(v) > 0}
+            if counters:
+                self.counters[cid] = counters
+            else:
+                self.counters.pop(cid, None)
         elif kind == "spell_cast":
             src = e.get("source") or {}
             text = str(e.get("text", ""))
@@ -177,6 +199,8 @@ class _Board:
                         self.cards[cid].setdefault("kind", "creature")
                     if isinstance(cr.get("power"), int):
                         self.power[cid] = cr["power"]
+                        if isinstance(cr.get("toughness"), int):
+                            self.pt[cid] = f"{cr['power']}/{cr['toughness']}"
                     if cr.get("tapped"):
                         self.tapped.add(cid)
         elif kind == "attack":
@@ -213,6 +237,8 @@ class _Board:
             "tapped": sorted(self.tapped & on_board),
             "attacking": sorted(self.attacking & on_board),
             "power": {str(k): v for k, v in self.power.items() if k in on_board},
+            "pt": {str(k): v for k, v in self.pt.items() if k in on_board},
+            "counters": {str(k): v for k, v in self.counters.items() if k in on_board},
             "threat": dict(self.threat),
         }
 

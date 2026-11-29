@@ -35,7 +35,18 @@ const STEP_MS = 1200; // at 1x
 /** The server sends each step's changes only; carry the rest forward to get every full board. */
 export function fullBoards(steps: Step[]): BoardState[] {
   const out: BoardState[] = [];
-  let cur: BoardState = { life: [], cmdr: {}, stack: [], seats: [], tapped: [], attacking: [], power: {}, threat: {} };
+  let cur: BoardState = {
+    life: [],
+    cmdr: {},
+    stack: [],
+    seats: [],
+    tapped: [],
+    attacking: [],
+    power: {},
+    pt: {},
+    counters: {},
+    threat: {},
+  };
   for (const s of steps) {
     const { seats: changed, ...rest } = s.board;
     const seats = [...cur.seats];

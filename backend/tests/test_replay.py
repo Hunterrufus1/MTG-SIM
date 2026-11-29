@@ -212,3 +212,50 @@ def test_opening_hands_event_changes_nothing() -> None:
     with_hands = replay([EVENTS[0], hands, *EVENTS[1:]], NAMES, COMMANDERS)
     assert "Secret Tutor" not in json.dumps(with_hands)
     assert with_hands == replay(EVENTS, NAMES, COMMANDERS)
+
+
+def test_counters_and_static_abilities_change_power_and_toughness() -> None:
+    """card_stats carries the current P/T: -1/-1 counters (The Reaper) and base toughness 1 (Maha)."""
+    bear = card("Grizzly Bears", 1)
+    maha = card("Maha, Its Feathers Night", 0)
+    events: list[dict[str, Any]] = [
+        {"type": "game_start", "turn": 0, "starting_seat": 0, "state": {"life": [40, 40]}},
+        {"type": "turn_start", "turn": 1, "seat": 0, "state": {"life": [40, 40]}},
+        {"type": "zone_change", "turn": 1, "card": bear, "from": "Graveyard", "to": "Battlefield", "seat": 1},
+        {"type": "spell_cast", "turn": 1, "seat": 0, "source": maha, "text": "Maha - Creature 6 / 5"},
+        {"type": "zone_change", "turn": 1, "card": maha, "from": "Stack", "to": "Battlefield", "seat": 0},
+        {"type": "card_stats", "turn": 1, "card": bear, "power": 2, "toughness": 1, "counters": {}},
+        {"type": "ability_activated", "turn": 1, "seat": 0, "source": maha, "text": "Put a -1/-1 counter"},
+        {"type": "card_stats", "turn": 1, "card": maha, "power": 5, "toughness": 4, "counters": {"-1/-1": 1}},
+    ]
+    r = replay(events, NAMES, [[], []])
+    boards = full_boards(r["steps"])
+    assert boards[-1]["pt"] == {str(bear["id"]): "2/1", str(maha["id"]): "5/4"}
+    assert boards[-1]["counters"] == {str(maha["id"]): {"-1/-1": 1}}
+    assert boards[-1]["power"][str(maha["id"])] == 5
+    # once it leaves the battlefield its stats are gone
+    events.append({"type": "zone_change", "turn": 1, "card": maha, "from": "Battlefield", "to": "Graveyard"})
+    last = full_boards(replay(events, NAMES, [[], []])["steps"])[-1]
+    assert last["pt"] == {str(bear["id"]): "2/1"} and last["counters"] == {}
+
+
+def test_snapshots_carry_toughness() -> None:
+    bear = card("Grizzly Bears", 0)
+    events: list[dict[str, Any]] = [
+        {"type": "game_start", "turn": 0, "starting_seat": 0, "state": {"life": [40, 40]}},
+        {"type": "turn_start", "turn": 1, "seat": 0, "state": {"life": [40, 40]}},
+        {"type": "zone_change", "turn": 1, "card": bear, "from": "Graveyard", "to": "Battlefield", "seat": 0},
+        {
+            "type": "end_step_snapshot",
+            "turn": 1,
+            "board": [
+                {
+                    "seat": 0,
+                    "creatures": [{"card": "Grizzly Bears", "id": bear["id"], "power": 3, "toughness": 4}],
+                }
+            ],
+        },
+        {"type": "game_end", "turn": 1, "winner_seat": 0, "end_reason": "win"},
+    ]
+    last = full_boards(replay(events, NAMES, [[], []])["steps"])[-1]
+    assert last["pt"] == {str(bear["id"]): "3/4"}

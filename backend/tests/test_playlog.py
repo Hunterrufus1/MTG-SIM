@@ -192,3 +192,19 @@ def test_opening_hands_stay_hidden() -> None:
     out = json.dumps(public_log(events, NAMES))
     assert "Secret Tutor" not in out
     assert out == json.dumps(public_log(EVENTS, NAMES))
+
+
+def test_abilities_name_their_targets() -> None:
+    reaper = card("The Reaper, King No More", 0)
+    events = [
+        {"type": "turn_start", "turn": 1, "seat": 0, "state": {"life": [40, 40]}},
+        {
+            "type": "ability_activated",
+            "turn": 1,
+            "seat": 0,
+            "source": reaper,
+            "text": "When The Reaper enters, put a -1/-1 counter on each of up to two target creatures.",
+            "targets": "Grizzly Bears (12)",
+        },
+    ]
+    assert lines(public_log(events, NAMES))[-1].endswith("(targeting Grizzly Bears (12))")

@@ -31,6 +31,10 @@ export type BoardState = {
   tapped: number[];
   attacking: number[];
   power: Record<string, number>;
+  /** Current power/toughness ("3/2") after counters, pumps and static abilities (older replays have none). */
+  pt?: Record<string, string>;
+  /** Counters on each permanent, by kind ({"-1/-1": 1}); older replays have none. */
+  counters?: Record<string, Record<string, number>>;
   /** Each player's threat score at the start of the turn (older replays have none). */
   threat?: Record<string, number>;
 };
@@ -45,6 +49,8 @@ type Ctx = {
   tapped: Set<number>;
   attacking: Set<number>;
   power: BoardState["power"];
+  pt: NonNullable<BoardState["pt"]>;
+  counters: NonNullable<BoardState["counters"]>;
   onCard?: (card: PickedCard) => void;
 };
 
@@ -157,18 +163,24 @@ function Chip({ ctx, refId, showPt, owners }: { ctx: Ctx; refId: number; showPt?
   const tapped = ctx.tapped.has(refId);
   const attacking = ctx.attacking.has(refId);
   const power = ctx.power[String(refId)];
-  // Power comes from the latest combat or end-step check; toughness only from the card as cast.
+  const current = ctx.pt[String(refId)];
+  // The engine logs current power/toughness whenever it changes; older replays only know power (from the
+  // combat and end-step checks) and the toughness the card was cast with.
   const pt = showPt
-    ? power != null && c?.pt
-      ? `${power}/${c.pt.split("/")[1]}`
-      : (c?.pt ?? (power != null ? `${power}/?` : ""))
+    ? (current ??
+      (power != null && c?.pt ? `${power}/${c.pt.split("/")[1]}` : (c?.pt ?? (power != null ? `${power}/?` : ""))))
     : "";
+  const changed = Boolean(current && c?.pt && current !== c.pt);
+  const counters = Object.entries(ctx.counters[String(refId)] ?? {}).filter(([, n]) => n > 0);
+  const counterText = counters.map(([kind, n]) => `${n} ${kind} counter${n === 1 ? "" : "s"}`);
   const states = [
     attacking && "attacking",
     tapped && "tapped",
     c?.token && "token",
     c?.commander && "commander",
     ownedBy && `owned by ${ownedBy}`,
+    changed && `printed ${c?.pt}`,
+    ...counterText,
   ].filter(Boolean);
   return (
     <li
@@ -195,7 +207,23 @@ function Chip({ ctx, refId, showPt, owners }: { ctx: Ctx; refId: number; showPt?
       <Pick ctx={ctx} name={c?.name ?? null} token={c?.token}>
         <span className="truncate">{cardName(ctx, refId)}</span>
       </Pick>
-      {pt && <span className="tabular shrink-0 text-ink-2">{pt}</span>}
+      {counters.map(([kind, n]) => (
+        <span
+          key={kind}
+          aria-label={`${n} ${kind} counter${n === 1 ? "" : "s"}`}
+          className="tabular shrink-0 rounded bg-surface-2 px-1 text-ink-2"
+        >
+          {n > 1 ? `${kind}×${n}` : kind}
+        </span>
+      ))}
+      {pt && (
+        <span
+          className={`tabular shrink-0 ${changed ? "font-semibold text-ink" : "text-ink-2"}`}
+          aria-label={changed ? `${pt}, printed ${c?.pt}` : undefined}
+        >
+          {pt}
+        </span>
+      )}
     </li>
   );
 }
@@ -378,6 +406,8 @@ export function Board({
     tapped: new Set(board.tapped),
     attacking: new Set(board.attacking),
     power: board.power ?? {},
+    pt: board.pt ?? {},
+    counters: board.counters ?? {},
     onCard,
   };
   return (

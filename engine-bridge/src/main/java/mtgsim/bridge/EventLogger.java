@@ -27,6 +27,8 @@ import forge.game.event.GameEventAttackersDeclared;
 import forge.game.event.GameEventBlockersDeclared;
 import forge.game.event.EventValueChangeType;
 import forge.game.event.GameEventCardChangeZone;
+import forge.game.event.GameEventCardCounters;
+import forge.game.event.GameEventCardStatsChanged;
 import forge.game.event.GameEventGameStarted;
 import forge.game.event.GameEventLandPlayed;
 import forge.game.event.GameEventMulligan;
@@ -67,6 +69,8 @@ public final class EventLogger {
     // card id -> seat controlling it on the battlefield, to spot control changes (Forge moves a stolen
     // permanent between battlefields without a GameEventCardChangeZone)
     private final Map<Integer, Integer> battlefieldSeat = new HashMap<>();
+    // card id -> the last card_stats logged for it (power/toughness and counters), so only changes are logged
+    private final Map<Integer, String> lastStats = new HashMap<>();
 
     // per seat counters for the result
     final int[] mulligans;
@@ -325,8 +329,25 @@ public final class EventLogger {
             }
             if (from == ZoneType.Battlefield && to != ZoneType.Battlefield && e.card() != null) {
                 battlefieldSeat.remove(e.card().getId());
+                lastStats.remove(e.card().getId());
             }
             emit(n);
+            if (to == ZoneType.Battlefield && e.card() != null) {
+                // a creature can enter with counters, or with its stats changed by a static ability
+                emitStats(battlefield().get(e.card().getId()));
+            }
+        } else if (ev instanceof GameEventCardCounters e) {
+            if (e.card() != null) {
+                emitStats(battlefield().get(e.card().getId()));
+            }
+        } else if (ev instanceof GameEventCardStatsChanged e) {
+            // counters, pumps and static abilities (Maha, Its Feathers Night setting base toughness 1)
+            Map<Integer, Card> bf = battlefield();
+            for (CardView cv : e.cards()) {
+                if (cv != null && bf.containsKey(cv.getId())) {
+                    emitStats(bf.get(cv.getId()));
+                }
+            }
         } else if (ev instanceof GameEventZone e
                 && e.zoneType() == ZoneType.Battlefield
                 && e.mode() == EventValueChangeType.Added
@@ -347,6 +368,50 @@ public final class EventLogger {
             endReason = "event_limit";
             game.setGameOver(GameEndReason.Draw);
         }
+    }
+
+    /** Every permanent on the battlefield, by card id. */
+    private Map<Integer, Card> battlefield() {
+        Map<Integer, Card> out = new HashMap<>();
+        for (Player p : game.getPlayers()) {
+            for (Card c : p.getCardsIn(ZoneType.Battlefield)) {
+                out.put(c.getId(), c);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Logs card_stats when a permanent's power, toughness or counters differ from what was last logged for it:
+     * public information, for the replay board. Power and toughness are the current ones (counters, pumps,
+     * static abilities), and only for creatures.
+     */
+    private void emitStats(Card c) {
+        if (c == null) {
+            return;
+        }
+        int id = c.getId();
+        Map<String, Integer> counters = new java.util.TreeMap<>();
+        for (com.google.common.collect.Multiset.Entry<forge.game.card.CounterType> ce : c.getCounters().entrySet()) {
+            counters.merge(ce.getElement().getName(), ce.getCount(), Integer::sum);
+        }
+        boolean creature = c.isCreature();
+        if (!creature && counters.isEmpty() && !lastStats.containsKey(id)) {
+            return; // a land or other permanent with nothing to show
+        }
+        String key = (creature ? c.getNetPower() + "/" + c.getNetToughness() : "-") + " " + counters;
+        if (key.equals(lastStats.put(id, key))) {
+            return;
+        }
+        ObjectNode n = base("card_stats");
+        n.set("card", card(CardView.get(c)));
+        if (creature) {
+            n.put("power", c.getNetPower());
+            n.put("toughness", c.getNetToughness());
+        }
+        ObjectNode cn = n.putObject("counters");
+        counters.forEach(cn::put);
+        emit(n);
     }
 
     /** Emits player_eliminated for anyone who lost since the last event. */
@@ -488,6 +553,7 @@ public final class EventLogger {
                     cn.put("card", c.getName());
                     cn.put("id", c.getId());
                     cn.put("power", c.getNetPower());
+                    cn.put("toughness", c.getNetToughness());
                     cn.put("tapped", c.isTapped());
                     cn.put("sick", c.isSick());
                 }
