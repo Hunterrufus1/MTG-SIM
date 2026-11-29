@@ -156,7 +156,10 @@ def build_log(events: Iterable[Event], names: list[str]) -> dict[str, Any]:
         elif kind == "ability_activated":
             src = e.get("source") or {}
             ability = _ability_text(str(e.get("text", "")))
-            log.add(f"{_card(src)}: {ability}" if ability else f"{_card(src)} uses an ability", _caster(e))
+            text = f"{_card(src)}: {ability}" if ability else f"{_card(src)} uses an ability"
+            if e.get("targets"):
+                text += f" (targeting {e['targets']})"
+            log.add(text, _caster(e))
         elif kind == "resolve":
             if e.get("fizzled"):
                 log.add(f"{_card(e.get('source'))} is countered or has no legal targets")

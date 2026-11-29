@@ -150,9 +150,9 @@ N s (stuck turn)", and prints the game thread's stack to the bridge log so the s
 Found 2026-11-24, Phase 3. The replay board is rebuilt from the event log, which doesn't record
 everything: (1) a card shows its latest name for the whole game, so a clone (Body Double) shows as the
 creature it copied from the moment it's cast (76 of 26,692 casts in 300 test games); (2) only
-creatures' tapped state and power are known, from the combat and end-step snapshots, so lands never show
-as tapped and toughness is the printed one. Fixing these needs the bridge to log copies and tapping.
-(Stolen cards showing on their owner's side was item 2 here; fixed as KI-F14.)
+creatures' tapped state is known, from the combat and end-step snapshots, so lands never show as tapped.
+Fixing these needs the bridge to log copies and tapping. (Stolen cards showing on their owner's side was
+item 2 here; fixed as KI-F14. Toughness being the printed one was item 3; fixed as KI-F16.)
 
 ### KI-19 · Sim · run page shows "Unexpected token 'I', "Internal S"... is not valid JSON"
 Found 2026-11-24, Phase 3. During a 100-game run (Tap vs Discard, standard rules, 34 games in) a poll of
@@ -219,6 +219,27 @@ Update 2026-11-25: with the pod look-ahead rule (Forge patch 0009, on by default
 aggro; voltron still does.
 
 ## Fixed
+
+### KI-F17 · Forge AI · The Reaper, King No More put its -1/-1 counters on its own creatures
+Found and fixed 2026-11-29 (reported by John: the Reaper's steals never showed). Forge's script for The
+Reaper's enter trigger (and Raven's Run's) has no `IsCurse$ True`, so `CountersPutAi` treated the -1/-1
+counters as a boon and put them on the AI's own creatures, usually the Reaper itself. No opponent's
+creature with a -1/-1 counter died, so the steal never triggered. Patch
+`forge/patches/0010-m1m1-curse-scripts.patch` marks both scripts as curses (AI_VERSION
+forge-default-7). In a test position the Reaper now shrinks Llanowar Elves and Grizzly Bears, the Elves
+die, and they come back under the Reaper's controller (`EngineTest.reaperShrinksAndStealsOpponentsCreatures`).
+The steal itself was always logged ("... returns to the battlefield from the graveyard under the control
+of X"). Activated and triggered abilities in the play log now name their targets too.
+
+### KI-F16 · Replay · toughness ignored counters and static abilities
+Found and fixed 2026-11-29 (reported by John; was KI-18 item 3). The bridge only logged creatures' power,
+in the combat and end-step snapshots, so the board showed the printed toughness: +1/+1 and -1/-1 counters
+and effects like Maha, Its Feathers Night ("creatures your opponents control have base toughness 1")
+never showed. The bridge now logs `card_stats` (current power, toughness and counters, public) whenever
+they change on a permanent (Forge's counter and stats-changed events, which static abilities fire too),
+and the snapshots carry toughness. The replay board shows the current P/T, in bold when it differs from
+the printed one, and each counter kind as a badge (planeswalker loyalty and charge counters too). Games
+played before the fix still show the old view. About 12% more events per game.
 
 ### KI-F15 · Sim · cancelling a run waited for the games in progress
 Found 2026-11-24, fixed the same day. A cancel was only noticed after a game finished, and then the
