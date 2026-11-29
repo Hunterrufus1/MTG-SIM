@@ -225,7 +225,9 @@ Found and fixed 2026-11-29 (reported by John: the Reaper's steals never showed).
 Reaper's enter trigger (and Raven's Run's) has no `IsCurse$ True`, so `CountersPutAi` treated the -1/-1
 counters as a boon and put them on the AI's own creatures, usually the Reaper itself. No opponent's
 creature with a -1/-1 counter died, so the steal never triggered. Patch
-`forge/patches/0010-m1m1-curse-scripts.patch` marks both scripts as curses (AI_VERSION
+`forge/patches/0010-m1m1-curse-scripts.patch` marks both scripts as curses, after an audit of every
+targeted -1/-1 counter script (see `docs/forge-notes.md`; Gore Vassal is left able to target its own
+side on purpose) (AI_VERSION
 forge-default-7). In a test position the Reaper now shrinks Llanowar Elves and Grizzly Bears, the Elves
 die, and they come back under the Reaper's controller (`EngineTest.reaperShrinksAndStealsOpponentsCreatures`).
 The steal itself was always logged ("... returns to the battlefield from the graveyard under the control

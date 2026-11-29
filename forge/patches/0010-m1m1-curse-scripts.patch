@@ -1,16 +1,44 @@
-From 73bc2492cde232b9933d26157c7ca1957bc298de Mon Sep 17 00:00:00 2001
+From f7974a59ffa672e640bf05cf0690ccbb24fb0fe6 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 29 Nov 2026 17:39:09 +0000
 Subject: [PATCH] mtg-sim: -1/-1 counter triggers marked as curses
 
 The Reaper, King No More and Raven's Run put -1/-1 counters on target
-creatures without IsCurse, so the AI treated them as a boon and put them
-on its own creatures. The Reaper then never stole anything.
+creatures without IsCurse, so the AI treated the counters as a boon and
+put them on its own creatures (the Reaper never stole anything).
+Persistent Constrictor and Decimator Beetle can only target an
+opponent's creature, so they already worked; they get the flag too so
+every targeted -1/-1 counter script says it is a curse.
 ---
+ forge-gui/res/cardsfolder/d/decimator_beetle.txt        | 2 +-
+ forge-gui/res/cardsfolder/p/persistent_constrictor.txt  | 2 +-
  forge-gui/res/cardsfolder/r/ravens_run.txt              | 6 +++---
  forge-gui/res/cardsfolder/t/the_reaper_king_no_more.txt | 2 +-
- 2 files changed, 4 insertions(+), 4 deletions(-)
+ 4 files changed, 6 insertions(+), 6 deletions(-)
 
+diff --git a/forge-gui/res/cardsfolder/d/decimator_beetle.txt b/forge-gui/res/cardsfolder/d/decimator_beetle.txt
+index c21fd302..91d3a0e3 100644
+--- a/forge-gui/res/cardsfolder/d/decimator_beetle.txt
++++ b/forge-gui/res/cardsfolder/d/decimator_beetle.txt
+@@ -6,5 +6,5 @@ T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.S
+ SVar:TrigPutCounter:DB$ PutCounter | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select target creature you control | CounterType$ M1M1 | IsCurse$ True | CounterNum$ 1
+ T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigRemoveCounter | TriggerDescription$ Whenever CARDNAME attacks, remove a -1/-1 counter from target creature you control and put a -1/-1 counter on up to one target creature defending player controls.
+ SVar:TrigRemoveCounter:DB$ RemoveCounter | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select target creature you control | CounterType$ M1M1 | CounterNum$ 1 | SubAbility$ DBPutCounter
+-SVar:DBPutCounter:DB$ PutCounter | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1 | TgtPrompt$ Select target creature defending player controls | CounterType$ M1M1 | CounterNum$ 1 | TargetsWithDefinedController$ TriggeredDefendingPlayer
++SVar:DBPutCounter:DB$ PutCounter | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1 | TgtPrompt$ Select target creature defending player controls | IsCurse$ True | CounterType$ M1M1 | CounterNum$ 1 | TargetsWithDefinedController$ TriggeredDefendingPlayer
+ Oracle:When Decimator Beetle enters, put a -1/-1 counter on target creature you control.\nWhenever Decimator Beetle attacks, remove a -1/-1 counter from target creature you control and put a -1/-1 counter on up to one target creature defending player controls.
+diff --git a/forge-gui/res/cardsfolder/p/persistent_constrictor.txt b/forge-gui/res/cardsfolder/p/persistent_constrictor.txt
+index 0b99b465..66505479 100644
+--- a/forge-gui/res/cardsfolder/p/persistent_constrictor.txt
++++ b/forge-gui/res/cardsfolder/p/persistent_constrictor.txt
+@@ -4,6 +4,6 @@ Types:Creature Zombie Snake
+ PT:5/3
+ T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Opponent | Execute$ TrigLoseLife | TriggerZones$ Battlefield | TriggerDescription$ At the beginning of each opponent's upkeep, they lose 1 life and you put a -1/-1 counter on up to one target creature they control.
+ SVar:TrigLoseLife:DB$ LoseLife | LifeAmount$ 1 | Defined$ TriggeredPlayer | SubAbility$ DBPutCounter
+-SVar:DBPutCounter:DB$ PutCounter | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1 | TgtPrompt$ Select target creature they control | CounterType$ M1M1 | CounterNum$ 1 | TargetsWithDefinedController$ TriggeredPlayer
++SVar:DBPutCounter:DB$ PutCounter | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1 | TgtPrompt$ Select target creature they control | IsCurse$ True | CounterType$ M1M1 | CounterNum$ 1 | TargetsWithDefinedController$ TriggeredPlayer
+ K:Persist
+ Oracle:At the beginning of each opponent's upkeep, they lose 1 life and you put a -1/-1 counter on up to one target creature they control.\nPersist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)
 diff --git a/forge-gui/res/cardsfolder/r/ravens_run.txt b/forge-gui/res/cardsfolder/r/ravens_run.txt
 index 4f078bf4..c0929ae6 100644
 --- a/forge-gui/res/cardsfolder/r/ravens_run.txt
