@@ -1,0 +1,36 @@
+From 38a7fcd2a5bf2907aa6f10d97ea59f33e6d5b6b9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 1 Dec 2026 03:34:16 +0000
+Subject: [PATCH] mtg-sim: AI casts creatures whose counted-X token ETB is 0
+ (Jyoti, Moag Ancient)
+
+---
+ forge-ai/src/main/java/forge/ai/ability/TokenAi.java | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/ability/TokenAi.java b/forge-ai/src/main/java/forge/ai/ability/TokenAi.java
+index 80f89a2c..93cbcdee 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/TokenAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/TokenAi.java
+@@ -325,12 +325,16 @@ public class TokenAi extends SpellAbilityAi {
+ 
+         if ("X".equals(tokenAmount) || "X".equals(tokenPower) || "X".equals(tokenToughness)) {
+             int x = AbilityUtils.calculateAmount(source, tokenAmount, sa);
+-            if (sa.getSVar("X").equals("Count$xPaid")) {
++            final boolean xPaid = sa.getSVar("X").equals("Count$xPaid");
++            if (xPaid) {
+                 if (x == 0) { // already paid outside trigger
+                     x = ComputerUtilCost.setMaxXValue(sa, ai, true);
+                 }
+             }
+-            if (x <= 0 && !mandatory) {
++            // mtg-sim: an X that counts something can read 0 when the AI judges a spell before casting it (Jyoti, Moag
++            // Ancient counts commander casts, its own cast included). Declining it made AiController.checkETBEffects
++            // call the whole creature BadEtbEffects, so the AI never cast Jyoti. Only a paid X of 0 is worth declining.
++            if (x <= 0 && !mandatory && xPaid) {
+                 return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+             }
+         }
+-- 
+2.43.0
+
