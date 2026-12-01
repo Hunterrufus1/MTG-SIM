@@ -220,6 +220,19 @@ aggro; voltron still does.
 
 ## Fixed
 
+### KI-F18 · Forge AI · Jyoti, Moag Ancient was never cast from the command zone
+Found and fixed 2026-12-01 (reported by John). Jyoti's ETB makes a Forest Dryad token for each earlier
+cast of a commander from the command zone, so it makes none on the first cast. Before casting a
+permanent, Forge asks each of its ETB triggers whether the AI would run it
+(`AiController.checkETBEffects`); `TokenAi.doTriggerNoCost` declined any token trigger whose X was 0, so
+the whole spell scored `BadEtbEffects`. The count stays 0 until the first cast, so the AI never cast
+Jyoti at all. Jirina Kudro (same count), Wingmantle Chaplain and Lena, Selfless Champion (both count
+creatures you control) hit the same check whenever their count is 0. Forge patch 0011 declines a 0
+only for a paid X (`Count$xPaid`), where 0 is a real choice; a counted X of 0 is harmless
+(AI_VERSION forge-default-8). In a test position the AI now casts Jyoti from the command zone with four
+lands (`EngineTest.castsCommanderWhoseEtbMakesNoTokensYet`), and in 8 four-player games with Jyoti
+as commander it cast Jyoti 1 to 4 times a game.
+
 ### KI-F17 · Forge AI · The Reaper, King No More put its -1/-1 counters on its own creatures
 Found and fixed 2026-11-29 (reported by John: the Reaper's steals never showed). Forge's script for The
 Reaper's enter trigger (and Raven's Run's) has no `IsCurse$ True`, so `CountersPutAi` treated the -1/-1

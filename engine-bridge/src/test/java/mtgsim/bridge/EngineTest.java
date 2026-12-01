@@ -481,4 +481,19 @@ class EngineTest {
                 && e.path("seat").asInt() == 0);
         assertTrue(stolen, "Llanowar Elves didn't come back under seat 0");
     }
+
+    @Test
+    void castsCommanderWhoseEtbMakesNoTokensYet() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Jyoti's ETB makes one token per earlier cast from the command zone: zero on the first cast. Forge's
+        // token AI declined that trigger, so the AI read the whole spell as BadEtbEffects and never cast it.
+        List<ObjectNode> events = puzzle("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=40",
+                "p0battlefield=Forest;Forest;Island;Island", "p0command=Jyoti, Moag Ancient|IsCommander",
+                "p0library=Forest;Forest;Forest;Forest;Forest;Forest",
+                "p1battlefield=Forest;Forest", "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+        boolean cast = events.stream().anyMatch(e -> e.path("type").asText().equals("zone_change")
+                && e.path("card").path("card").asText().equals("Jyoti, Moag Ancient")
+                && e.path("to").asText().equals("Battlefield"));
+        assertTrue(cast, "the AI didn't cast Jyoti from the command zone");
+    }
 }
