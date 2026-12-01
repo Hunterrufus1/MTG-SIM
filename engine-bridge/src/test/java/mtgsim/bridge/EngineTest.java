@@ -483,10 +483,10 @@ class EngineTest {
     }
 
     @Test
-    void castsCommanderWhoseEtbMakesNoTokensYet() throws Exception {
+    void castsJyotiFromTheCommandZone() throws Exception {
         assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
-        // Jyoti's ETB makes one token per earlier cast from the command zone: zero on the first cast. Forge's
-        // token AI declined that trigger, so the AI read the whole spell as BadEtbEffects and never cast it.
+        // Jyoti's ETB counts commander casts, its own included, but the AI judges the spell before casting it, when
+        // the count is 0. Forge's token AI declined a trigger of 0 tokens, so the spell read as BadEtbEffects.
         List<ObjectNode> events = puzzle("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=40",
                 "p0battlefield=Forest;Forest;Island;Island", "p0command=Jyoti, Moag Ancient|IsCommander",
                 "p0library=Forest;Forest;Forest;Forest;Forest;Forest",
