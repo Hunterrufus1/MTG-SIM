@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import random
+import shutil
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,13 +12,24 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.decks import RulesIn, check_deck, deck_hints, own_deck, rules_from
 from app.api.deps import DB, Cards, Cfg, CurrentUser, new_token
 from app.config import Settings
-from app.models import DeckVersion, Game, Run, RunDeck, RunStats, ShareLink, User
+from app.models import (
+    CardGameStat,
+    DeckVersion,
+    Game,
+    GamePlayer,
+    Notification,
+    Run,
+    RunDeck,
+    RunStats,
+    ShareLink,
+    User,
+)
 from app.models.base import utcnow
 from app.runs.batch import ai_version, live_path, uses_flat_mc
 from app.runs.playlog import public_log, read_events
@@ -244,12 +256,22 @@ def get_activity(run_id: int, db: DB, user: CurrentUser, cfg: Cfg) -> dict[str, 
 
 
 @router.delete("/runs/{run_id}", status_code=204)
-def delete_run(run_id: int, db: DB, user: CurrentUser) -> None:
+def delete_run(run_id: int, db: DB, user: CurrentUser, cfg: Cfg) -> None:
+    """Delete a finished, cancelled or failed run with its games, stats and saved game logs."""
     run = own_run(db, user, run_id)
     if run.status in ("queued", "running", "cancelling"):
         raise HTTPException(409, "cancel the run before deleting it")
+    folder = run_dir(cfg, run)
+    # the child rows go explicitly too, so this doesn't depend on the database enforcing ON DELETE CASCADE
+    # (SQLite doesn't unless asked)
+    games = select(Game.id).where(Game.run_id == run.id).scalar_subquery()
+    db.execute(delete(GamePlayer).where(GamePlayer.game_id.in_(games)))
+    for model in (Game, CardGameStat, RunStats, ShareLink):
+        db.execute(delete(model).where(model.run_id == run.id))
+    db.execute(update(Notification).where(Notification.run_id == run.id).values(run_id=None))
     db.delete(run)
     db.commit()
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def run_stats(db: Session, run: Run) -> dict[str, Any]:

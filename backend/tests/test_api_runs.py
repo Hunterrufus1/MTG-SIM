@@ -300,3 +300,32 @@ def test_deck_hints_are_saved_and_reach_the_engine(env: Env) -> None:
     assert c.get(f"/decks/{ids[0]}").json()["hints"] == {"themes": [], "cards": {}}
     assert c.get(f"/runs/{run['id']}").json()["decks"][0]["hints"] == got["hints"]
     assert start(c, ids, games=10).json()["uses_hints"] is False
+
+
+def test_delete_run_and_deck_with_runs(env: Env) -> None:
+    c = env.sign_in()
+    ids = make_decks(c)
+    run = start(c, ids, games=10, seed=3).json()
+    assert c.delete(f"/runs/{run['id']}").status_code == 409  # still queued
+    assert play(env, run["id"]) == "finished"
+    folder = env.cfg.storage_dir / "runs" / str(run["id"])
+    assert folder.is_dir()
+
+    # a deck with runs leaves the deck list, and the run's report still has it
+    assert c.delete(f"/decks/{ids[0]}").status_code == 204
+    assert ids[0] not in [d["id"] for d in c.get("/decks").json()]
+    assert c.get(f"/decks/{ids[0]}").status_code == 404
+    assert c.delete(f"/decks/{ids[0]}").status_code == 404
+    assert start(c, ids).status_code == 404
+    assert c.get(f"/runs/{run['id']}").json()["decks"][0]["name"] == "D0"
+    assert c.get(f"/runs/{run['id']}/stats").status_code == 200
+
+    # another user can't delete the run; the owner can, and its saved games go too
+    other = env.sign_in("other@example.com", env.new_client())
+    assert other.delete(f"/runs/{run['id']}").status_code == 404
+    assert c.delete(f"/runs/{run['id']}").status_code == 204
+    assert c.get(f"/runs/{run['id']}").status_code == 404
+    assert run["id"] not in [r["id"] for r in c.get("/runs").json()]
+    assert not folder.exists()
+    with env.sessions() as db:
+        assert db.scalar(select(func.count()).select_from(Game).where(Game.run_id == run["id"])) == 0

@@ -28,6 +28,8 @@ class Deck(Base):
     hints: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # set when a deck with runs is deleted: it leaves the deck list, its versions stay for the runs' reports
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     cards: Mapped[list[DeckCard]] = relationship(cascade="all, delete-orphan", order_by="DeckCard.id")
     versions: Mapped[list[DeckVersion]] = relationship(

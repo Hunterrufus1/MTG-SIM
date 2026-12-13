@@ -145,7 +145,7 @@ def _set_cards(db: Session, d: Deck, deck: ParsedDeck) -> None:
 
 def own_deck(db: Session, user: User, deck_id: int) -> Deck:
     d = db.get(Deck, deck_id)
-    if d is None or d.user_id != user.id:
+    if d is None or d.user_id != user.id or d.deleted_at is not None:
         raise HTTPException(404, "no such deck")
     return d
 
@@ -169,7 +169,11 @@ def create_deck(
 
 @router.get("/decks")
 def list_decks(db: DB, user: CurrentUser) -> list[dict[str, Any]]:
-    decks = db.scalars(select(Deck).where(Deck.user_id == user.id).order_by(Deck.updated_at.desc())).all()
+    decks = db.scalars(
+        select(Deck)
+        .where(Deck.user_id == user.id, Deck.deleted_at.is_(None))
+        .order_by(Deck.updated_at.desc())
+    ).all()
     return [deck_out(d) for d in decks]
 
 
@@ -263,8 +267,10 @@ def delete_deck(deck_id: int, db: DB, user: CurrentUser) -> None:
         .where(DeckVersion.deck_id == d.id)
     )
     if in_run is not None:
-        raise HTTPException(409, "this deck has runs; delete them first so their reports keep their decks")
-    db.delete(d)
+        # keep the versions the runs used so their reports still show the deck; hide the deck itself
+        d.deleted_at = utcnow()
+    else:
+        db.delete(d)
     db.commit()
 
 

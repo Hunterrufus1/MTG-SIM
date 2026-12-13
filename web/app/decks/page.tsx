@@ -133,6 +133,17 @@ function DeckList() {
   }, []);
   useEffect(load, [load]);
 
+  async function remove(d: DeckSummary) {
+    if (!confirm(`Delete “${d.name}”? Runs that used it keep their reports. This can't be undone.`)) return;
+    setError(null);
+    try {
+      await api(`/decks/${d.id}`, { method: "DELETE" });
+      setDecks((ds) => ds?.filter((x) => x.id !== d.id) ?? null);
+    } catch (e) {
+      setError(e);
+    }
+  }
+
   return (
     <div className="space-y-5">
       <Card>
@@ -145,14 +156,24 @@ function DeckList() {
         ) : (
           <ul className="divide-y divide-line">
             {decks.map((d) => (
-              <li key={d.id} className="flex flex-wrap items-baseline justify-between gap-2 py-3">
-                <Link href={`/decks/${d.id}`} className="font-medium underline-offset-2 hover:underline">
-                  {d.name}
-                </Link>
-                <span className="text-sm text-ink-2">
-                  {d.commanders.join(" + ") || "no commander"} ·{" "}
-                  <span className={d.card_count === 100 ? "" : "text-critical"}>{d.card_count} cards</span>
+              <li key={d.id} className="flex items-center gap-2 py-3">
+                <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-2">
+                  <Link href={`/decks/${d.id}`} className="font-medium underline-offset-2 hover:underline">
+                    {d.name}
+                  </Link>
+                  <span className="text-sm text-ink-2">
+                    {d.commanders.join(" + ") || "no commander"} ·{" "}
+                    <span className={d.card_count === 100 ? "" : "text-critical"}>{d.card_count} cards</span>
+                  </span>
                 </span>
+                <Button
+                  variant="danger"
+                  className="shrink-0 px-3"
+                  onClick={() => remove(d)}
+                  aria-label={`Delete deck ${d.name}`}
+                >
+                  Delete
+                </Button>
               </li>
             ))}
           </ul>
