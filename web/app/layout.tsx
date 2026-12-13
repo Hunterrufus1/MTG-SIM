@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Nav } from "@/components/nav";
-import { SessionProvider } from "@/components/ui";
+import { AppBanner, RunNotifier } from "@/components/appstatus";
 
 export const metadata: Metadata = {
   title: "mtg-sim",
@@ -23,10 +23,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en">
       <body className="min-h-screen antialiased">
-        <SessionProvider>
-          <Nav />
-          <main className="mx-auto max-w-5xl px-4 py-6">{children}</main>
-        </SessionProvider>
+        <Nav />
+        <AppBanner />
+        <RunNotifier />
+        <main className="mx-auto max-w-5xl px-4 py-6">{children}</main>
       </body>
     </html>
   );

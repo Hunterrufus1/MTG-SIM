@@ -110,13 +110,6 @@ Found 2026-11-24, Phase 2. While a run is going, each request to the progress pa
 report from all games so far. That's fine at 1,000 games, but it should be cached if many people
 watch runs at once.
 
-### KI-15 · Sim · games in flight are saved as failed when a worker shuts down
-Found 2026-11-24, Phase 2. When the sandbox stopped the worker during the 1,000-game acceptance run
-(game 875), RQ asked it to finish the current job first. The engine bridges had already been killed
-with it, so the remaining in-flight games ended as `bridge exited (code None)` and were saved as
-failed games (8 of them). A resumed run skips saved games, so they're never replayed. To fix: stop the
-batch on SIGTERM and don't save games whose bridge was killed, so a resume replays them.
-
 ### KI-16 · Sim · engine stops while starting under Docker Desktop on Windows
 Found 2026-11-24, Phase 2. John's first local run (Docker Desktop on Windows) failed about 5 s after
 the worker started its engine bridges, while they were loading cards, with only
@@ -194,16 +187,6 @@ with those decks and patch Forge where it happens.
 Found 2026-11-24, Phase 4 step 3. One full `pytest` run failed `tests/test_replay.py::test_hands_are_counts_unless_asked`;
 six reruns of the test and two more full runs passed. Probably order or timing dependent. Watch CI for it.
 
-### KI-24 · API · sign-in emails have no rate limit
-Found 2026-11-25, Phase 5 planning. `magic_link` in `backend/app/api/auth.py` sends an email for every
-request, so a bot could use up the sending account's daily limit (sign-in mail goes through a Gmail app
-password, John 2026-11-25) and lock everyone out of email sign-in.
-Add a per-address and per-IP limit before go-live.
-
-### KI-25 · API · the shared engine has no per-user limit
-Found 2026-11-25, Phase 5 planning. The site's one shared engine (runs of up to 10 games) is a single
-queue for all users, so one user can keep it busy. Add a per-user limit before go-live.
-
 ### KI-26 · Forge AI · Mirror of the Forebears is never cast
 Found 2026-11-25, Phase 4 benchmark. It's the card most often left in hand by the unused-mana check, in
 both the wizards and dragons decks (163 end steps in 200 games). Forge's AI never casts it, probably
@@ -218,7 +201,30 @@ archetype itself is unchanged and still steers Forge's look-ahead when that is o
 Update 2026-11-25: with the pod look-ahead rule (Forge patch 0009, on by default) tribal no longer means
 aggro; voltron still does.
 
+### KI-28 · App · the Windows window and launcher haven't been tried by a person yet
+Found 2026-12-13, download version. CI builds the Windows app, starts it and plays 10 games through
+it, but nobody has double-clicked `MTG Sim.cmd` yet: the WebView2 window, the hidden console
+(`pythonw.exe`), Windows' SmartScreen prompt and the engines stopping when the window closes (a job
+object in `app/launcher.py`) are only checked on a real Windows desktop. Try them before announcing
+the first release.
+
+### KI-29 · App · on Linux without Chrome, Chromium or Edge it runs in a browser tab
+Found 2026-12-13, download version. The app window on Linux is an app-mode Chromium window. Without one
+installed the app opens a browser tab instead, and closing the tab doesn't stop the app: use Quit on
+the Settings page or Ctrl+C in the terminal. A built-in window would need WebKitGTK or Qt in the
+download (about 200 MB more), so it was left out.
+
 ## Fixed
+
+### KI-F19 · App · games cut short by closing the app were saved as failed (was KI-15)
+Found 2026-11-24, fixed 2026-12-13 (download version). With runs played inside the app, closing it
+sets `SHUTTING_DOWN` in `app/workers/jobs.py` before the engines are stopped, so the games cut short
+aren't saved and the run keeps its "running" status; the next start puts it back in the queue and it
+resumes after its saved games (`test_closing_the_app_leaves_the_run_to_resume`).
+
+### KI-F20 · API · sign-in emails and the shared engine had no limits (was KI-24, KI-25)
+Found 2026-11-25, no longer applies 2026-12-13: the app runs on each user's own computer with no
+sign-in, no email and no shared engine.
 
 ### KI-F18 · Forge AI · Jyoti, Moag Ancient was never cast from the command zone
 Found and fixed 2026-12-01 (reported by John). Jyoti's ETB makes a Forest Dryad token for each time

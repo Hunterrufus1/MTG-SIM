@@ -11,18 +11,8 @@ jobs:
     defaults:
       run:
         working-directory: backend
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: mtgsim
-          POSTGRES_PASSWORD: mtgsim
-          POSTGRES_DB: mtgsim
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U mtgsim" --health-interval 5s --health-retries 10
     env:
-      MTGSIM_DATABASE_URL: postgresql+psycopg://mtgsim:mtgsim@localhost:5432/mtgsim
+      MTGSIM_HOME: ${{ github.workspace }}/ci-home
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,7 +23,7 @@ jobs:
       - run: ruff format --check .
       - run: mypy
       - run: pytest -q
-      # migrations apply, roll back, and match the models
+      # migrations apply to the app's SQLite database, roll back, and match the models
       - run: alembic upgrade head && alembic downgrade base && alembic upgrade head && alembic check
 
   web:
@@ -99,33 +89,3 @@ jobs:
         with:
           name: puzzle-results
           path: backend/puzzle-results.json
-
-  docker:
-    # Builds the API/worker image (Forge included) and checks it starts.
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          load: true
-          tags: mtgsim:ci
-          cache-from: type=gha,scope=app
-          cache-to: type=gha,mode=max,scope=app
-      - run: docker run --rm mtgsim:ci mtgsim --help
-      - run: docker run --rm mtgsim:ci sh -c 'test -s "$MTGSIM_BRIDGE_JAR" && test -d "$MTGSIM_FORGE_ASSETS/res/cardsfolder"'
-      - uses: docker/build-push-action@v6
-        with:
-          context: web
-          load: true
-          tags: mtgsim-web:ci
-          build-args: MTGSIM_API_URL=http://api:8000
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,mode=max,scope=web
-      - run: |
-          docker run -d --name web -p 3000:3000 mtgsim-web:ci
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
-          curl -sf http://127.0.0.1:3000/ | grep -q "mtg-sim"
-

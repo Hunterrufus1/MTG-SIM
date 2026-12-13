@@ -1,9 +1,8 @@
 "use client";
 
-import { ButtonLink, Card, useSession } from "@/components/ui";
+import { ButtonLink, Card } from "@/components/ui";
 
 export default function Home() {
-  const { user } = useSession();
   return (
     <div className="space-y-6">
       <section className="py-4">
@@ -13,16 +12,10 @@ export default function Home() {
           with 95% intervals, win turns, seat effects, how games end, and which cards show up in wins.
         </p>
         <div className="mt-5 flex flex-wrap gap-3">
-          {user ? (
-            <>
-              <ButtonLink href="/runs/new">Start a run</ButtonLink>
-              <ButtonLink href="/decks" variant="secondary">
-                Your decks
-              </ButtonLink>
-            </>
-          ) : (
-            <ButtonLink href="/signin">Sign in to start</ButtonLink>
-          )}
+          <ButtonLink href="/decks">Add decks</ButtonLink>
+          <ButtonLink href="/runs/new" variant="secondary">
+            Start a run
+          </ButtonLink>
         </div>
       </section>
       <div className="grid gap-4 sm:grid-cols-3">
@@ -39,14 +32,14 @@ export default function Home() {
         <Card>
           <h2 className="font-semibold">3. Read the report</h2>
           <p className="mt-1 text-sm text-ink-2">
-            1,000-game runs keep going after you leave. We email you (and can send a browser notification) when they
-            finish.
+            Runs play in the background while the app is open, and you get a notification when one finishes. Close the
+            app and a run picks up where it left off next time.
           </p>
         </Card>
       </div>
       <p className="text-xs text-muted">
         The AI is Forge&apos;s, so results reflect how Forge plays these decks, not how people would. Small runs are
-        rough reads.
+        rough reads. Everything runs on this computer; your decks and results stay here.
       </p>
     </div>
   );

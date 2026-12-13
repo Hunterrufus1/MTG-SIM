@@ -1,14 +1,13 @@
-"""The job a worker runs for each queued run.
+"""The job the app runs for each queued run (see ``app.workers.local``).
 
-Workers keep one warm ``BridgePool`` for their whole life (``mtgsim worker`` uses RQ's SimpleWorker,
-which doesn't fork per job), so a run doesn't pay Forge's start-up cost.
+The app keeps one warm ``BridgePool`` between runs, so a run doesn't pay Forge's start-up cost. It is
+restarted only when the number of engines changes on the Settings page.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
@@ -18,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import Settings, settings
 from app.models import Game, Run
 from app.models.base import utcnow
+from app.prefs import engine_count
 from app.runs.batch import GameRecord, run_batch, uses_flat_mc
 from app.runs.rules import Rules
 from app.runs.store import run_decks, save_final_stats, save_game
@@ -44,26 +44,6 @@ def _claimable(run: Run) -> ColumnElement[bool]:
     return and_(Run.status == "running", or_(beat.is_(None), beat < cutoff))
 
 
-def recover_runs(sessions: sessionmaker[Session], enqueue: Callable[[int], Any]) -> list[int]:
-    """Re-queue runs a dead worker left behind. Called when a worker starts.
-
-    Queued runs are re-queued too, in case Redis lost its queue; a run that ends up queued twice is
-    still played once, because ``execute_run`` claims it atomically."""
-    requeued = []
-    with sessions() as s:
-        for run in s.scalars(select(Run).where(Run.status.in_(("queued", "running", "cancelling")))):
-            if run.status == "cancelling" and is_stale(run):
-                run.status = "cancelled"
-                run.finished_at = utcnow()
-            elif run.status == "queued" or (run.status == "running" and is_stale(run)):
-                requeued.append(run.id)
-        s.commit()
-    requeued.sort()  # oldest first, the order they were queued in
-    for rid in requeued:
-        enqueue(rid)
-    return requeued
-
-
 log = logging.getLogger("mtgsim.worker")
 
 
@@ -77,19 +57,37 @@ class Pool(Protocol):
 
 _pool: Any = None
 _pool_lock = threading.Lock()
+# Set when the app is closing: games cut short then are not saved as failed, and the run keeps its
+# "running" status so the next start resumes it.
+SHUTTING_DOWN = threading.Event()
 
 
 def warm_pool(cfg: Settings) -> Any:
-    """The worker's bridge pool, started on first use."""
+    """The app's bridge pool, started on first use and restarted when the engine count changes."""
     global _pool
+    size = engine_count(cfg)
     with _pool_lock:
+        if _pool is not None and _pool.size != size:
+            _pool.close()
+            _pool = None
         if _pool is None:
             from app.engine.bridge import BridgeConfig, BridgePool
 
             logs = cfg.storage_dir / "bridge-logs"
             logs.mkdir(parents=True, exist_ok=True)
-            _pool = BridgePool(BridgeConfig.from_env(), cfg.bridges, stderr_dir=logs)
+            _pool = BridgePool(BridgeConfig.from_env(), size, stderr_dir=logs)
         return _pool
+
+
+def close_pool() -> None:
+    """Stop every engine (the app is closing)."""
+    global _pool
+    SHUTTING_DOWN.set()
+    with _pool_lock:
+        if _pool is not None:
+            _pool.abort()
+            _pool.close()
+            _pool = None
 
 
 def execute_run(
@@ -97,15 +95,12 @@ def execute_run(
     sessions: sessionmaker[Session] | None = None,
     pool: Pool | None = None,
     cfg: Settings | None = None,
-    notify: Callable[[Session, Settings, Run], None] | None = None,
 ) -> str:
     """Play a run's games, saving each as it finishes. Returns the run's final status."""
     from app.db import session_factory
-    from app.notify.runs import notify_run_finished
 
     cfg = cfg or settings()
     sessions = sessions or session_factory()
-    notify = notify or notify_run_finished
     with sessions() as s:
         found = s.get(Run, run_id)
         if found is None:
@@ -143,6 +138,8 @@ def execute_run(
             s.commit()
 
             def progress(done: int, total: int, rec: GameRecord) -> None:
+                if SHUTTING_DOWN.is_set():
+                    return
                 save_game(s, run, rec)
                 run.heartbeat_at = utcnow()
                 s.commit()
@@ -165,6 +162,8 @@ def execute_run(
                 skip=played,
                 ai_flat_mc=uses_flat_mc(run.ai_version),
             )
+            if SHUTTING_DOWN.is_set():
+                return "interrupted"
             run.seat_note = res.seat_note
             save_final_stats(s, run)
             run.status = "cancelled" if res.stopped else "finished"
@@ -174,6 +173,8 @@ def execute_run(
             run.finished_at = utcnow()
             s.commit()
         except Exception as e:
+            if SHUTTING_DOWN.is_set():
+                return "interrupted"
             log.exception("run %s failed", run_id)
             s.rollback()
             s.refresh(run)
@@ -181,11 +182,4 @@ def execute_run(
             run.error = f"{type(e).__name__}: {e}"
             run.finished_at = utcnow()
             s.commit()
-        if run.notify and run.status in ("finished", "failed"):
-            try:
-                notify(s, cfg, run)
-                s.commit()
-            except Exception:
-                log.exception("notifying for run %s failed", run_id)
-                s.rollback()
         return run.status

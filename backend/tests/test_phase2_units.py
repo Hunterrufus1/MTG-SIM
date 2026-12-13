@@ -3,15 +3,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import Env, GamePool, make_settings
-from sqlalchemy import select
+from conftest import Env, GamePool
 from test_batch import decks
 
-from app.models import Notification, PushSubscription, Run, User
-from app.notify import email as email_mod
-from app.notify import push as push_mod
-from app.notify.email import send_email
-from app.notify.runs import notify_run_finished
+from app.models import Run
 from app.runs.batch import run_batch
 from app.runs.report import blunders_from_json, blunders_to_json, usage_from_json, usage_to_json
 from app.runs.rules import preset
@@ -78,102 +73,6 @@ def test_round_trips() -> None:
     b.add(0, "unused_mana", 3, "x")
     back = blunders_from_json(blunders_to_json(b))
     assert back.by_seat == b.by_seat and back.turns_by_seat == b.turns_by_seat and back.examples == b.examples
-
-
-class FakeSMTP:
-    instances: list["FakeSMTP"] = []
-
-    def __init__(self, host: str, port: int, timeout: int) -> None:
-        self.host, self.port = host, port
-        self.tls = False
-        self.login_args: tuple[str, str] | None = None
-        self.sent: list[Any] = []
-        FakeSMTP.instances.append(self)
-
-    def __enter__(self) -> "FakeSMTP":
-        return self
-
-    def __exit__(self, *a: object) -> None:
-        pass
-
-    def starttls(self) -> None:
-        self.tls = True
-
-    def login(self, u: str, p: str) -> None:
-        self.login_args = (u, p)
-
-    def send_message(self, msg: Any) -> None:
-        self.sent.append(msg)
-
-
-def test_smtp_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(email_mod.smtplib, "SMTP", FakeSMTP)
-    cfg = make_settings(tmp_path, smtp_url="smtp://me%40x.com:p%40ss@mail.test:587?starttls=1")
-    send_email(cfg, "you@example.com", "Hi", "body")
-    s = FakeSMTP.instances[-1]
-    assert (s.host, s.port, s.tls, s.login_args) == ("mail.test", 587, True, ("me@x.com", "p@ss"))
-    assert s.sent[0]["To"] == "you@example.com" and s.sent[0]["Subject"] == "Hi"
-    with pytest.raises(ValueError):
-        send_email(make_settings(tmp_path, smtp_url="http://nope"), "a@b.co", "x", "y")
-
-
-def test_push_on_finish_and_gone_subscriptions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    env = Env(tmp_path, vapid_private_key="priv", vapid_public_key="pub")
-    sent: list[tuple[str, dict[str, Any]]] = []
-
-    def fake_send(cfg: Any, endpoint: str, p256dh: str, auth: str, payload: dict[str, Any]) -> None:
-        if "gone" in endpoint:
-            raise push_mod.PushGone(endpoint)
-        sent.append((endpoint, payload))
-
-    monkeypatch.setattr("app.notify.runs.send_push", fake_send)
-    c = env.sign_in()
-    assert c.get("/push/key").json() == {"public_key": "pub"}
-    for ep in ("https://push.test/ok", "https://push.test/gone"):
-        assert (
-            c.post("/push/subscribe", json={"endpoint": ep, "keys": {"p256dh": "k", "auth": "a"}}).status_code
-            == 201
-        )
-    assert (
-        c.post(
-            "/push/subscribe", json={"endpoint": "http://x", "keys": {"p256dh": "k", "auth": "a"}}
-        ).status_code
-        == 422
-    )
-    with env.sessions() as s:
-        user = s.scalar(select(User))
-        assert user is not None
-        run = Run(
-            user_id=user.id, format="4p", rules={}, game_count=1000, status="finished", ai_version="t", seed=1
-        )
-        s.add(run)
-        s.commit()
-        notify_run_finished(s, env.cfg, run)
-        s.commit()
-        assert sent == [
-            (
-                "https://push.test/ok",
-                {
-                    "title": "Your 1000-game run is ready",
-                    "body": "0 games played.",
-                    "url": f"http://web.test/runs/{run.id}",
-                },
-            )
-        ]
-        assert [p.endpoint for p in s.scalars(select(PushSubscription))] == ["https://push.test/ok"]
-        assert sorted(n.channel for n in s.scalars(select(Notification))) == ["email", "push", "push"]
-
-
-def test_push_off_without_keys(env: Env) -> None:
-    c = env.sign_in()
-    assert c.get("/push/key").json() == {"public_key": None}
-    r = c.post("/push/subscribe", json={"endpoint": "https://p.test/x", "keys": {"p256dh": "k", "auth": "a"}})
-    assert r.status_code == 404
-
-
-def test_vapid_keys_are_usable() -> None:
-    priv, pub = push_mod.make_vapid_keys()
-    assert len(priv) == 43 and len(pub) == 87
 
 
 def test_cancel_stops_games_in_progress_without_waiting(

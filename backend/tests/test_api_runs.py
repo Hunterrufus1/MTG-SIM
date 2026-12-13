@@ -1,4 +1,3 @@
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -6,7 +5,7 @@ from conftest import DECK_TEXT, Env, GamePool
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from app.models import CardGameStat, Game, Notification, Run
+from app.models import CardGameStat, Game, Run, User
 from app.workers.jobs import execute_run
 
 
@@ -110,33 +109,26 @@ def test_cancel_queued_and_running(env: Env) -> None:
     assert c.delete(f"/runs/{running['id']}").status_code == 204
 
 
-def test_no_deep_run_limit_by_default(tmp_path: Path) -> None:
-    env = Env(tmp_path, deep_runs_per_day=0)
+def test_no_deep_run_limit(env: Env) -> None:
     c = env.sign_in()
     ids = make_decks(c, 2)
     for _ in range(4):
-        assert start(c, ids, games=1000).status_code == 201
-
-
-def test_deep_run_limit_and_notification(env: Env) -> None:
-    c = env.sign_in()
-    ids = make_decks(c, 2)
-    first = start(c, ids, games=1000)
-    assert first.status_code == 201 and first.json()["notify"] is True and first.json()["format"] == "1v1"
-    assert start(c, ids, games=1000).status_code == 201
-    r = start(c, ids, games=1000)
-    assert r.status_code == 429 and "limit" in r.json()["detail"]
-    assert start(c, ids, games=100).status_code == 201  # only deep runs are limited
-
-    before = len(env.outbox())
+        first = start(c, ids, games=1000)
+        assert first.status_code == 201 and first.json()["notify"] is True and first.json()["format"] == "1v1"
     assert play(env, first.json()["id"]) == "finished"
-    mail = env.outbox()[before:]
-    assert len(mail) == 1 and mail[0]["to"] == "player@example.com"
-    assert f"http://web.test/runs/{first.json()['id']}" in mail[0]["text"]
     rep = c.get(f"/runs/{first.json()['id']}/stats").json()["stats"]
     assert "significance" in rep and "who_eliminates_whom" in rep and "card_impact" in rep
+
+
+def give_to_someone_else(env: Env, run_id: int) -> None:
     with env.sessions() as s:
-        assert s.scalar(select(func.count()).select_from(Notification)) == 1
+        other = User(email="someone-else", auth_provider="local")
+        s.add(other)
+        s.flush()
+        r = s.get(Run, run_id)
+        assert r is not None
+        r.user_id = other.id
+        s.commit()
 
 
 def test_run_validation_blocks_unless_forced(env: Env) -> None:
@@ -149,28 +141,20 @@ def test_run_validation_blocks_unless_forced(env: Env) -> None:
     assert start(c, ids, force=True).status_code == 201
 
 
-def test_runs_are_private_and_share_links_read_only(env: Env) -> None:
+def test_other_users_runs_are_not_found(env: Env) -> None:
     c = env.sign_in()
     run = start(c, make_decks(c)).json()
     play(env, run["id"])
-    other = env.sign_in("other@example.com", env.new_client())
-    assert other.get(f"/runs/{run['id']}").status_code == 404
-    assert other.get(f"/runs/{run['id']}/stats").status_code == 404
-    assert other.get("/runs").json() == []
-
-    share = c.post(f"/runs/{run['id']}/share").json()
-    assert share["url"] == f"http://web.test/share/{share['token']}"
-    assert c.post(f"/runs/{run['id']}/share").json()["token"] == share["token"]
-    anon = env.new_client()
-    body = anon.get(f"/share/{share['token']}").json()
-    assert body["stats"]["games"] == 10 and "error" not in body["run"]
-    assert c.delete(f"/runs/{run['id']}/share").status_code == 204
-    assert anon.get(f"/share/{share['token']}").status_code == 404
+    give_to_someone_else(env, run["id"])
+    assert c.get(f"/runs/{run['id']}").status_code == 404
+    assert c.get(f"/runs/{run['id']}/stats").status_code == 404
+    assert c.get("/runs").json() == []
+    assert c.get("/share/anything").status_code == 404  # share links are gone with the hosted site
 
 
 def test_failed_queue_marks_run_failed(env: Env) -> None:
     def broken(run_id: int) -> None:
-        raise ConnectionError("redis down")
+        raise RuntimeError("queue stopped")
 
     env.app.state.enqueue = broken
     c = env.sign_in()
@@ -190,7 +174,6 @@ def test_job_failure_is_recorded(env: Env) -> None:
     assert play(env, run["id"], Boom()) == "failed"
     got = c.get(f"/runs/{run['id']}").json()
     assert got["status"] == "failed" and "bridge exploded" in got["error"]
-    assert "failed" in env.outbox()[-1]["subject"]
     with env.sessions() as s:
         assert s.scalar(select(func.count()).select_from(Game)) == 0
         r = s.get(Run, run["id"])
@@ -320,9 +303,7 @@ def test_delete_run_and_deck_with_runs(env: Env) -> None:
     assert c.get(f"/runs/{run['id']}").json()["decks"][0]["name"] == "D0"
     assert c.get(f"/runs/{run['id']}/stats").status_code == 200
 
-    # another user can't delete the run; the owner can, and its saved games go too
-    other = env.sign_in("other@example.com", env.new_client())
-    assert other.delete(f"/runs/{run['id']}").status_code == 404
+    # the owner deletes the run, and its saved games go too
     assert c.delete(f"/runs/{run['id']}").status_code == 204
     assert c.get(f"/runs/{run['id']}").status_code == 404
     assert run["id"] not in [r["id"] for r in c.get("/runs").json()]

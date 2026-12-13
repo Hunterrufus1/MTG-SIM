@@ -1,11 +1,31 @@
-// Thin client for the FastAPI backend (proxied at /api). Types mirror the API's JSON.
+// Thin client for the app's API (served at /api by the same local server). Types mirror the API's JSON.
 
 import type { DeckHints, DeckPlan } from "@/lib/archetypes";
 
 export type Rate = { successes: number; trials: number; rate: number; low: number; high: number };
 export type Dist = { count: number; mean: number | null; median: number | null; histogram: Record<string, number> };
 
-export type User = { id: number; email: string; auth_provider: string };
+export type AppStatus = {
+  version: string;
+  repo: string;
+  cards: {
+    cards: number | null;
+    aliases: number | null;
+    syncing: boolean;
+    step: string | null;
+    error: string | null;
+    finished_at?: string | null;
+  };
+  engine_problem: string | null;
+  engines: number;
+  engines_fixed: boolean;
+  suggested_engines: number;
+  max_engines: number;
+  cpus: number;
+  memory_gb: number | null;
+  data_folder: string;
+  playing_run: number | null;
+};
 
 export type DeckSummary = {
   id: number;

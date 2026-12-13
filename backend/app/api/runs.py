@@ -1,4 +1,4 @@
-"""Rules presets, runs (start, list, progress, cancel), stats, games, and share links."""
+"""Rules presets, runs (start, list, progress, cancel, delete), stats, games, replays and live games."""
 
 from __future__ import annotations
 
@@ -12,22 +12,20 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.api.decks import RulesIn, check_deck, deck_hints, own_deck, rules_from
-from app.api.deps import DB, Cards, Cfg, CurrentUser, new_token
+from app.api.deps import DB, Cards, Cfg, CurrentUser
 from app.config import Settings
 from app.models import (
     CardGameStat,
     DeckVersion,
     Game,
     GamePlayer,
-    Notification,
     Run,
     RunDeck,
     RunStats,
-    ShareLink,
     User,
 )
 from app.models.base import utcnow
@@ -111,20 +109,8 @@ def run_out(run: Run) -> dict[str, Any]:
     }
 
 
-def deep_runs_today(db: Session, user: User) -> int:
-    midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    n = db.scalar(
-        select(func.count())
-        .select_from(Run)
-        .where(Run.user_id == user.id, Run.game_count >= DEEP_FROM, Run.created_at >= midnight)
-    )
-    return int(n or 0)
-
-
 @router.post("/runs", status_code=201)
-def start_run(
-    body: RunIn, request: Request, db: DB, user: CurrentUser, cfg: Cfg, cards: Cards
-) -> dict[str, Any]:
+def start_run(body: RunIn, request: Request, db: DB, user: CurrentUser, cards: Cards) -> dict[str, Any]:
     if body.mode not in ("batch", "spectate"):
         raise HTTPException(422, "play mode arrives in a later phase; use mode 'batch' or 'spectate'")
     if body.mode == "spectate" and body.game_count != 1:
@@ -143,13 +129,6 @@ def start_run(
             problems.append({"slot": slot, "deck": d.name, "errors": v.errors})
     if problems and not body.force:
         raise HTTPException(422, {"message": "some decks don't pass the rules", "decks": problems})
-    # 0 means no limit (John, 2026-11-25); a hosted site can set MTGSIM_DEEP_RUNS_PER_DAY
-    limit = cfg.deep_runs_per_day
-    if limit > 0 and body.game_count >= DEEP_FROM and deep_runs_today(db, user) >= limit:
-        raise HTTPException(
-            429,
-            f"you've started {cfg.deep_runs_per_day} 1,000-game runs today; the limit resets at midnight UTC",
-        )
     run = Run(
         user_id=user.id,
         format=fmt,
@@ -183,7 +162,7 @@ def start_run(
         enqueue(run.id)
     except Exception as e:
         run.status = "failed"
-        run.error = "the run queue isn't reachable; try again shortly"
+        run.error = "the run couldn't be queued; restart the app and try again"
         db.commit()
         raise HTTPException(503, run.error) from e
     return run_out(run)
@@ -266,9 +245,8 @@ def delete_run(run_id: int, db: DB, user: CurrentUser, cfg: Cfg) -> None:
     # (SQLite doesn't unless asked)
     games = select(Game.id).where(Game.run_id == run.id).scalar_subquery()
     db.execute(delete(GamePlayer).where(GamePlayer.game_id.in_(games)))
-    for model in (Game, CardGameStat, RunStats, ShareLink):
+    for model in (Game, CardGameStat, RunStats):
         db.execute(delete(model).where(model.run_id == run.id))
-    db.execute(update(Notification).where(Notification.run_id == run.id).values(run_id=None))
     db.delete(run)
     db.commit()
     shutil.rmtree(folder, ignore_errors=True)
@@ -461,75 +439,3 @@ def get_live_game(
 @router.get("/runs/{run_id}/games/{index}/log")
 def get_game_log(run_id: int, index: int, db: DB, user: CurrentUser) -> dict[str, Any]:
     return game_log(db, own_run(db, user, run_id), index)
-
-
-@router.post("/runs/{run_id}/share")
-def share_run(run_id: int, db: DB, user: CurrentUser, cfg: Cfg) -> dict[str, str]:
-    run = own_run(db, user, run_id)
-    link = db.scalar(select(ShareLink).where(ShareLink.run_id == run.id, ShareLink.revoked_at.is_(None)))
-    if link is None:
-        link = ShareLink(run_id=run.id, token=new_token())
-        db.add(link)
-        db.commit()
-    return {"token": link.token, "url": f"{cfg.web_url}/share/{link.token}"}
-
-
-@router.delete("/runs/{run_id}/share", status_code=204)
-def unshare_run(run_id: int, db: DB, user: CurrentUser) -> None:
-    run = own_run(db, user, run_id)
-    for link in db.scalars(
-        select(ShareLink).where(ShareLink.run_id == run.id, ShareLink.revoked_at.is_(None))
-    ):
-        link.revoked_at = utcnow()
-    db.commit()
-
-
-@router.get("/share/{token}")
-def shared(token: str, db: DB) -> dict[str, Any]:
-    """A read-only report. No account details or seeds of other runs; game logs only in public form."""
-    link = db.scalar(select(ShareLink).where(ShareLink.token == token, ShareLink.revoked_at.is_(None)))
-    if link is None:
-        raise HTTPException(404, "this link doesn't exist or was turned off")
-    run = db.get(Run, link.run_id)
-    if run is None:
-        raise HTTPException(404, "this run was deleted")
-    out = run_out(run)
-    out.pop("error", None)
-    return {"run": out, "stats": run_stats(db, run)}
-
-
-def shared_run(db: Session, token: str) -> Run:
-    link = db.scalar(select(ShareLink).where(ShareLink.token == token, ShareLink.revoked_at.is_(None)))
-    run = db.get(Run, link.run_id) if link is not None else None
-    if run is None:
-        raise HTTPException(404, "this link doesn't exist or was turned off")
-    return run
-
-
-@router.get("/share/{token}/games")
-def list_shared_games(token: str, db: DB, limit: int = 100, offset: int = 0) -> dict[str, Any]:
-    out = game_summaries(db, shared_run(db, token), limit, offset)
-    for g in out["games"]:
-        g.pop("error", None)
-    return out
-
-
-@router.get("/share/{token}/games/{index}/log")
-def get_shared_game_log(token: str, index: int, db: DB) -> dict[str, Any]:
-    return game_log(db, shared_run(db, token), index)
-
-
-@router.get("/share/{token}/live")
-def get_shared_live(token: str, db: DB, cfg: Cfg) -> dict[str, Any]:
-    return live_games(cfg, shared_run(db, token))
-
-
-@router.get("/share/{token}/games/{index}/live")
-def get_shared_live_game(token: str, index: int, db: DB, cfg: Cfg, since: int = 0) -> dict[str, Any]:
-    return live_game(db, cfg, shared_run(db, token), index, since, hands=False)
-
-
-@router.get("/share/{token}/games/{index}/replay")
-def get_shared_game_replay(token: str, index: int, db: DB) -> dict[str, Any]:
-    # a share link never shows hands, whatever the query asks
-    return game_replay(db, shared_run(db, token), index, hands=False)

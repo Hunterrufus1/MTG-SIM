@@ -1,32 +1,22 @@
-"""Shared FastAPI dependencies: database session, settings, the signed-in user."""
+"""Shared FastAPI dependencies: database session, settings, the local user."""
 
 from __future__ import annotations
 
-import hashlib
-import secrets
 import threading
 import time
 from collections.abc import Iterator
 from typing import Annotated, Any
 
-from fastapi import Cookie, Depends, HTTPException, Request
+from fastapi import Depends, Request
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.cards.scryfall import CardIndex
 from app.config import Settings
-from app.models import User, UserSession
-from app.models.base import utcnow
+from app.models import User
 
-SESSION_COOKIE = "mtgsim_session"
-
-
-def hash_token(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
-def new_token() -> str:
-    return secrets.token_urlsafe(32)
+LOCAL_EMAIL = "local"
 
 
 def get_settings(request: Request) -> Settings:
@@ -43,22 +33,23 @@ DB = Annotated[Session, Depends(get_db)]
 Cfg = Annotated[Settings, Depends(get_settings)]
 
 
-def optional_user(db: DB, mtgsim_session: Annotated[str | None, Cookie()] = None) -> User | None:
-    if not mtgsim_session:
-        return None
-    sess = db.scalar(select(UserSession).where(UserSession.token_hash == hash_token(mtgsim_session)))
-    if sess is None:
-        return None
-    expires = sess.expires_at if sess.expires_at.tzinfo else sess.expires_at.replace(tzinfo=utcnow().tzinfo)
-    if expires < utcnow():
-        return None
-    return db.get(User, sess.user_id)
-
-
-def current_user(user: Annotated[User | None, Depends(optional_user)]) -> User:
+def local_user(db: Session) -> User:
+    """The app's one user, created on first use. Everything a user saves belongs to it, so the
+    ``own_*`` checks in the routes keep working unchanged."""
+    user = db.scalar(select(User).where(User.email == LOCAL_EMAIL))
     if user is None:
-        raise HTTPException(401, "sign in first")
+        user = User(email=LOCAL_EMAIL, auth_provider="local")
+        db.add(user)
+        try:
+            db.commit()
+        except IntegrityError:  # another request created it first
+            db.rollback()
+            user = db.scalars(select(User).where(User.email == LOCAL_EMAIL)).one()
     return user
+
+
+def current_user(db: DB) -> User:
+    return local_user(db)
 
 
 CurrentUser = Annotated[User, Depends(current_user)]

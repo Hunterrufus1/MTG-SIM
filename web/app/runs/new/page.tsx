@@ -2,15 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { links } from "@/lib/links";
+import { askForNotifications } from "@/components/appstatus";
 import { api, ApiError, type DeckSummary, type Presets, type Rules, type Run } from "@/lib/api";
-import { Button, ButtonLink, Card, ErrorNote, Field, PageTitle, RequireUser } from "@/components/ui";
+import { Button, ButtonLink, Card, ErrorNote, Field, PageTitle } from "@/components/ui";
 
 type Pod = { id: number; name: string; format: string; decks: { slot: number; deck_id: number | null }[] };
 
 const SIZE_TEXT: Record<number, string> = {
   10: "Quick look, a rough read.",
   100: "Standard report.",
-  1000: "Deep run with card impact. Runs in the background; we notify you.",
+  1000: "Deep run with card impact. Plays in the background while the app is open; you get a notification.",
 };
 const WATCH = 1; // a spectate run: one game, watched live
 
@@ -90,8 +92,9 @@ function NewRun() {
       force,
     };
     try {
+      if (body.notify) void askForNotifications();
       const run = await api<Run>("/runs", { method: "POST", json: body });
-      router.push(size === WATCH ? `/runs/${run.id}/live` : `/runs/${run.id}`);
+      router.push(size === WATCH ? links.live(run.id) : links.run(run.id));
     } catch (e) {
       setError(e);
       setBusy(false);
@@ -294,7 +297,7 @@ function NewRun() {
               checked={notify}
               onChange={(e) => setNotify(e.target.checked)}
             />
-            Email me when it finishes
+            Notify me when it finishes
           </label>
         )}
         <label className="flex min-h-[44px] items-start gap-2 py-2 text-sm">
@@ -336,9 +339,7 @@ export default function NewRunPage() {
   return (
     <>
       <PageTitle sub="All seats are played by Forge's AI.">New run</PageTitle>
-      <RequireUser>
-        <NewRun />
-      </RequireUser>
+      <NewRun />
     </>
   );
 }

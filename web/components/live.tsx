@@ -5,12 +5,13 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { Replay } from "@/components/replay";
 import { ErrorNote } from "@/components/ui";
+import { links } from "@/lib/links";
 
 type Live = { status: string; games: number; games_done: number; playing: number[] };
 
-/** Spectate a run: follow the game being played (a "Watch 1 game" run has just the one). ``base`` is
- * `/runs/1` or `/share/TOKEN` for the API and the links. */
-export function LiveRun({ base, canShowHands }: { base: string; canShowHands: boolean }) {
+/** Spectate a run: follow the game being played (a "Watch 1 game" run has just the one). */
+export function LiveRun({ runId }: { runId: string }) {
+  const base = `/runs/${runId}`;
   const [live, setLive] = useState<Live | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [index, setIndex] = useState<number | null>(null);
@@ -48,7 +49,7 @@ export function LiveRun({ base, canShowHands }: { base: string; canShowHands: bo
           : "No game is being played in this run right now.";
     return (
       <div className="space-y-3">
-        <Link href={base} className="inline-flex min-h-[44px] items-center text-sm text-accent">
+        <Link href={links.run(runId)} className="inline-flex min-h-[44px] items-center text-sm text-accent">
           ← Back to the report
         </Link>
         <p className="text-ink-2">{text}</p>
@@ -67,9 +68,9 @@ export function LiveRun({ base, canShowHands }: { base: string; canShowHands: bo
         key={index}
         live
         apiPath={`${base}/games/${index}/live`}
-        backHref={base}
-        logHref={`${base}/games/${index}`}
-        canShowHands={canShowHands}
+        backHref={links.run(runId)}
+        logHref={links.game(runId, index)}
+        canShowHands
       />
       {others.length > 0 && (
         <p className="text-sm">

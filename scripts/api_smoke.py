@@ -1,15 +1,15 @@
-"""End-to-end check through the HTTP API: sign in, add decks, run a batch, read the report.
+"""End-to-end check through the HTTP API: add decks, run a batch, read the report.
 
-Needs a running API (``mtgsim api``) and worker (``mtgsim worker``) that share a database, Redis and
-an email outbox folder (``MTGSIM_OUTBOX_DIR``; no SMTP set). Usage:
+Needs a running app (``mtgsim app --window none``, or the downloaded app). Usage:
 
-    python scripts/api_smoke.py --api http://127.0.0.1:8000 --outbox storage/outbox --games 10
+    python scripts/api_smoke.py --app http://127.0.0.1:8765 --games 10
+
+Prints the id of the finished run last, so the browser smoke test can open its report.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 import time
 from pathlib import Path
@@ -19,35 +19,19 @@ import httpx
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def latest_mail(outbox: Path, to: str, after: float) -> dict[str, str]:
-    deadline = time.time() + 30
-    while time.time() < deadline:
-        for p in sorted(outbox.glob("*.json"), reverse=True):
-            if int(p.stem) / 1e9 >= after:
-                m: dict[str, str] = json.loads(p.read_text())
-                if m["to"] == to:
-                    return m
-        time.sleep(0.5)
-    raise SystemExit(f"no email to {to} in {outbox}")
-
-
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--api", default="http://127.0.0.1:8000")
-    ap.add_argument("--outbox", default="storage/outbox")
+    ap.add_argument("--app", default="http://127.0.0.1:8765")
     ap.add_argument("--games", type=int, default=10)
-    ap.add_argument("--email", default="smoke@example.com")
     ap.add_argument("--timeout", type=int, default=3600)
     ap.add_argument("--decks", nargs="+", default=["elves", "wizards", "dragons", "deathtoll"])
     args = ap.parse_args()
-    outbox = Path(args.outbox)
-    c = httpx.Client(base_url=args.api, timeout=60)
-
-    t0 = time.time()
-    c.post("/auth/magic-link", json={"email": args.email}).raise_for_status()
-    token = latest_mail(outbox, args.email, t0)["text"].split("token=")[1].split()[0]
-    c.post("/auth/verify", json={"token": token}).raise_for_status()
-    print("signed in as", c.get("/auth/me").json()["email"])
+    c = httpx.Client(base_url=f"{args.app.rstrip('/')}/api", timeout=60)
+    status = c.get("/app/status").json()
+    print("mtg-sim", status["version"], "engines", status["engines"], "cards", status["cards"]["cards"])
+    if status["engine_problem"]:
+        print(status["engine_problem"])
+        return 1
 
     ids = []
     for name in args.decks:
@@ -57,7 +41,8 @@ def main() -> int:
         ids.append(r.json()["id"])
     print("decks", ids)
 
-    r = c.post("/runs", json={"deck_ids": ids, "game_count": args.games, "seed": 2026, "notify": True})
+    run_in = {"deck_ids": ids, "game_count": args.games, "seed": 2026, "notify": True, "force": True}
+    r = c.post("/runs", json=run_in)
     if r.status_code != 201:
         print(r.status_code, r.text)
         return 1
@@ -80,15 +65,11 @@ def main() -> int:
     for i, d in enumerate(rep["decks"]):
         w = rep["win_rate"][i]
         print(f"  {d:<10} {100 * w['rate']:5.1f}% [{100 * w['low']:.1f}-{100 * w['high']:.1f}]")
-    mail = latest_mail(outbox, args.email, start)
-    print("notified:", mail["subject"])
     ok = rep["games"] == got["games_done"] and all(
         0 <= w["low"] <= w["rate"] <= w["high"] <= 1 for w in rep["win_rate"]
     )
-    share = c.post(f"/runs/{run['id']}/share").json()
-    anon = httpx.get(f"{args.api}/share/{share['token']}", timeout=30).json()
-    ok = ok and anon["stats"]["games"] == rep["games"]
     print("OK" if ok else "FAILED")
+    print(run["id"])
     return 0 if ok else 1
 
 

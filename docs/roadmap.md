@@ -6,10 +6,10 @@ The build plan's phases, with items added since. One phase at a time; acceptance
 | --- | --- | --- |
 | 0 | Forge spike | done |
 | 1 | CLI proof of concept | done |
-| 2 | First web version: accounts, decks, runs, reports, background runs, notifications | done |
+| 2 | First web version: accounts, decks, runs, reports, background runs, notifications (accounts and notifications removed in Phase 5) | done |
 | 3 | Spectate and replays: text play log, board replay with scrubber, live spectating, owner-only hands toggle | done, pending acceptance |
 | 4 | Deck-aware AI | in progress |
-| 5 | Go live: free site, games on each user's own computer (local runner) | planned |
+| 5 | Go live: a downloadable app for Windows and Linux, run on each user's own computer | in progress |
 | 6 | Play mode, look-ahead, validation | |
 | 7 | Later (below) | |
 
@@ -37,23 +37,31 @@ Added since:
 - **Step 7** (John, 2026-11-25): look-ahead that helps in a pod. Opponents' boards and hands count as their average, and tribal decks are no longer read as aggro (rule `ai_pod_lookahead`, on). The look-ahead seat now wins 28.5% against 23.5% (was 22% against 26%); with the rule off on the same day it was 27.5% against 24.2%, so most of the gain is the newer AI around it. Also: no daily limit on 1,000-game runs by default (`MTGSIM_DEEP_RUNS_PER_DAY`, 0 = none).
 - **Deep AI option** (John, 2026-11-24). Forge's Monte Carlo look-ahead had been off in every run. It's now a "Deep AI (look-ahead)" checkbox on the new-run page, off by default because games take longer. Runs with it get `+mc` on their `ai_version`, so they aren't mixed with plain runs. Benchmark numbers for both are in `data/benchmarks/`.
 
-## Phase 5: go live with a local runner
+## Phase 5: go live as a downloadable app
 
-John's choice (2026-11-24): the site is hosted for free and plays only small shared runs itself. Each user installs a small runner on their own computer, pairs it with their account once, and it plays that user's runs and uploads the results, so nobody waits in a shared queue. Plan: [Plan: free site with a local runner](https://claude.ai/artifact/9fvdEt4S37TUkfnCo5LQcz).
+John's choice (2026-12-13), replacing the hosted site with a local runner (2026-11-24): people download the
+app from GitHub Releases and run everything on their own computer, in its own window (John asked for an
+app window rather than a browser tab). Details: [docs/releases.md](releases.md).
 
-- Runner API on the site: pairing codes, per-runner tokens (stored hashed, revocable), claim, heartbeat, and upload of each game's result and log. The site works out stats from the uploaded logs.
-- The runner: Java with a bundled runtime, reusing the engine bridge, one engine per core, resumes after a restart, streams live games. Command line and Docker first.
-- Web: "My computers" page, "My computer" choice on run setup, "Waiting for your computer" on the run page.
-- Installers for Windows (`.msi`), Mac (`.dmg`) and Linux (`.deb`, `.rpm`, `.tar.gz`) built by `jpackage` on GitHub Actions and published on GitHub Releases. Unsigned (John, 2026-11-24: everything stays free); the download page explains the one-time Windows and macOS warnings.
-- Hosting: Oracle Cloud Always Free VM (`docs/hosting.md`). Address (John, 2026-11-25): a free DuckDNS subdomain for now, served by Caddy (automatic HTTPS) with ports 80 and 443 open, instead of a Cloudflare Tunnel. The site keeps one small engine, shared by all users in one queue, for "Watch 1 game" and runs of up to 10 four-player games (John, 2026-11-24). Bigger runs need the runner. Before go-live: rate limits on sign-in emails and on the shared engine (KI-24, KI-25).
-- Acceptance: pair and play a 100-game run on Windows, Mac and Linux (John has no Mac, so the Mac runner is tested by GitHub Actions on macOS); results match a run made the current way with the same seed; a run resumes after the runner is closed mid-run.
+- Removed: accounts and sign-in (magic links, Google), email and browser push, share links, the daily
+  deep-run limit, Postgres, Redis and the RQ worker, Docker Compose, and the hosting plan (Oracle VM,
+  DuckDNS, Caddy, Gmail SMTP). The runner pairing and "My computers" pages were never built.
+- One built-in local user owns everything, so the API's ownership checks stay.
+- SQLite in the user's data folder; runs play on a background thread in the app and resume after a restart.
+- The web app is a static build served by the app (`mtgsim app`), on 127.0.0.1 only.
+- New: Settings page (games at once, update card data, data folder, quit), first-launch card download,
+  "new version" banner, a note and desktop notification when a run finishes.
+- Downloads for Windows (`.zip`) and Linux (`.tar.gz`), built and tested by the "App downloads" workflow,
+  unsigned (everything stays free). A Mac build would need pywebview's macOS packages and a test machine.
+- Acceptance: on Windows and Linux, unzip, start, add decks, play a 100-game run, and close the app partway
+  through a run to check it resumes.
 
 ## Phase 7: later
 
-- **A deck's game plan in the owner's own words, followed by the AI** (John, 2026-11-24). Example: "get Tinybones out, empty opponents' hands, steal their cards, win by drain". Not now: a phase-based plan builder and fixed goal sentences were turned down, and turning text into AI settings needs a language model, which isn't free yet. Revisit once the local runner exists (a small model on the user's computer could do it). Until then, themes, card tags, mulligan rules, win conditions and notes cover it.
+- **A deck's game plan in the owner's own words, followed by the AI** (John, 2026-11-24). Example: "get Tinybones out, empty opponents' hands, steal their cards, win by drain". Not now: a phase-based plan builder and fixed goal sentences were turned down, and turning text into AI settings needs a language model, which isn't free yet. Revisit now that the app runs on the user's computer (a small local model could do it). Until then, themes, card tags, mulligan rules, win conditions and notes cover it.
 From the plan:
 - Deck version A/B comparisons, pod history.
-- ~~Desktop local runner~~: moved up to Phase 5.
+- ~~Desktop local runner~~: moved up to Phase 5, which became the downloadable app.
 - Learned position model.
 - More formats.
 

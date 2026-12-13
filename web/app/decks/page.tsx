@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { links } from "@/lib/links";
 import { api, type DeckSummary, type Parsed } from "@/lib/api";
-import { Button, Card, ErrorNote, Field, PageTitle, RequireUser } from "@/components/ui";
+import { Button, Card, ErrorNote, Field, PageTitle } from "@/components/ui";
 
 function AddDeck({ onSaved }: { onSaved: () => void }) {
   const [mode, setMode] = useState<"paste" | "link">("paste");
@@ -158,7 +159,7 @@ function DeckList() {
             {decks.map((d) => (
               <li key={d.id} className="flex items-center gap-2 py-3">
                 <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-2">
-                  <Link href={`/decks/${d.id}`} className="font-medium underline-offset-2 hover:underline">
+                  <Link href={links.deck(d.id)} className="font-medium underline-offset-2 hover:underline">
                     {d.name}
                   </Link>
                   <span className="text-sm text-ink-2">
@@ -188,9 +189,7 @@ export default function DecksPage() {
   return (
     <>
       <PageTitle>Decks</PageTitle>
-      <RequireUser>
-        <DeckList />
-      </RequireUser>
+      <DeckList />
     </>
   );
 }

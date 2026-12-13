@@ -89,18 +89,11 @@ def test_live_routes_follow_a_game_and_hide_hands(env: Env) -> None:
 
     mine = c.get(f"/runs/{rid}/games/3/live?hands=true").json()
     assert HIDDEN in json.dumps(mine)
-    token = c.post(f"/runs/{rid}/share").json()["token"]
-    anon = env.new_client()
-    shared = anon.get(f"/share/{token}/games/3/live?hands=true").json()
-    assert HIDDEN not in json.dumps(shared) and shared["total"] == mine["total"]
-    assert anon.get(f"/share/{token}/live").json()["playing"] == [3]
+    assert c.get(f"/runs/{rid}/live").json()["playing"] == [3]
 
     waiting = c.get(f"/runs/{rid}/games/5/live").json()
     assert waiting["steps"] == [] and waiting["done"] is False
     assert c.get(f"/runs/{rid}/games/10/live").status_code == 404
-    other = env.sign_in("other@example.com", env.new_client())
-    assert other.get(f"/runs/{rid}/games/3/live").status_code == 404
-    assert other.get(f"/runs/{rid}/live").status_code == 404
 
 
 def test_activity_says_how_long_ago_a_game_acted(env: Env) -> None:
@@ -121,5 +114,3 @@ def test_activity_says_how_long_ago_a_game_acted(env: Env) -> None:
     write_live(env, run["id"], 1, EVENTS[:3])  # the newest game counts
     got = c.get(f"/runs/{run['id']}/activity").json()
     assert got["playing"] == 2 and got["seconds_since_action"] < 5
-    other = env.sign_in("other@example.com", env.new_client())
-    assert other.get(f"/runs/{run['id']}/activity").status_code == 404

@@ -4,7 +4,7 @@ mtgsim run --decks a.txt b.txt c.txt d.txt --games 100 --rules standard
 mtgsim benchmark [--games 200] [--mc] [--compare data/benchmarks/x.json]
 mtgsim puzzles [--dir data/puzzles]
 mtgsim cards sync [--file oracle-cards.jsonl] [--aliases-file unique-artwork.jsonl]
-mtgsim api | mtgsim worker | mtgsim vapid
+mtgsim app [--port 8765] [--window app|browser|none]   # the app on this computer
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from app.config import cpu_count
 from app.decks.parser import ParsedDeck, parse_decklist
 from app.runs.benchmark import GAMES, SEED
 from app.runs.rules import Rules, custom, preset
@@ -178,7 +179,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 1
     seed = args.seed if args.seed is not None else random.SystemRandom().randrange(1, 2**31)
     out = Path(args.out or f"runs/run-{seed}")
-    workers = args.workers or max(1, min(len(os.sched_getaffinity(0)), args.games))
+    workers = args.workers or max(1, min(cpu_count(), args.games))
     print(
         f"Running {args.games} games, seed {seed}, {workers} worker(s), rules {rules.preset}. Output: {out}"
     )
@@ -217,7 +218,7 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
     rules = preset("standard", "4p")
     version = ai_version(args.mc, args.mc_one_seat)
     out = Path(args.out or f"runs/benchmark-{version}")
-    workers = args.workers or max(1, min(len(os.sched_getaffinity(0)), args.games))
+    workers = args.workers or max(1, min(cpu_count(), args.games))
     print(f"Benchmark {version}: {args.games} games, seed {args.seed}, {workers} worker(s). Output: {out}")
 
     def progress(done: int, total: int, rec: Any) -> None:
@@ -332,31 +333,11 @@ def cmd_cards(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_api(args: argparse.Namespace) -> int:
-    import uvicorn
-
-    uvicorn.run("app.api.main:create_app", factory=True, host=args.host, port=args.port, log_level="info")
-    return 0
-
-
-def cmd_worker(args: argparse.Namespace) -> int:
-    import logging
-
+def cmd_app(args: argparse.Namespace) -> int:
     from app.config import settings
-    from app.workers.queue import work
+    from app.launcher import run
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    work(settings().redis_url, burst=args.burst)
-    return 0
-
-
-def cmd_vapid(args: argparse.Namespace) -> int:
-    from app.notify.push import make_vapid_keys
-
-    private, public = make_vapid_keys()
-    print(f"MTGSIM_VAPID_PRIVATE_KEY={private}")
-    print(f"MTGSIM_VAPID_PUBLIC_KEY={public}")
-    return 0
+    return run(settings(), port=args.port, window=args.window)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -407,7 +388,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     cards = sub.add_parser("cards", help="card data")
     cards_sub = cards.add_subparsers(dest="cards_cmd", required=True)
-    sync = cards_sub.add_parser("sync", help="sync Scryfall oracle cards into Postgres")
+    sync = cards_sub.add_parser("sync", help="download Scryfall card data into the database")
     sync.add_argument("--file", help="use this bulk file instead of downloading")
     sync.add_argument(
         "--aliases-file", help="unique-artwork (or default-cards) bulk file for renamed printings"
@@ -415,17 +396,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     sync.add_argument("--no-aliases", action="store_true", help="skip the renamed-printings names")
     sync.set_defaults(func=cmd_cards)
 
-    api = sub.add_parser("api", help="serve the HTTP API")
-    api.add_argument("--host", default="127.0.0.1")
-    api.add_argument("--port", type=int, default=8000)
-    api.set_defaults(func=cmd_api)
-
-    worker = sub.add_parser("worker", help="play queued runs (keeps a warm engine pool)")
-    worker.add_argument("--burst", action="store_true", help="exit when the queue is empty")
-    worker.set_defaults(func=cmd_worker)
-
-    vapid = sub.add_parser("vapid", help="make a key pair for browser push")
-    vapid.set_defaults(func=cmd_vapid)
+    app = sub.add_parser(
+        "app", help="start the app: its window, the web pages and the API, on this computer only"
+    )
+    app.add_argument("--port", type=int, help="port (default 8765, or the next free one)")
+    app.add_argument(
+        "--window",
+        choices=("app", "browser", "none"),
+        default="app",
+        help="app: its own window (default); browser: a browser tab; none: serve only",
+    )
+    app.set_defaults(func=cmd_app)
 
     args = ap.parse_args(argv)
     result: int = args.func(args)
