@@ -7,6 +7,7 @@ plays games on them in parallel. A bridge that dies or reports a stuck game is r
 from __future__ import annotations
 
 import json
+import logging
 import os
 import queue
 import subprocess
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 Json = dict[str, Any]
+log = logging.getLogger(__name__)
 EventSink = Callable[[Json], None]
 
 
@@ -41,6 +43,12 @@ class BridgeConfig:
             raise BridgeError("set MTGSIM_BRIDGE_JAR and MTGSIM_FORGE_ASSETS (see CLAUDE.md)")
         opts = tuple(os.environ.get("MTGSIM_JAVA_OPTS", "-Xmx3g").split())
         return cls(Path(jar), Path(assets), os.environ.get("MTGSIM_JAVA", "java"), opts)
+
+
+# Always passed to Java, whatever MTGSIM_JAVA_OPTS says. Java prints its own warnings (low memory, a full
+# code cache) to stdout, where they would break the protocol, so they go to stderr; and Windows' default
+# file encoding is not UTF-8, which card names with accents need.
+FIXED_JAVA_OPTS = ("-XX:+DisplayVMOutputToStderr", "-Dfile.encoding=UTF-8")
 
 
 _NOISE = ("was not assigned to any set", "dated in the future", "Read cards:")
@@ -88,6 +96,7 @@ class Bridge:
     def start(self) -> None:
         cmd = [
             self.config.java,
+            *FIXED_JAVA_OPTS,
             *self.config.java_opts,
             f"-Dmtgsim.forge.assets={self.config.forge_assets}",
             "-jar",
@@ -101,6 +110,7 @@ class Bridge:
             stderr=stderr,
             text=True,
             encoding="utf-8",
+            errors="replace",
             bufsize=1,
             cwd=self.config.forge_assets,
             creationflags=no_window_flags(),
@@ -143,16 +153,26 @@ class Bridge:
 
     def _send(self, msg: Json) -> None:
         assert self._proc is not None and self._proc.stdin is not None
-        self._proc.stdin.write(json.dumps(msg) + "\n")
-        self._proc.stdin.flush()
+        try:
+            self._proc.stdin.write(json.dumps(msg) + "\n")
+            self._proc.stdin.flush()
+        except OSError as e:  # the JVM has died (a broken pipe): fail this game, the next one restarts it
+            raise BridgeError(self._exit_reason()) from e
 
     def _read(self) -> Json:
         assert self._proc is not None and self._proc.stdout is not None
-        line = self._proc.stdout.readline()
-        if not line:
-            raise BridgeError(self._exit_reason())
-        result: Json = json.loads(line)
-        return result
+        while True:
+            line = self._proc.stdout.readline()
+            if not line:
+                raise BridgeError(self._exit_reason())
+            try:
+                result = json.loads(line)
+            except ValueError:
+                result = None
+            if isinstance(result, dict):
+                return result
+            # not a protocol line (something in Java printed to stdout): skip it, don't fail the game
+            log.warning("bridge printed a line that isn't JSON: %.200s", line.rstrip())
 
     def _request(
         self, msg: Json, done_type: str, on_event: EventSink | None, deadline_s: float | None = None
@@ -267,6 +287,9 @@ class BridgePool:
         self._busy_lock = threading.Lock()
 
     def run_game(self, request: Json, on_event: EventSink | None = None) -> Json:
+        return self._run_on_free(request, (lambda _req: on_event) if on_event else None)
+
+    def _run_on_free(self, request: Json, on_event: Callable[[Json], EventSink | None] | None) -> Json:
         b = self._free.get()
         try:
             with self._busy_lock:
@@ -274,7 +297,15 @@ class BridgePool:
                     raise BridgeError(f"{STOPPED}: the run was cancelled")
                 b._aborted = False  # a stale abort from a game that finished as it was cancelled
                 self._busy.add(b)
-            return b.run_game(request, on_event)
+            sink = on_event(request) if on_event else None
+            try:
+                return b.run_game(request, sink)
+            finally:
+                # the game is over: a sink with a ``finished`` hook stops showing it as being played now,
+                # not when the caller gets round to it
+                finished = getattr(sink, "finished", None)
+                if callable(finished):
+                    finished()
         finally:
             with self._busy_lock:
                 self._busy.discard(b)
@@ -296,11 +327,14 @@ class BridgePool:
         game is still running. Games run in parallel; callers use the request to tell them apart."""
 
         def one(req: Json) -> tuple[Json, Json | BridgeError]:
-            sink = on_event(req) if on_event else None
             try:
-                return req, self.run_game(req, sink)
+                # wait for a free engine before the game counts as started (its live log is opened)
+                return req, self._run_on_free(req, on_event)
             except BridgeError as e:
                 return req, e
+            except Exception as e:  # anything else fails this game, not the whole run
+                log.exception("game %s failed", req.get("game_id"))
+                return req, BridgeError(f"{type(e).__name__}: {e}")
 
         # Closing the generator early (a cancelled run) drops the games that haven't started; the
         # ones already running finish first.

@@ -125,6 +125,18 @@ class EngineTest {
     }
 
     @Test
+    void twoFacedCardsUseForgesNames() {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Scryfall names every two-faced card "Front // Back"; Forge knows transforming and modal
+        // double-faced cards by the front face and split cards by both halves.
+        assertEquals("Liliana, Heretical Healer",
+                GameRunner.forgeName("Liliana, Heretical Healer // Liliana, Defiant Necromancer"));
+        assertEquals("Agadeem's Awakening", GameRunner.forgeName("Agadeem's Awakening // Agadeem, the Undercrypt"));
+        assertEquals("Fire // Ice", GameRunner.forgeName("Fire // Ice"));
+        assertEquals(null, GameRunner.forgeName("Definitely Not // A Card"));
+    }
+
+    @Test
     void stuckTurnIsStoppedEarly() throws Exception {
         assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
         GameRunner.Request req = duel(7);

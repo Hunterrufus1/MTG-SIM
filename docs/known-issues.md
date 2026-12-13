@@ -219,7 +219,43 @@ Found 2026-12-13, Windows installer. The shortcuts use the MTG Sim icon, but the
 `pythonw.exe`, so the taskbar shows Python's icon. Fixing it needs our own small launcher `.exe` with the
 icon built in, or setting the window icon through pywebview's WinForms form.
 
+
+### KI-31 · Forge AI · a charm copied by a mana ritual can recurse until the stack overflows
+Found 2026-12-13 in John's Windows logs: 38 games failed with `StackOverflowError` in Forge's AI, looping
+through `CharmAi.checkApiLogic`, `CopySpellAbilityAi` and `ManaAi.doManaRitualLogic` (Jeska's Will was on
+the stack). Forge's own AI bug. Only that game fails, and the run carries on.
+
+### KI-32 · Forge engine · token-heavy games can run out of the 3 GB heap
+Found 2026-12-13 in John's Windows logs: two games crashed with `OutOfMemoryError: Java heap space` while
+making tokens (`TokenEffectBase.makeTokenTable`). Only that game fails. Raise `MTGSIM_JAVA_OPTS`
+(`-Xmx4g`) if it happens often.
+
+### KI-33 · Stats · two-faced cards show by their front face in card stats
+Found 2026-12-13. Forge reports a transforming or modal double-faced card by its front face
+("Liliana, Heretical Healer"), so card stats list it under that name, not the deck's
+"Front // Back". Commanders are still left out of card stats by either name.
+
 ## Fixed
+
+### KI-F22 · Engine · runs with two-faced cards failed, and one dead engine failed the whole run
+Found 2026-12-13 by John on Windows: most 4-player runs failed and the rest were slow, and stopping a run
+said 33 games were being played with 5 engines set. His logs showed four causes, all fixed:
+- Decks name two-faced cards the Scryfall way, "Front // Back", but Forge knows transforming and modal
+  double-faced cards by their front face only, so every game with Liliana, Heretical Healer or Aclazotz
+  failed at once with "cards Forge does not know" (3,499 times). `GameRunner.forgeName` now falls back
+  to the front face (`EngineTest.twoFacedCardsUseForgesNames`).
+- An engine that died between games raised `BrokenPipeError`, which wasn't a `BridgeError`, so it ended
+  the whole run. Writing to a dead engine is now a `BridgeError` with its exit reason, any other error in a
+  game fails just that game, and the next game starts a fresh engine (`test_windows_runs.py`).
+- A game's live log (what the pages count as a game being played) was opened before the game had an
+  engine and removed only when the run's loop got round to saving it. With games failing in
+  milliseconds, dozens piled up. The log now opens once the game has an engine and is renamed to
+  `NNNN.ended.jsonl` the moment it ends; stale logs are cleared when a run starts or resumes, and a log
+  Windows won't let us delete for a moment no longer fails the run.
+- The download left out Forge's `res/deckgendecks`, which Forge reads while starting each engine (an
+  error and a stack trace per engine). It's back in.
+Java also now prints its own warnings to stderr instead of the protocol pipe
+(`-XX:+DisplayVMOutputToStderr`), reads files as UTF-8 on Windows, and a stray non-JSON line is skipped.
 
 ### KI-F21 · App · a terminal window opened for every engine on Windows
 Found 2026-12-13 by John on the first Windows test: starting a run opened one console window per Java

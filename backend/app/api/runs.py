@@ -29,7 +29,7 @@ from app.models import (
     User,
 )
 from app.models.base import utcnow
-from app.runs.batch import ai_version, live_path, uses_flat_mc
+from app.runs.batch import ai_version, ended_path, live_path, uses_flat_mc
 from app.runs.playlog import public_log, read_events
 from app.runs.replay import replay
 from app.runs.rules import preset
@@ -372,6 +372,8 @@ def live_game(db: Session, cfg: Settings, run: Run, index: int, since: int, hand
         out["done"] = True
     else:
         path = live_path(run_dir(cfg, run), index)
+        if not path.is_file():  # the game just ended and is being saved
+            path = ended_path(path)
         if index < 0 or index >= run.game_count:
             raise HTTPException(404, "no such game")
         seat_order, events = _live_events(path) if path.is_file() else ([], [])

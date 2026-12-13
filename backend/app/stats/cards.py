@@ -44,7 +44,8 @@ def _countable(card: dict[str, Any]) -> bool:
 
 def card_usage(events: Iterable[dict[str, Any]], commanders: Sequence[Sequence[str]] = ()) -> CardUsage:
     """Read one game's events. ``commanders`` (per seat) also excludes commanders by name."""
-    excluded = [set(c) for c in commanders]
+    # Forge names a two-faced commander by its front face; the deck has "Front // Back"
+    excluded = [set(c) | {n.split(" // ")[0] for n in c} for c in commanders]
     usage = CardUsage()
     hands: dict[int, dict[int, str]] = {}  # before play starts: seat -> card id -> name
     playing = False
