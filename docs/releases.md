@@ -6,7 +6,18 @@ share links, and nothing to host.
 
 ## What's in the download
 
-One folder, `mtg-sim/`, zipped (Windows) or tarred (Linux):
+Each release has one file per system:
+
+- **Windows:** `MTG-Sim-Setup-<version>.exe`, an Inno Setup installer (`packaging/windows/mtg-sim.iss`). It
+  installs for the current user, with no administrator prompt, into `%LOCALAPPDATA%\Programs\MTG Sim`. It
+  adds Start menu shortcuts and, if ticked, a desktop shortcut that run `python\pythonw.exe -m app.bundle`,
+  and registers an uninstaller. An upgrade replaces the app's folders; decks and runs (in the data folder)
+  are never touched.
+- **Linux:** `MTG-Sim-<version>-x86_64.AppImage`, one self-mounting file made by appimagetool
+  (`packaging/linux/build-appimage.sh`). Its `AppRun` starts the bundled Python. It needs FUSE, which
+  desktop distributions have; without it, `--appimage-extract-and-run` works.
+
+Both wrap the same app folder that `packaging/build.py` assembles:
 
 | Part | What | Size (unpacked) |
 | --- | --- | --- |
@@ -15,14 +26,14 @@ One folder, `mtg-sim/`, zipped (Windows) or tarred (Linux):
 | `engine/engine-bridge.jar` | the Forge engine bridge, Forge included | ~35 MB |
 | `forge/res/` | Forge's card scripts and data, without adventure, quest, music, skins and other translations | ~160 MB |
 | `web/` | the static web build | ~1 MB |
+| `mtg-sim.ico`, `mtg-sim.png` | the icon (`packaging/make_icon.py`, the same design as the web icon) | |
 | `decks/` | sample decks | |
-| `MTG Sim.cmd` (Windows), `mtg-sim` and `make-shortcut.sh` (Linux) | launchers | |
 
-The archive is roughly 250 MB. `packaging/build.py` assembles it; see its docstring for the arguments.
+Each download is roughly 200 to 270 MB.
 
 ## How it runs
 
-The launcher runs `python -m app.bundle`, which points the app at the pieces in the folder and runs
+The shortcut (or the AppImage's `AppRun`) runs `python -m app.bundle`, which points the app at the pieces in the folder and runs
 `mtgsim app`:
 
 1. Brings the SQLite database in the data folder up to date (Alembic migrations).
@@ -42,8 +53,8 @@ Linux: `mtgsim.db`, `storage/` (game logs), `logs/app.log` and `settings.json` (
 1. Make sure CI and the "App downloads" workflow pass on `main`.
 2. On GitHub: Releases → Draft a new release → tag `v0.1.0` (any `v*` tag) on `main` → Publish. Or push
    the tag with git.
-3. The "App downloads" workflow builds both archives, checks each one plays 10 games, and attaches them to
-   the release. Downloads need the repository to be public.
+3. The "App downloads" workflow builds the installer and the AppImage, installs or starts each one and plays
+   10 games through it, and attaches both to the release. Downloads need the repository to be public.
 
 The app's version comes from the tag, and the app shows a banner when a newer release is out.
 

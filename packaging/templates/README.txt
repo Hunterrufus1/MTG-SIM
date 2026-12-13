@@ -2,9 +2,8 @@ mtg-sim {version}
 =================
 
 Start it
-  Windows: double-click "MTG Sim" (MTG Sim.cmd). The first time, Windows may say it protected your PC:
-           click "More info", then "Run anyway".
-  Linux:   run ./mtg-sim, or run ./make-shortcut.sh once to add MTG Sim to your applications menu.
+  Windows: from the Start menu or desktop shortcut "MTG Sim". (In this folder, "MTG Sim.cmd" does the same.)
+  Linux:   double-click the AppImage, or in this folder run ./mtg-sim.
            It opens in its own window if Chrome, Chromium or Edge is installed, otherwise in a browser tab.
 
 The first launch downloads the card data from Scryfall (needs internet, a minute or two).
@@ -12,7 +11,7 @@ The first launch downloads the card data from Scryfall (needs internet, a minute
 Closing the window stops the app. Runs that were playing pick up where they left off next time.
 
 Your decks and runs are saved in your user folder (the Settings page shows where), not in this folder.
-To update, download the new version, unzip it, and delete this folder; your decks and runs carry over.
+To update, run the new installer (Windows) or replace the AppImage (Linux); your decks and runs carry over.
 
 If it doesn't start
   Look at logs/app.log in the data folder:

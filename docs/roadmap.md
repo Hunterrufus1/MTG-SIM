@@ -51,9 +51,10 @@ app window rather than a browser tab). Details: [docs/releases.md](releases.md).
 - The web app is a static build served by the app (`mtgsim app`), on 127.0.0.1 only.
 - New: Settings page (games at once, update card data, data folder, quit), first-launch card download,
   "new version" banner, a note and desktop notification when a run finishes.
-- Downloads for Windows (`.zip`) and Linux (`.tar.gz`), built and tested by the "App downloads" workflow,
-  unsigned (everything stays free). A Mac build would need pywebview's macOS packages and a test machine.
-- Acceptance: on Windows and Linux, unzip, start, add decks, play a 100-game run, and close the app partway
+- One-file downloads (John, 2026-12-13): a Windows installer (`.exe`, Inno Setup, Start menu and desktop
+  shortcuts) and a Linux AppImage, built and tested by the "App downloads" workflow, unsigned (everything
+  stays free). A Mac build would need pywebview's macOS packages and a test machine.
+- Acceptance: on Windows and Linux, install or download, start, add decks, play a 100-game run, and close the app partway
   through a run to check it resumes.
 
 ## Phase 7: later

@@ -10,6 +10,7 @@ import json
 import os
 import queue
 import subprocess
+import sys
 import threading
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -67,6 +68,14 @@ def game_deadline(request: Json) -> float:
     return float(rules.get("max_seconds") or DEFAULT_MAX_SECONDS) + WATCHDOG_GRACE_S
 
 
+def no_window_flags() -> int:
+    """Windows: start the engine without a console window. The app itself runs without a console
+    (pythonw.exe), so each Java process would otherwise open its own terminal window."""
+    if sys.platform != "win32":
+        return 0
+    return int(getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
+
+
 class Bridge:
     def __init__(self, config: BridgeConfig, stderr_path: Path | None = None):
         self._aborted = False
@@ -94,6 +103,7 @@ class Bridge:
             encoding="utf-8",
             bufsize=1,
             cwd=self.config.forge_assets,
+            creationflags=no_window_flags(),
         )
         ready = self._read()
         if ready.get("type") != "ready":

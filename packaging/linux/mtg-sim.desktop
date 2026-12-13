@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=MTG Sim
+Comment=Simulate Commander pods with the Forge engine
+Exec=mtg-sim
+Icon=mtg-sim
+Terminal=false
+Categories=Game;
