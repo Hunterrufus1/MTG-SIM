@@ -50,7 +50,9 @@ def forge_ignore(folder: str, names: list[str]) -> set[str]:
 
 
 def python_exe(py_dir: Path) -> Path:
-    return py_dir / "python.exe" if sys.platform == "win32" else py_dir / "bin" / "python3"
+    return (
+        py_dir / "python.exe" if sys.platform == "win32" else py_dir / "bin" / "python3"
+    )
 
 
 def platform_tag() -> str:
@@ -85,10 +87,20 @@ def install_backend(py: Path, out: Path, version: str) -> None:
         ),
     )
     init = src / "app" / "__init__.py"
-    init.write_text(set_version(init.read_text(encoding="utf-8"), version), encoding="utf-8")
+    init.write_text(
+        set_version(init.read_text(encoding="utf-8"), version), encoding="utf-8"
+    )
     extra = "[window]" if sys.platform == "win32" else ""
     subprocess.run(
-        [str(py), "-m", "pip", "install", "--no-cache-dir", "--no-warn-script-location", f"{src}{extra}"],
+        [
+            str(py),
+            "-m",
+            "pip",
+            "install",
+            "--no-cache-dir",
+            "--no-warn-script-location",
+            f"{src}{extra}",
+        ],
         check=True,
     )
     shutil.rmtree(src)
@@ -168,14 +180,26 @@ def build(args: argparse.Namespace) -> Path:
     copytree(Path(args.java), app_dir / "java")
     (app_dir / "engine").mkdir()
     shutil.copy2(args.jar, app_dir / "engine" / "engine-bridge.jar")
-    shutil.copytree(Path(args.forge_res), app_dir / "forge" / "res", ignore=forge_ignore)
+    shutil.copytree(
+        Path(args.forge_res), app_dir / "forge" / "res", ignore=forge_ignore
+    )
     copytree(Path(args.web), app_dir / "web")
     copytree(ROOT / "data" / "decks", app_dir / "decks")
     shutil.copy2(ROOT / "LICENSE", app_dir / "LICENSE")
     (app_dir / "VERSION").write_text(args.version + "\n", encoding="utf-8")
-    readme = (TEMPLATES / "README.txt").read_text(encoding="utf-8").replace("{version}", args.version)
+    readme = (
+        (TEMPLATES / "README.txt")
+        .read_text(encoding="utf-8")
+        .replace("{version}", args.version)
+    )
     (app_dir / "README.txt").write_text(readme, encoding="utf-8")
     write_launchers(app_dir)
+    try:
+        from make_icon import write_icons
+    except ImportError:  # Pillow isn't installed: the installer and AppImage need the icons, the folder doesn't
+        print("Pillow not installed, so no icons")
+    else:
+        write_icons(app_dir)
     if args.no_archive:
         return app_dir
     print("archive", flush=True)
@@ -186,14 +210,20 @@ def build(args: argparse.Namespace) -> Path:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--python", required=True, help="a python-build-standalone install folder")
-    ap.add_argument("--java", required=True, help="a Java 17 runtime folder (JAVA_HOME)")
+    ap.add_argument(
+        "--python", required=True, help="a python-build-standalone install folder"
+    )
+    ap.add_argument(
+        "--java", required=True, help="a Java 17 runtime folder (JAVA_HOME)"
+    )
     ap.add_argument("--jar", required=True, help="engine-bridge.jar")
     ap.add_argument("--forge-res", required=True, help="Forge's forge-gui/res folder")
     ap.add_argument("--web", required=True, help="the static web build (web/out)")
     ap.add_argument("--version", required=True)
     ap.add_argument("--out", default="dist")
-    ap.add_argument("--no-archive", action="store_true", help="leave the folder, don't zip it")
+    ap.add_argument(
+        "--no-archive", action="store_true", help="leave the folder, don't zip it"
+    )
     build(ap.parse_args())
     return 0
 

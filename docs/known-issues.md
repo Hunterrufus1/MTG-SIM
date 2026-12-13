@@ -203,7 +203,7 @@ aggro; voltron still does.
 
 ### KI-28 · App · the Windows window and launcher haven't been tried by a person yet
 Found 2026-12-13, download version. CI builds the Windows app, starts it and plays 10 games through
-it, but nobody has double-clicked `MTG Sim.cmd` yet: the WebView2 window, the hidden console
+it, but nobody has installed and started it on a desktop yet: the installer, the WebView2 window, the hidden console
 (`pythonw.exe`), Windows' SmartScreen prompt and the engines stopping when the window closes (a job
 object in `app/launcher.py`) are only checked on a real Windows desktop. Try them before announcing
 the first release.
@@ -213,6 +213,11 @@ Found 2026-12-13, download version. The app window on Linux is an app-mode Chrom
 installed the app opens a browser tab instead, and closing the tab doesn't stop the app: use Quit on
 the Settings page or Ctrl+C in the terminal. A built-in window would need WebKitGTK or Qt in the
 download (about 200 MB more), so it was left out.
+
+### KI-30 · App · the Windows taskbar shows Python's icon
+Found 2026-12-13, Windows installer. The shortcuts use the MTG Sim icon, but the running window comes from
+`pythonw.exe`, so the taskbar shows Python's icon. Fixing it needs our own small launcher `.exe` with the
+icon built in, or setting the window icon through pywebview's WinForms form.
 
 ## Fixed
 

@@ -1,0 +1,4 @@
+#!/bin/sh
+# AppImage entry point: start mtg-sim from the mounted image.
+here="$(dirname "$(readlink -f "$0")")"
+exec "$here/python/bin/python3" -m app.bundle "$@"

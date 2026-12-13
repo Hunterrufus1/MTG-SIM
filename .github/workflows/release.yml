@@ -1,7 +1,7 @@
 name: App downloads
 
-# Builds the downloadable app for Windows and Linux, starts each one and plays real games through it.
-# A tag like v0.1.0 also publishes the two archives on a GitHub Release.
+# Builds the one-file downloads (a Windows installer and a Linux AppImage), installs or starts each one
+# and plays real games through it. A tag like v0.1.0 also publishes both on a GitHub Release.
 on:
   push:
     tags: ["v*"]
@@ -125,8 +125,9 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; else v="0.0.0-ci.${GITHUB_SHA::7}"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
-      - name: Build the app
+      - name: Build the app folder
         run: >
+          pip install pillow &&
           python packaging/build.py
           --python "${{ steps.py.outputs.dir }}"
           --java "${{ steps.jre.outputs.path }}"
@@ -135,13 +136,36 @@ jobs:
           --web web-out
           --version "${{ steps.version.outputs.version }}"
           --out dist
-      - name: Start the app from the built folder and play games through it
+          --no-archive
+      - name: Windows installer (Inno Setup)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Q "/DAppVersion=${{ steps.version.outputs.version }}" "/DSourceDir=$PWD\dist\mtg-sim" "/DOutputDir=$PWD\dist" packaging\windows\mtg-sim.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist\MTG-Sim-Setup-*.exe | ForEach-Object { "{0} ({1:N0} MB)" -f $_.Name, ($_.Length / 1MB) }
+      - name: Linux AppImage
+        if: runner.os == 'Linux'
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          APPIMAGE_EXTRACT_AND_RUN=1 APPIMAGETOOL="$RUNNER_TEMP/appimagetool" \
+            packaging/linux/build-appimage.sh dist/mtg-sim "dist/MTG-Sim-${{ steps.version.outputs.version }}-x86_64.AppImage"
+          ls -la dist
+      - name: Install the download, start it and play games through it
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
-            # through the real launcher, as a user would start it (minus the window)
-            (cd dist/mtg-sim && cmd //c "MTG Sim (with log window).cmd" --window none < /dev/null > ../../app.log 2>&1 &)
+            # install as a user would (silently), then start the installed app through its launcher
+            ./dist/MTG-Sim-Setup-*.exe //VERYSILENT //SUPPRESSMSGBOXES //NORESTART //CURRENTUSER //MERGETASKS=desktopicon
+            installed="$(cygpath "$LOCALAPPDATA")/Programs/MTG Sim"
+            test -f "$installed/python/pythonw.exe"
+            test -f "$(cygpath "$APPDATA")/Microsoft/Windows/Start Menu/Programs/MTG Sim/MTG Sim.lnk"
+            (cd "$installed" && cmd //c "MTG Sim (with log window).cmd" --window none < /dev/null > "$(cygpath "$GITHUB_WORKSPACE")/app.log" 2>&1 &)
           else
-            dist/mtg-sim/mtg-sim --window none > app.log 2>&1 &
+            # no FUSE on the runner, so the AppImage unpacks itself to run
+            ./dist/MTG-Sim-*.AppImage --appimage-extract-and-run --window none > app.log 2>&1 &
           fi
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8765/api/health && break; sleep 2; done
           curl -sf http://127.0.0.1:8765/ | grep -q "Simulate your Commander pod"
@@ -165,7 +189,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: app-${{ runner.os }}
-          path: dist/mtg-sim-*
+          path: |
+            dist/MTG-Sim-Setup-*.exe
+            dist/MTG-Sim-*.AppImage
           retention-days: 7
 
   release:
