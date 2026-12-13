@@ -216,6 +216,12 @@ download (about 200 MB more), so it was left out.
 
 ## Fixed
 
+### KI-F21 · App · a terminal window opened for every engine on Windows
+Found 2026-12-13 by John on the first Windows test: starting a run opened one console window per Java
+engine. The app runs from `pythonw.exe` without a console, so Windows gave each `java.exe` it started a
+new one. The bridge now starts Java with `CREATE_NO_WINDOW` (`no_window_flags` in
+`app/engine/bridge.py`, `test_bridge_no_window.py`).
+
 ### KI-F19 · App · games cut short by closing the app were saved as failed (was KI-15)
 Found 2026-11-24, fixed 2026-12-13 (download version). With runs played inside the app, closing it
 sets `SHUTTING_DOWN` in `app/workers/jobs.py` before the engines are stopped, so the games cut short
