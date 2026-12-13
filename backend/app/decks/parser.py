@@ -95,7 +95,8 @@ def _clean_name(raw: str) -> tuple[str, bool]:
             if new != name:
                 name = new.strip()
                 changed = True
-    # Split and double-faced cards: Forge and Scryfall both use "A // B"; some exports use "A / B".
+    # Split and double-faced cards: Scryfall uses "A // B" (the bridge maps a double-faced card to Forge's
+    # front-face name); some exports use "A / B".
     if " / " in name and " // " not in name:
         name = name.replace(" / ", " // ")
     return name, commander

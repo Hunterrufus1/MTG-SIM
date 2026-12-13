@@ -130,22 +130,20 @@ def run_batch(
         )
 
     logs: dict[str, list[dict[str, Any]]] = {}
-    live: dict[str, IO[str]] = {}
+    live: dict[str, LiveSink] = {}
+    # live logs left by an earlier attempt (the app was killed mid-run) would show as games being played
+    games_dir = out_dir / "games"
+    for stale in (
+        [*games_dir.glob("*.live.jsonl"), *games_dir.glob("*.ended.jsonl")] if games_dir.is_dir() else []
+    ):
+        remove_file(stale)
 
-    def sink_for(req: dict[str, Any]) -> Callable[[dict[str, Any]], None]:
+    def sink_for(req: dict[str, Any]) -> LiveSink:
         buf: list[dict[str, Any]] = []
         logs[req["game_id"]] = buf
         # The game's events as they happen, for spectators (api/live.py). Replaced by the .gz log at the end.
-        f = live_path(out_dir, int(req["game_id"])).open("w", encoding="utf-8")
-        live[req["game_id"]] = f
-        f.write(json.dumps({"type": "game_info", "seat_order": req["seat_order"]}) + "\n")
-        f.flush()
-
-        def sink(ev: dict[str, Any]) -> None:
-            buf.append(ev)
-            f.write(json.dumps(ev, separators=(",", ":")) + "\n")
-            f.flush()
-
+        sink = LiveSink(live_path(out_dir, int(req["game_id"])), req["seat_order"], buf)
+        live[req["game_id"]] = sink
         return sink
 
     result = BatchResult(out_dir, seat_note=plan.note, engine_version=pool.engine_version)
@@ -185,8 +183,9 @@ def run_batch(
                         f.write(json.dumps(ev, separators=(",", ":")) + "\n")
                 lf = live.pop(gid, None)
                 if lf is not None:
-                    lf.close()
-                live_path(out_dir, idx).unlink(missing_ok=True)
+                    lf.finished()
+                    remove_file(lf.ended)
+                remove_file(live_path(out_dir, idx))
                 if isinstance(res, BridgeError):
                     rec = GameRecord(idx, req["seed"], req["seat_order"], None, str(res), log_path)
                 else:
@@ -215,8 +214,9 @@ def run_batch(
         finished.set()
         # games a stopped run left running, or a crash: nobody will finish their live logs
         for gid, lf in live.items():
-            lf.close()
-            live_path(out_dir, int(gid)).unlink(missing_ok=True)
+            lf.finished()
+            remove_file(lf.ended)
+            remove_file(live_path(out_dir, int(gid)))
     result.records.sort(key=lambda r: r.index)  # the pool yields games as they finish
     result.wall_seconds = time.monotonic() - start
     return result
@@ -231,9 +231,65 @@ def uses_flat_mc(version: str) -> bool:
     return version.endswith("+mc")
 
 
+class LiveSink:
+    """Writes a game's events to its live log as they happen (``NNNN.live.jsonl``, which the pages count
+    as a game being played). When the game ends, ``finished`` renames it to ``NNNN.ended.jsonl``, so
+    spectators can still read it until the game is saved, but it no longer counts as playing."""
+
+    def __init__(self, path: Path, seat_order: list[int], buf: list[dict[str, Any]]):
+        self.path = path
+        self.ended = ended_path(path)
+        self.buf = buf
+        self._lock = threading.Lock()
+        self._f: IO[str] | None = path.open("w", encoding="utf-8")
+        self._f.write(json.dumps({"type": "game_info", "seat_order": seat_order}) + "\n")
+        self._f.flush()
+
+    def __call__(self, ev: dict[str, Any]) -> None:
+        self.buf.append(ev)
+        with self._lock:
+            if self._f is not None:
+                self._f.write(json.dumps(ev, separators=(",", ":")) + "\n")
+                self._f.flush()
+
+    def finished(self) -> None:
+        with self._lock:
+            if self._f is None:
+                return
+            self._f.close()
+            self._f = None
+        for attempt in range(5):
+            try:
+                self.path.replace(self.ended)
+                return
+            except FileNotFoundError:
+                return
+            except OSError:  # Windows: open in a reader for a moment
+                time.sleep(0.1 * (attempt + 1))
+
+
+def remove_file(path: Path, tries: int = 5) -> None:
+    """Delete a file, retrying briefly. On Windows a file that something else has open (the live page
+    reading it, a virus scanner) can't be deleted for a moment; that must not fail the run."""
+    for attempt in range(tries):
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except OSError:
+            if attempt == tries - 1:
+                log.warning("couldn't delete %s", path, exc_info=True)
+                return
+            time.sleep(0.1 * (attempt + 1))
+
+
 def live_path(out_dir: Path, index: int) -> Path:
     """Where a game in progress streams its events (raw: hands included, so server-side only)."""
     return out_dir / "games" / f"{index:04d}.live.jsonl"
+
+
+def ended_path(live: Path) -> Path:
+    """Where a finished game's live log waits until the game is saved."""
+    return live.with_name(live.name.replace(".live.jsonl", ".ended.jsonl"))
 
 
 def read_log(path: Path) -> list[dict[str, Any]]:

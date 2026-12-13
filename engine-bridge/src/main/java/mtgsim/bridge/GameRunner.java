@@ -67,20 +67,41 @@ public final class GameRunner {
     static Deck toForgeDeck(DeckSpec spec, List<String> unknown) {
         Deck d = new Deck(spec.name);
         for (String c : spec.commanders) {
-            if (StaticData.instance().getCommonCards().getCard(c) == null) {
+            String name = forgeName(c);
+            if (name == null) {
                 unknown.add(c);
             } else {
-                d.getOrCreate(DeckSection.Commander).add(c, 1);
+                d.getOrCreate(DeckSection.Commander).add(name, 1);
             }
         }
         for (DeckSpec.Entry e : spec.cards) {
-            if (StaticData.instance().getCommonCards().getCard(e.name) == null) {
+            String name = forgeName(e.name);
+            if (name == null) {
                 unknown.add(e.name);
             } else {
-                d.getMain().add(e.name, e.qty);
+                d.getMain().add(name, e.qty);
             }
         }
         return d;
+    }
+
+    /**
+     * The name Forge knows a card by, or null. Scryfall (and so the decks) name every two-faced card
+     * "Front // Back", but Forge uses that only for split cards; a transforming or modal double-faced
+     * card is known by its front face.
+     */
+    static String forgeName(String name) {
+        if (StaticData.instance().getCommonCards().getCard(name) != null) {
+            return name;
+        }
+        int cut = name.indexOf(" // ");
+        if (cut > 0) {
+            String front = name.substring(0, cut);
+            if (StaticData.instance().getCommonCards().getCard(front) != null) {
+                return front;
+            }
+        }
+        return null;
     }
 
     public ObjectNode run(Request req, Consumer<ObjectNode> events) throws Exception {

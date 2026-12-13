@@ -99,3 +99,14 @@ def test_card_impact_of_a_deck_that_never_won_is_unclear() -> None:
     row = CardRow("Beast Whisperer", 6, 0, r, wilson(0, 4), 0.0, 6, r, True)
     (x,) = card_impact([row], deck_rate=0.0)
     assert x["low"] == 0.0 and x["verdict"] == "unclear"
+
+
+def test_usage_skips_a_two_faced_commander_by_its_front_face() -> None:
+    """Forge names a transforming card by its front face; the deck lists "Front // Back"."""
+    events = [
+        {"type": "turn_start", "seat": 0},
+        {"type": "draw", "from": "Library", "to": "Hand", "card": c("Liliana, Heretical Healer", 0, 1)},
+        {"type": "draw", "from": "Library", "to": "Hand", "card": c("Sol Ring", 0, 2)},
+    ]
+    u = card_usage(events, commanders=[["Liliana, Heretical Healer // Liliana, Defiant Necromancer"]])
+    assert u.drawn[0] == {"Sol Ring"}

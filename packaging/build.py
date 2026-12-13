@@ -23,12 +23,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = Path(__file__).resolve().parent / "templates"
 # Parts of Forge's res folder that simulated games never read: adventure and quest modes, music, sound,
-# skins, draft and cube data, deck generators, and translations other than English. Trims ~480 MB to ~160 MB.
+# skins, draft and cube data, and translations other than English. Trims ~480 MB to ~170 MB. (deckgendecks
+# stays: Forge reads it while starting and logs an error for every engine without it.)
 FORGE_SKIP = {
     "adventure",
     "conquest",
     "cube",
-    "deckgendecks",
     "draft",
     "geneticaidecks",
     "music",
