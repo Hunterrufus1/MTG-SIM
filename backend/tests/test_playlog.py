@@ -165,17 +165,8 @@ def test_game_log_route(env: Env) -> None:
     assert [t["kind"] for t in got["turns"]] == ["turn"]
     assert "Spell" not in json.dumps(got)  # the fake engine's drawn cards stay hidden
     assert c.get(f"/runs/{run['id']}/games/99/log").status_code == 404
-
-    other = env.sign_in("other@example.com", env.new_client())
-    assert other.get(f"/runs/{run['id']}/games/0/log").status_code == 404
-
-    token = c.post(f"/runs/{run['id']}/share").json()["token"]
-    anon = env.new_client()
-    assert anon.get(f"/share/{token}/games/0/log").json()["turns"] == got["turns"]
-    listed = anon.get(f"/share/{token}/games").json()
+    listed = c.get(f"/runs/{run['id']}/games").json()
     assert listed["total"] == 10 and [g["index"] for g in listed["games"]] == list(range(10))
-    c.delete(f"/runs/{run['id']}/share")
-    assert anon.get(f"/share/{token}/games/0/log").status_code == 404
 
 
 def test_opening_hands_stay_hidden() -> None:

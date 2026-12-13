@@ -21,6 +21,7 @@ from typing import Any
 import httpx
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -179,9 +180,12 @@ def sync_cards(engine: Engine, bulk_file: Path, batch_size: int = 2000) -> int:
     Base.metadata.create_all(engine, tables=[Card.__table__])  # type: ignore[list-item]
     rows = list(iter_rows(read_cards(bulk_file)))
     with Session(engine) as session:
-        if engine.dialect.name == "postgresql":
-            for i in range(0, len(rows), batch_size):
-                stmt = pg_insert(Card).values(rows[i : i + batch_size])
+        if engine.dialect.name in ("postgresql", "sqlite") and rows:
+            insert = pg_insert if engine.dialect.name == "postgresql" else sqlite_insert
+            # SQLite allows at most 32,766 bound values in one statement
+            step = batch_size if engine.dialect.name == "postgresql" else max(1, 30000 // len(rows[0]))
+            for i in range(0, len(rows), step):
+                stmt = insert(Card).values(rows[i : i + step])
                 update = {c: stmt.excluded[c] for c in rows[0] if c != "oracle_id"}
                 session.execute(stmt.on_conflict_do_update(index_elements=["oracle_id"], set_=update))
         else:

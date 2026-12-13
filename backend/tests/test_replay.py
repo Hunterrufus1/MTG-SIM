@@ -100,13 +100,7 @@ def test_replay_routes(env: Env) -> None:
     mine = c.get(f"/runs/{run['id']}/games/0/replay?hands=true").json()
     assert mine["hands"] is True and "Spell" in json.dumps(mine)
 
-    other = env.sign_in("other@example.com", env.new_client())
-    assert other.get(f"/runs/{run['id']}/games/0/replay").status_code == 404
     assert c.get(f"/runs/{run['id']}/games/99/replay").status_code == 404
-
-    token = c.post(f"/runs/{run['id']}/share").json()["token"]
-    shared = env.new_client().get(f"/share/{token}/games/0/replay?hands=true").json()
-    assert shared["hands"] is False and "Spell" not in json.dumps(shared)
 
 
 def test_a_move_logged_before_its_line_belongs_to_that_line() -> None:

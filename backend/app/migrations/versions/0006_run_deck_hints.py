@@ -5,7 +5,6 @@ Revises: 0005
 """
 
 import sqlalchemy as sa
-
 from alembic import op
 
 revision = "0006"

@@ -14,7 +14,6 @@ from sqlalchemy.pool import StaticPool
 from app.api.main import create_app
 from app.config import Settings
 from app.models import Base
-from app.notify.email import read_outbox
 
 
 class GamePool:
@@ -107,22 +106,12 @@ class GamePool:
 
 def make_settings(tmp: Path, **changes: Any) -> Settings:
     base = Settings(
+        home=tmp / "home",
         database_url="sqlite://",
-        redis_url="redis://unused",
-        web_url="http://web.test",
         storage_dir=tmp / "storage",
-        smtp_url=None,
-        email_from="test <noreply@test>",
-        outbox_dir=tmp / "outbox",
-        google_client_id=None,
-        google_client_secret=None,
-        vapid_private_key=None,
-        vapid_public_key=None,
-        vapid_subject="mailto:admin@test",
-        deep_runs_per_day=2,
-        cookie_secure=False,
-        session_days=30,
-        bridges=1,
+        web_dir=None,
+        port=8765,
+        engines=1,
     )
     return replace(base, **changes)
 
@@ -140,17 +129,9 @@ class Env:
         self.app = create_app(self.cfg, self.sessions, self.queued.append, http=_LazyHttp(self))
         self.client = TestClient(self.app, base_url="http://api.test")
 
-    def outbox(self) -> list[dict[str, str]]:
-        return read_outbox(self.cfg.outbox_dir)
-
-    def sign_in(self, email: str = "player@example.com", client: TestClient | None = None) -> TestClient:
-        c = client or self.client
-        assert c.post("/auth/magic-link", json={"email": email}).status_code == 202
-        link = self.outbox()[-1]["text"]
-        token = link.split("token=")[1].split()[0]
-        r = c.post("/auth/verify", json={"token": token})
-        assert r.status_code == 200, r.text
-        return c
+    def sign_in(self, client: TestClient | None = None) -> TestClient:
+        """The app has one local user and no sign-in, so every client acts as that user."""
+        return client or self.client
 
     def new_client(self) -> TestClient:
         return TestClient(self.app, base_url="http://api.test")

@@ -7,7 +7,8 @@ from test_api_runs import make_decks, start
 
 from app.models import Game, Run
 from app.models.base import utcnow
-from app.workers.jobs import STALE_AFTER, execute_run, is_stale, recover_runs
+from app.workers.jobs import STALE_AFTER, execute_run, is_stale
+from app.workers.local import recover
 
 
 class Crash(Exception):
@@ -79,26 +80,31 @@ def test_live_run_is_not_taken_over(env: Env) -> None:
     assert pool.played == 0
 
 
-def test_recover_runs_on_worker_start(env: Env) -> None:
+def test_recover_runs_when_the_app_starts(env: Env) -> None:
+    """The app is the only thing playing runs, so whatever was playing when it closed plays again."""
     c = env.sign_in()
     ids = make_decks(c)
     stale = start(c, ids).json()["id"]
-    live = start(c, ids).json()["id"]
+    recent = start(c, ids).json()["id"]
     queued = start(c, ids).json()["id"]
     cancelling = start(c, ids).json()["id"]
+    finished = start(c, ids).json()["id"]
     kill_worker(env, stale, minutes_ago=60)
-    kill_worker(env, live, minutes_ago=2)
+    kill_worker(env, recent, minutes_ago=2)
     kill_worker(env, cancelling, minutes_ago=60)
     with env.sessions() as s:
-        r = s.get(Run, cancelling)
-        assert r is not None
-        r.status = "cancelling"
+        for rid, status in ((cancelling, "cancelling"), (finished, "finished")):
+            r = s.get(Run, rid)
+            assert r is not None
+            r.status = status
         s.commit()
-    got: list[int] = []
-    assert recover_runs(env.sessions, got.append) == sorted([stale, queued])
-    assert got == sorted([stale, queued])
+    assert recover(env.sessions) == [stale, recent, queued]
+    for rid in (stale, recent, queued):
+        assert c.get(f"/runs/{rid}").json()["status"] == "queued"
     assert c.get(f"/runs/{cancelling}").json()["status"] == "cancelled"
-    assert c.get(f"/runs/{live}").json()["status"] == "running"
+    assert c.get(f"/runs/{finished}").json()["status"] == "finished"
+    # a recovered run resumes after the games it saved
+    assert execute_run(recent, env.sessions, GamePool(), env.cfg) == "finished"
 
 
 def test_is_stale() -> None:

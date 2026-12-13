@@ -31,15 +31,14 @@ def test_deck_crud_and_versions(env: Env) -> None:
     r = c.patch(f"/decks/{deck['id']}", json={"name": "Renamed"})
     assert r.json()["name"] == "Renamed"
     assert [d["name"] for d in c.get("/decks").json()] == ["Renamed"]
-    # another user can't see it
-    other = env.sign_in("other@example.com", env.new_client())
-    assert other.get(f"/decks/{deck['id']}").status_code == 404
     assert c.delete(f"/decks/{deck['id']}").status_code == 204
     assert c.get("/decks").json() == []
 
 
-def test_decks_need_sign_in(env: Env) -> None:
-    assert env.client.post("/decks", json={"text": DECK_TEXT.format(i=1)}).status_code == 401
+def test_no_sign_in_needed(env: Env) -> None:
+    """The app has one local user: every request acts as it."""
+    assert env.client.post("/decks", json={"text": DECK_TEXT.format(i=1)}).status_code == 201
+    assert len(env.new_client().get("/decks").json()) == 1
 
 
 def test_validate_without_and_with_card_data(env: Env) -> None:
