@@ -138,7 +138,8 @@ jobs:
       - name: Start the app from the built folder and play games through it
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
-            dist/mtg-sim/python/python.exe -m app.bundle --window none > app.log 2>&1 &
+            # through the real launcher, as a user would start it (minus the window)
+            (cd dist/mtg-sim && cmd //c "MTG Sim (with log window).cmd" --window none < /dev/null > ../../app.log 2>&1 &)
           else
             dist/mtg-sim/mtg-sim --window none > app.log 2>&1 &
           fi
