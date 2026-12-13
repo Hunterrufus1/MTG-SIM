@@ -222,7 +222,7 @@ function DeckEditor({ id }: { id: string }) {
   }
 
   async function remove() {
-    if (!confirm("Delete this deck? This can't be undone.")) return;
+    if (!confirm("Delete this deck? Runs that used it keep their reports. This can't be undone.")) return;
     try {
       await api(`/decks/${id}`, { method: "DELETE" });
       router.push("/decks");
