@@ -1,45 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, ApiError, type User } from "@/lib/api";
-
-type Session = { user: User | null; loading: boolean; refresh: () => Promise<void> };
-const SessionContext = createContext<Session>({ user: null, loading: true, refresh: async () => {} });
-
-export function SessionProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
-  const refresh = useCallback(async () => {
-    try {
-      setUser(await api<User>("/auth/me"));
-    } catch {
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-  return <SessionContext.Provider value={{ user, loading, refresh }}>{children}</SessionContext.Provider>;
-}
-
-export const useSession = () => useContext(SessionContext);
-
-/** Shows children only when signed in; otherwise a prompt to sign in. */
-export function RequireUser({ children }: { children: ReactNode }) {
-  const { user, loading } = useSession();
-  if (loading) return <p className="text-muted">Loading…</p>;
-  if (!user)
-    return (
-      <Card>
-        <p className="mb-3">Sign in to save decks and start runs.</p>
-        <ButtonLink href="/signin">Sign in</ButtonLink>
-      </Card>
-    );
-  return <>{children}</>;
-}
+import { type ReactNode } from "react";
+import { ApiError } from "@/lib/api";
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <section className={`rounded-lg border border-line bg-surface p-4 sm:p-5 ${className}`}>{children}</section>;

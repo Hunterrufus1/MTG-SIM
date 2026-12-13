@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { links } from "@/lib/links";
 import { api } from "@/lib/api";
 import { Button, Card, ErrorNote } from "@/components/ui";
 
@@ -37,16 +38,9 @@ function outcome(g: GameSummary, names: Map<number, string>) {
   return `${names.get(g.winner_slot) ?? "?"} won${g.win_turn ? ` in round ${g.win_turn}` : ""}`;
 }
 
-/** The run's games, each linking to its play log. ``apiBase`` is `/runs/1` or `/share/TOKEN`. */
-export function GameList({
-  apiBase,
-  linkBase,
-  decks,
-}: {
-  apiBase: string;
-  linkBase: string;
-  decks: { slot: number; name: string }[];
-}) {
+/** The run's games, each linking to its replay. */
+export function GameList({ runId, decks }: { runId: number | string; decks: { slot: number; name: string }[] }) {
+  const apiBase = `/runs/${runId}`;
   const router = useRouter();
   const [games, setGames] = useState<GameSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -79,7 +73,7 @@ export function GameList({
         {games.map((g) => (
           <li key={g.index}>
             <Link
-              href={`${linkBase}/games/${g.index}/replay`}
+              href={links.replay(runId, g.index)}
               className="flex min-h-[44px] items-center justify-between gap-3 py-2 hover:bg-surface-2"
             >
               <span className="tabular text-ink-2">Game {g.index + 1}</span>
@@ -103,7 +97,7 @@ export function GameList({
           onSubmit={(e) => {
             e.preventDefault();
             const n = Number(jump);
-            if (Number.isInteger(n) && n >= 1) router.push(`${linkBase}/games/${n - 1}/replay`);
+            if (Number.isInteger(n) && n >= 1) router.push(links.replay(runId, n - 1));
           }}
         >
           <input
@@ -124,8 +118,10 @@ export function GameList({
 }
 
 /** One game's public play log, grouped by turn. */
-export function PlayLog({ apiPath, backHref }: { apiPath: string; backHref: string }) {
-  const replayHref = `${backHref}/games/${apiPath.split("/games/")[1]?.split("/")[0] ?? "0"}/replay`;
+export function PlayLog({ runId, index }: { runId: string; index: string }) {
+  const apiPath = `/runs/${runId}/games/${index}/log`;
+  const backHref = links.run(runId);
+  const replayHref = links.replay(runId, index);
   const [log, setLog] = useState<PlayLogData | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {

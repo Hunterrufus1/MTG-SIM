@@ -51,8 +51,13 @@ def main() -> int:
     rules = preset("standard", "4p" if len(decks) == 4 else "1v1").to_bridge()
     orders = seat_orders(len(decks), args.seeds).orders
     requests = [
-        {"game_id": f"{i:03d}", "decks": decks, "seat_order": orders[i], "rules": rules,
-         "seed": game_seed(args.run_seed, i)}
+        {
+            "game_id": f"{i:03d}",
+            "decks": decks,
+            "seat_order": orders[i],
+            "rules": rules,
+            "seed": game_seed(args.run_seed, i),
+        }
         for i in range(args.seeds)
     ]
     config = BridgeConfig.from_env()

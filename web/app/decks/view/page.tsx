@@ -1,7 +1,7 @@
 "use client";
 
-import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { api, type DeckSummary } from "@/lib/api";
 import {
   ARCHETYPES,
@@ -13,7 +13,7 @@ import {
   tagLabel,
   type DeckHints,
 } from "@/lib/archetypes";
-import { Button, Card, ErrorNote, Field, PageTitle, RequireUser } from "@/components/ui";
+import { Button, Card, ErrorNote, Field, PageTitle } from "@/components/ui";
 
 type Validation = { ok: boolean; errors: string[]; warnings: string[] };
 
@@ -343,11 +343,15 @@ function DeckEditor({ id }: { id: string }) {
   );
 }
 
+function Inner() {
+  const id = useSearchParams().get("id") ?? "";
+  return <DeckEditor key={id} id={id} />;
+}
+
 export default function DeckPage() {
-  const { id } = useParams<{ id: string }>();
   return (
-    <RequireUser>
-      <DeckEditor id={id} />
-    </RequireUser>
+    <Suspense>
+      <Inner />
+    </Suspense>
   );
 }

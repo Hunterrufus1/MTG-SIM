@@ -54,32 +54,35 @@ def test_engine_count_prefers_env_then_settings_page(tmp_path: Path) -> None:
 
 
 def test_local_runner_plays_leftover_then_new_runs_in_order(env: Env) -> None:
+    # The test database is one in-memory connection, so the API is only called while the runner is idle.
     c = env.sign_in()
     ids = [c.post("/decks", json={"text": DECK_TEXT.format(i=i)}).json()["id"] for i in range(4)]
     first = c.post("/runs", json={"deck_ids": ids, "game_count": 10}).json()["id"]
+    second = c.post("/runs", json={"deck_ids": ids, "game_count": 10}).json()["id"]
     with env.sessions() as s:  # left playing when the app closed
         r = s.get(Run, first)
         assert r is not None
         r.status = "running"
         s.commit()
     played: list[int] = []
-    done = threading.Event()
+    finished = threading.Semaphore(0)
 
     def execute(rid: int, sessions: Any, cfg: Any) -> str:
         played.append(rid)
         status = jobs.execute_run(rid, sessions, GamePool(), cfg)
-        if len(played) == 2:
-            done.set()
+        finished.release()
         return status
 
     runner = LocalRunner(env.sessions, env.cfg, execute)
-    assert runner.start() == [first]
-    second = c.post("/runs", json={"deck_ids": ids, "game_count": 10}).json()["id"]
-    runner.enqueue(second)
-    assert done.wait(10)
+    assert runner.start() == [first, second]
+    assert finished.acquire(timeout=10) and finished.acquire(timeout=10)
+    third = c.post("/runs", json={"deck_ids": ids, "game_count": 10}).json()["id"]
+    runner.enqueue(third)
+    assert finished.acquire(timeout=10)
     runner.stop()
-    assert played == [first, second]
-    assert [c.get(f"/runs/{i}").json()["status"] for i in (first, second)] == ["finished", "finished"]
+    assert played == [first, second, third]
+    statuses = [c.get(f"/runs/{i}").json()["status"] for i in (first, second, third)]
+    assert statuses == ["finished", "finished", "finished"]
 
 
 def test_closing_the_app_leaves_the_run_to_resume(env: Env) -> None:
@@ -194,3 +197,19 @@ def test_local_app_refuses_other_sites(local: TestClient) -> None:
     )
     assert r.status_code == 403
     assert local.get("/api/decks", headers={"host": "localhost:8765"}).status_code == 200
+
+
+def test_bundle_finds_its_pieces(tmp_path: Path) -> None:
+    from app.bundle import bundle_env, bundle_root
+
+    (tmp_path / "engine").mkdir()
+    (tmp_path / "engine" / "engine-bridge.jar").write_text("jar")
+    py = tmp_path / "python" / "bin" / "python3"
+    py.parent.mkdir(parents=True)
+    py.write_text("")
+    assert bundle_root(py) == tmp_path
+    assert bundle_root(tmp_path.parent / "elsewhere") is None
+    env = bundle_env(tmp_path)
+    assert env["MTGSIM_FORGE_ASSETS"] == str(tmp_path / "forge") and env["MTGSIM_WEB_DIR"] == str(
+        tmp_path / "web"
+    )

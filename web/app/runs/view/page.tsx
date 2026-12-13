@@ -1,13 +1,13 @@
 "use client";
 
-import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { planText } from "@/lib/archetypes";
 import { api, type Report, type Run } from "@/lib/api";
 import { ReportView } from "@/components/report";
-import { PushToggle } from "@/components/push";
 import { GameList } from "@/components/games";
-import { Button, ButtonLink, Card, ErrorNote, PageTitle, RequireUser, StatusBadge } from "@/components/ui";
+import { Button, ButtonLink, Card, ErrorNote, PageTitle, StatusBadge } from "@/components/ui";
+import { links } from "@/lib/links";
 
 const ACTIVE = new Set(["queued", "running", "cancelling"]);
 const CANCEL_WAIT_MS = 5000;
@@ -17,9 +17,8 @@ type Activity = { status: Run["status"]; playing: number; seconds_since_action: 
 function RunPage({ id }: { id: string }) {
   const [run, setRun] = useState<Run | null>(null);
   const [rep, setRep] = useState<Report | null>(null);
-  const [error, setError] = useState<unknown>(null); // from cancel or share
+  const [error, setError] = useState<unknown>(null); // from cancel
   const [pollError, setPollError] = useState<unknown>(null); // from loading; cleared by the next good poll
-  const [share, setShare] = useState<string | null>(null);
   const [cancelStep, setCancelStep] = useState<null | "checking" | { playing: number; ago: number }>(null);
 
   const load = useCallback(async () => {
@@ -73,16 +72,6 @@ function RunPage({ id }: { id: string }) {
       }
     } catch (e) {
       setCancelStep(null);
-      setError(e);
-    }
-  }
-
-  async function makeShare() {
-    try {
-      const s = await api<{ url: string }>(`/runs/${id}/share`, { method: "POST" });
-      setShare(s.url);
-      await navigator.clipboard?.writeText(s.url).catch(() => {});
-    } catch (e) {
       setError(e);
     }
   }
@@ -146,16 +135,17 @@ function RunPage({ id }: { id: string }) {
           >
             <div className="h-full bg-accent transition-all" style={{ width: `${100 * progress}%` }} />
           </div>
-          {run.notify && (
-            <p className="text-sm text-ink-2">You can close this page. We&apos;ll email you when the run finishes.</p>
-          )}
+          <p className="text-sm text-ink-2">
+            You can leave this page; the run keeps playing while the app is open.
+            {run.notify ? " You'll get a notification when it finishes." : ""} If you close the app, the run picks up
+            where it left off next time you open it.
+          </p>
           <div className="flex flex-wrap gap-3">
             {run.status !== "cancelling" && (
-              <ButtonLink href={`/runs/${run.id}/live`} variant="secondary">
+              <ButtonLink href={links.live(run.id)} variant="secondary">
                 {run.game_count === 1 ? "Watch the game" : "Watch a game live"}
               </ButtonLink>
             )}
-            <PushToggle />
             {run.status !== "cancelling" && cancelStep === null && (
               <Button variant="danger" onClick={cancel}>
                 Cancel run
@@ -190,26 +180,9 @@ function RunPage({ id }: { id: string }) {
       {run.status === "failed" && <ErrorNote error={run.error ?? "The run failed."} />}
       <ErrorNote error={error ?? pollError} />
 
-      {!ACTIVE.has(run.status) && (
-        <div className="flex flex-wrap items-center gap-3">
-          <Button variant="secondary" onClick={makeShare}>
-            Share read-only link
-          </Button>
-          {share && (
-            <input
-              readOnly
-              value={share}
-              aria-label="Share link"
-              className="w-full sm:w-96"
-              onFocus={(e) => e.target.select()}
-            />
-          )}
-        </div>
-      )}
-
       {rep && <ReportView rep={rep} />}
 
-      {done > 0 && <GameList apiBase={`/runs/${id}`} linkBase={`/runs/${id}`} decks={run.decks} />}
+      {done > 0 && <GameList runId={id} decks={run.decks} />}
 
       <p className="text-xs text-muted">
         Seed {run.seed} · AI {run.ai_version}
@@ -221,11 +194,15 @@ function RunPage({ id }: { id: string }) {
   );
 }
 
+function Inner() {
+  const id = useSearchParams().get("id") ?? "";
+  return <RunPage key={id} id={id} />;
+}
+
 export default function Page() {
-  const { id } = useParams<{ id: string }>();
   return (
-    <RequireUser>
-      <RunPage id={id} />
-    </RequireUser>
+    <Suspense>
+      <Inner />
+    </Suspense>
   );
 }

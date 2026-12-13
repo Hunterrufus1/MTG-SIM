@@ -1,0 +1,185 @@
+name: App downloads
+
+# Builds the downloadable app for Windows and Linux, starts each one and plays real games through it.
+# A tag like v0.1.0 also publishes the two archives on a GitHub Release.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - packaging/**
+      - backend/app/**
+      - backend/pyproject.toml
+      - web/**
+      - engine-bridge/**
+      - forge/**
+      - scripts/api_smoke.py
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Cache Maven repository and Forge build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            .forge
+          key: forge-${{ hashFiles('forge/FORGE_COMMIT', 'forge/patches/*.patch', 'scripts/build-forge.sh') }}
+      - name: Build Forge (pinned + patches)
+        run: |
+          if [ ! -f ~/.m2/repository/forge/forge-gui-desktop/2.0.17-SNAPSHOT/forge-gui-desktop-2.0.17-SNAPSHOT.jar ]; then
+            scripts/build-forge.sh
+          fi
+      - name: Build the bridge
+        working-directory: engine-bridge
+        run: mvn -B -q -DskipTests package
+      - run: |
+          mkdir engine
+          cp engine-bridge/target/engine-bridge.jar engine/
+          tar czf engine/forge-res.tgz -C .forge/forge-gui res
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine
+          path: engine
+          retention-days: 3
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: web/out
+          retention-days: 3
+
+  package:
+    needs: [engine, web]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      MTGSIM_HOME: ${{ github.workspace }}/smoke-home
+      MTGSIM_BRIDGES: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine
+          path: engine
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: web-out
+      - run: tar xzf engine/forge-res.tgz -C engine
+      - name: Java runtime to bundle
+        id: jre
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          java-package: jre
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+      - name: Standalone Python to bundle
+        id: py
+        run: |
+          uv python install 3.12 --install-dir "$RUNNER_TEMP/standalone"
+          exe="$(uv python find 3.12 --managed-python --no-project)"
+          echo "exe: $exe"
+          dir="$(python -c "import pathlib,sys; p=pathlib.Path(sys.argv[1]).resolve(); print(p.parent if p.parent.name != 'bin' else p.parent.parent)" "$exe")"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+        env:
+          UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/standalone
+      - name: Version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; else v="0.0.0-ci.${GITHUB_SHA::7}"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Build the app
+        run: >
+          python packaging/build.py
+          --python "${{ steps.py.outputs.dir }}"
+          --java "${{ steps.jre.outputs.path }}"
+          --jar engine/engine-bridge.jar
+          --forge-res engine/res
+          --web web-out
+          --version "${{ steps.version.outputs.version }}"
+          --out dist
+      - name: Start the app from the built folder and play games through it
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            dist/mtg-sim/python/python.exe -m app.bundle --window none > app.log 2>&1 &
+          else
+            dist/mtg-sim/mtg-sim --window none > app.log 2>&1 &
+          fi
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8765/api/health && break; sleep 2; done
+          curl -sf http://127.0.0.1:8765/ | grep -q "Simulate your Commander pod"
+          pip install httpx
+          python scripts/api_smoke.py --app http://127.0.0.1:8765 --games 10 --timeout 1800 | tee smoke.txt
+          echo "RUN_ID=$(tail -1 smoke.txt)" >> "$GITHUB_ENV"
+      - name: Browser smoke test (desktop and 375 px)
+        if: runner.os == 'Linux'
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          node e2e/smoke.mjs --base http://127.0.0.1:8765 --report "$RUN_ID"
+      - name: Close the app
+        if: always()
+        run: |
+          curl -s -X POST http://127.0.0.1:8765/api/app/quit || true
+          sleep 5
+          cat app.log || true
+          cat "$MTGSIM_HOME/logs/app.log" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ runner.os }}
+          path: dist/mtg-sim-*
+          retention-days: 7
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: app-*
+          merge-multiple: true
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

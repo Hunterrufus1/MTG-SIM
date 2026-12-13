@@ -1,28 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { api } from "@/lib/api";
-import { useSession } from "./ui";
 
 const links = [
   { href: "/decks", label: "Decks" },
   { href: "/runs/new", label: "New run" },
   { href: "/runs", label: "My runs" },
+  { href: "/settings", label: "Settings" },
 ];
 
 export function Nav() {
-  const { user, refresh } = useSession();
   const path = usePathname();
-  const router = useRouter();
   const [open, setOpen] = useState(false);
-
-  async function signOut() {
-    await api("/auth/logout", { method: "POST" });
-    await refresh();
-    router.push("/");
-  }
 
   return (
     <nav className="border-b border-line bg-surface">
@@ -51,15 +42,6 @@ export function Nav() {
               {l.label}
             </Link>
           ))}
-          {user ? (
-            <button onClick={signOut} className="py-2 text-left text-sm text-ink-2 hover:text-ink">
-              Sign out
-            </button>
-          ) : (
-            <Link href="/signin" className="py-2 text-sm text-ink-2 hover:text-ink">
-              Sign in
-            </Link>
-          )}
         </div>
       </div>
     </nav>

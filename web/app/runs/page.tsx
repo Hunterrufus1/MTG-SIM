@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { links } from "@/lib/links";
 import { api, type Run } from "@/lib/api";
-import { Button, ButtonLink, Card, ErrorNote, PageTitle, RequireUser, StatusBadge } from "@/components/ui";
+import { Button, ButtonLink, Card, ErrorNote, PageTitle, StatusBadge } from "@/components/ui";
 
 function RunList() {
   const [runs, setRuns] = useState<Run[] | null>(null);
@@ -54,7 +55,7 @@ function RunList() {
         {runs.map((r) => (
           <li key={r.id} className="flex items-center gap-2">
             <Link
-              href={`/runs/${r.id}`}
+              href={links.run(r.id)}
               className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 py-3 hover:bg-surface-2"
             >
               <span className="min-w-0">
@@ -90,9 +91,7 @@ export default function RunsPage() {
   return (
     <>
       <PageTitle>My runs</PageTitle>
-      <RequireUser>
-        <RunList />
-      </RequireUser>
+      <RunList />
     </>
   );
 }

@@ -13,3 +13,5 @@ backend/.venv/
 *.egg-info/
 .env
 dump.rdb
+dist/
+web/out/

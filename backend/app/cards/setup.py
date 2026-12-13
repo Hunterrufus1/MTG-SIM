@@ -108,13 +108,13 @@ class CardSync:
                 log.info("synced %s renamed-printing names", a)
             except Exception as e:  # the cards themselves are in; only renamed printings won't resolve
                 log.exception("renamed printings sync failed")
-                self.error = f"Renamed printings (Secret Lair names) couldn't be downloaded: {e}"
+                self.error = f"Renamed printings (Secret Lair names) couldn't be downloaded ({e})."
             finally:
                 artwork.unlink(missing_ok=True)
             self.finished_at = utcnow().isoformat()
         except Exception as e:
             log.exception("card sync failed")
-            self.error = f"The card list couldn't be downloaded from Scryfall: {e}"
+            self.error = f"The card list couldn't be downloaded from Scryfall ({e})."
         finally:
             self.step = None
             if self.on_done:
