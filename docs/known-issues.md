@@ -237,6 +237,12 @@ Found 2026-12-13. Forge reports a transforming or modal double-faced card by its
 
 ## Fixed
 
+### KI-F23 · Release · a release tagged with a capital V got no downloads
+Found 2026-12-14 by John: release `V0.1` had only GitHub's source zips. The "App downloads" workflow
+ran only for tags starting with a lower-case `v`. It now takes `V` too, and can be run by hand with a
+release's tag to attach the downloads to a release that has none (`docs/releases.md`). The update
+banner also reads `V` versions.
+
 ### KI-F22 · Engine · runs with two-faced cards failed, and one dead engine failed the whole run
 Found 2026-12-13 by John on Windows: most 4-player runs failed and the rest were slow, and stopping a run
 said 33 games were being played with 5 engines set. His logs showed four causes, all fixed:

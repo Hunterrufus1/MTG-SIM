@@ -4,7 +4,7 @@ name: App downloads
 # and plays real games through it. A tag like v0.1.0 also publishes both on a GitHub Release.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "V*"]  # v0.1.0, or V0.1 typed on the release page
   pull_request:
     paths:
       - packaging/**
@@ -16,6 +16,11 @@ on:
       - scripts/api_smoke.py
       - .github/workflows/release.yml
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Attach the downloads to this existing release tag (e.g. v0.1.0); empty builds a test copy"
+        required: false
+        default: ""
 
 jobs:
   engine:
@@ -123,8 +128,12 @@ jobs:
       - name: Version
         id: version
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; else v="0.0.0-ci.${GITHUB_SHA::7}"; fi
+          if [[ -n "$TAG" ]]; then v="${TAG#[vV]}"
+          elif [[ "$GITHUB_REF" == refs/tags/[vV]* ]]; then v="${GITHUB_REF#refs/tags/?}"
+          else v="0.0.0-ci.${GITHUB_SHA::7}"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ inputs.tag }}
       - name: Build the app folder
         run: >
           pip install pillow &&
@@ -195,7 +204,7 @@ jobs:
           retention-days: 7
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V') || inputs.tag != ''
     needs: package
     runs-on: ubuntu-latest
     permissions:
@@ -209,4 +218,5 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
+          tag_name: ${{ inputs.tag || github.ref_name }}
           generate_release_notes: true
