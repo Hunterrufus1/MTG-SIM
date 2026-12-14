@@ -51,12 +51,16 @@ Linux: `mtgsim.db`, `storage/` (game logs), `logs/app.log` and `settings.json` (
 ## Making a release
 
 1. Make sure CI and the "App downloads" workflow pass on `main`.
-2. On GitHub: Releases → Draft a new release → tag `v0.1.0` (any `v*` tag) on `main` → Publish. Or push
-   the tag with git.
+2. On GitHub: Releases → Draft a new release → tag `v0.1.0` (any `v*` or `V*` tag) on `main` → Publish. Or
+   push the tag with git.
 3. The "App downloads" workflow builds the installer and the AppImage, installs or starts each one and plays
    10 games through it, and attaches both to the release. Downloads need the repository to be public.
 
 The app's version comes from the tag, and the app shows a banner when a newer release is out.
+
+If a release has no downloads (its tag didn't start with v, or the build failed), run the workflow by hand:
+Actions → App downloads → Run workflow on `main`, with the release's tag in "tag". It builds, tests and
+attaches the downloads to that release.
 
 ## Capacity
 

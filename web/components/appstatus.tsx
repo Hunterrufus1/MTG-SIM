@@ -12,7 +12,7 @@ const ACTIVE = new Set(["queued", "running", "cancelling"]);
 export function newer(latest: string, current: string): boolean {
   const parts = (v: string) =>
     v
-      .replace(/^v/, "")
+      .replace(/^[vV]/, "")
       .split("-")[0]
       .split(".")
       .map((x) => Number(x) || 0);
