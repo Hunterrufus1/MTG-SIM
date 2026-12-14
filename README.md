@@ -15,14 +15,6 @@ Closing the window stops the app. Runs that were playing pick up where they left
 
 How many games play at once is on the Settings page. Each one needs about 1.5 to 2 GB of memory; the app suggests a number for your computer.
 
-## Command line
-
-```bash
-mtgsim run --decks data/decks/elves.txt data/decks/wizards.txt data/decks/dragons.txt data/decks/deathtoll.txt \
-  --games 100 --rules standard --seed 2026
-```
-
-Building from source, tests and conventions are in [CLAUDE.md](CLAUDE.md). Forge internals we rely on are in [docs/forge-notes.md](docs/forge-notes.md).
 
 ## Licence
 
