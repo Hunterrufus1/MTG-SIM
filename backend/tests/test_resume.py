@@ -47,7 +47,7 @@ def test_resume_plays_only_the_missing_games(env: Env) -> None:
     run = start(c, ids, games=10, seed=5).json()
     # the "crash" is caught by the job and marks the run failed; turn it back into a dead worker's run
     assert execute_run(run["id"], env.sessions, CrashingPool(4), env.cfg) == "failed"
-    kill_worker(env, run["id"], minutes_ago=30)
+    kill_worker(env, run["id"], minutes_ago=60)
     with env.sessions() as s:
         assert s.scalar(select(func.count()).select_from(Game).where(Game.run_id == run["id"])) == 4
 

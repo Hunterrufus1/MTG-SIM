@@ -36,6 +36,9 @@ import forge.util.MyRandom;
 
 /** Sets up and plays one AI-only Commander game from a run_game request. */
 public final class GameRunner {
+    /** The wall-clock limits are this many times the CPU-time limits (see CpuClock). */
+    static final int WALL_BACKSTOP = 3;
+
     private static final ObjectMapper JSON = new ObjectMapper();
 
     /** One game thread, reused, so a hung game can be detected and the bridge restarted. */
@@ -125,7 +128,7 @@ public final class GameRunner {
         // The game thread owns the random stream; seed it there before anything draws from it.
         Future<ObjectNode> f = gameThread.submit(() -> play(req, events));
         try {
-            return f.get(req.rules.maxSeconds + 30L, TimeUnit.SECONDS);
+            return f.get((long) WALL_BACKSTOP * req.rules.maxSeconds + 30L, TimeUnit.SECONDS);
         } catch (TimeoutException e) {
             // play() enforces max_seconds itself; reaching here means the game thread is stuck.
             f.cancel(true);
@@ -237,19 +240,31 @@ public final class GameRunner {
         runner.start();
         // Wait for the game, checking once a second that the current turn hasn't stalled. A stuck game
         // (an AI loop or a Forge hang) is stopped after max_turn_seconds instead of max_seconds.
-        long deadline = start + TimeUnit.SECONDS.toNanos(req.rules.maxSeconds);
+        // Both limits count the engine's CPU time (CpuClock), so a busy computer running many engines doesn't
+        // stop games that are only slow on the clock. A game that uses no CPU at all (a deadlock) is still
+        // stopped by the wall clock at WALL_BACKSTOP times the limit.
+        long startCpu = CpuClock.nanos();
+        long cpuLimit = TimeUnit.SECONDS.toNanos(req.rules.maxSeconds);
+        long deadline = start + WALL_BACKSTOP * cpuLimit;
         String stopDetail = null;
         while (runner.isAlive()) {
             long left = deadline - System.nanoTime();
             if (left <= 0) {
-                stopDetail = "the game ran longer than " + req.rules.maxSeconds + " s";
+                stopDetail = "the game ran longer than " + WALL_BACKSTOP * req.rules.maxSeconds + " s";
                 break;
             }
             runner.join(Math.max(1, Math.min(1000, TimeUnit.NANOSECONDS.toMillis(left))));
-            if (runner.isAlive() && req.rules.maxTurnSeconds > 0
-                    && logger.secondsIntoTurn() > req.rules.maxTurnSeconds) {
+            if (!runner.isAlive()) {
+                break;
+            }
+            if (CpuClock.nanos() - startCpu > cpuLimit) {
+                stopDetail = "the game used more than " + req.rules.maxSeconds + " s of CPU time";
+                break;
+            }
+            if (req.rules.maxTurnSeconds > 0 && (logger.cpuSecondsIntoTurn() > req.rules.maxTurnSeconds
+                    || logger.secondsIntoTurn() > WALL_BACKSTOP * req.rules.maxTurnSeconds)) {
                 stopDetail = "round " + logger.round() + " made no progress for " + req.rules.maxTurnSeconds
-                        + " s (stuck turn)";
+                        + " s of CPU time (stuck turn)";
                 break;
             }
         }

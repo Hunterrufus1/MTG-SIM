@@ -22,7 +22,8 @@ from app.runs.batch import GameRecord, run_batch, uses_flat_mc
 from app.runs.rules import Rules
 from app.runs.store import run_decks, save_final_stats, save_game
 
-STALE_AFTER = timedelta(minutes=15)  # a game takes at most max_seconds (10 min) plus saving
+# a game takes at most the bridge's wall-clock backstop (3 x max_seconds, 30 min) plus saving
+STALE_AFTER = timedelta(minutes=35)
 
 
 def _aware(dt: datetime) -> datetime:

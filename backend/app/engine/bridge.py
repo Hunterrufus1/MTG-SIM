@@ -66,14 +66,17 @@ def stderr_tail(path: Path | None, lines: int = 5, limit: int = 600) -> str:
 
 
 DEFAULT_MAX_SECONDS = 600  # RulesConfig.maxSeconds in the bridge
+# The bridge counts max_seconds in CPU time and stops a game by the wall clock at this many times it
+# (GameRunner.WALL_BACKSTOP), so a busy computer doesn't turn slow games into draws.
+WALL_BACKSTOP = 3
 STOPPED = "stopped"  # the start of the error for a game killed because its run was cancelled
-WATCHDOG_GRACE_S = 90  # on top of max_seconds: the bridge's own 30 s guard, plus a minute to spare
+WATCHDOG_GRACE_S = 90  # on top of the bridge's wall-clock limit: its own 30 s guard, plus a minute to spare
 
 
 def game_deadline(request: Json) -> float:
     """How long a run_game request may take before the client gives up on the JVM."""
     rules = request.get("rules") or {}
-    return float(rules.get("max_seconds") or DEFAULT_MAX_SECONDS) + WATCHDOG_GRACE_S
+    return WALL_BACKSTOP * float(rules.get("max_seconds") or DEFAULT_MAX_SECONDS) + WATCHDOG_GRACE_S
 
 
 def no_window_flags() -> int:
