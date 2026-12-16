@@ -1,4 +1,4 @@
-From 7db0b36eb124861c118fdb6871f50b9f536ad8b3 Mon Sep 17 00:00:00 2001
+From a9181b45ed2a10f24121ca6da3afe303ce385dca Mon Sep 17 00:00:00 2001
 From: mtg-sim <build@mtg-sim>
 Date: Wed, 16 Dec 2026 05:55:01 +0000
 Subject: [PATCH] mtg-sim: land-enters-tapped answers cached per land choice;
