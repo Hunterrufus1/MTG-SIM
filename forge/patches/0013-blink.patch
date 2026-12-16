@@ -1,0 +1,103 @@
+From 9861bf95eb677d404728fffe3dffa951acc5c1e3 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Wed, 16 Dec 2026 03:37:37 +0000
+Subject: [PATCH] mtg-sim: blink - a commander waiting in exile for its return
+ stays there; BlinkMe cards are blinked first
+
+---
+ .../java/forge/ai/PlayerControllerAi.java     | 31 +++++++++++++++++++
+ .../java/forge/ai/ability/ChangeZoneAi.java   |  8 +++--
+ .../forge/game/trigger/TriggerHandler.java    |  5 +++
+ 3 files changed, 42 insertions(+), 2 deletions(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/PlayerControllerAi.java b/forge-ai/src/main/java/forge/ai/PlayerControllerAi.java
+index d26bce86..0d14b9a7 100644
+--- a/forge-ai/src/main/java/forge/ai/PlayerControllerAi.java
++++ b/forge-ai/src/main/java/forge/ai/PlayerControllerAi.java
+@@ -478,9 +478,40 @@ public class PlayerControllerAi extends PlayerController {
+ 
+     @Override
+     public boolean confirmAction(SpellAbility sa, PlayerActionConfirmMode mode, String message, List<String> options, Card cardToShow, Map<String, Object> params) {
++        if (mode == PlayerActionConfirmMode.ChangeZoneToAltDestination && sa != null
++                && willReturnFromExile(sa.getHostCard())) {
++            // CR 903.9a: a blinked commander waiting in exile for "return it at the next end step" comes back for
++            // free; putting it in the command zone would cost a recast and commander tax.
++            return false;
++        }
+         return getAi().confirmAction(sa, mode, message, params);
+     }
+ 
++    /** Whether a delayed trigger will put this card, now in exile, onto the battlefield (a blink that returns later). */
++    static boolean willReturnFromExile(Card c) {
++        if (c == null || !c.isInZone(ZoneType.Exile)) {
++            return false;
++        }
++        for (forge.game.trigger.Trigger t : c.getGame().getTriggerHandler().getDelayedTriggers()) {
++            boolean remembers = false;
++            for (Object o : t.getTriggerRemembered()) {
++                if (o instanceof Card r && r.getId() == c.getId()) {
++                    remembers = true;
++                    break;
++                }
++            }
++            if (!remembers) {
++                continue;
++            }
++            for (SpellAbility sa = t.ensureAbility(); sa != null; sa = sa.getSubAbility()) {
++                if (sa.getApi() == forge.game.ability.ApiType.ChangeZone && "Battlefield".equals(sa.getParam("Destination"))) {
++                    return true;
++                }
++            }
++        }
++        return false;
++    }
++
+     @Override
+     public boolean confirmBidAction(SpellAbility sa, PlayerActionConfirmMode mode, String string,
+             int bid, Player winner) {
+diff --git a/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java b/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
+index 034bf5ff..bedeee38 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
+@@ -1114,16 +1114,20 @@ public class ChangeZoneAi extends SpellAbilityAi {
+                 }
+                 // blink logic: get my own permanents back or blink permanents with ETB effects
+                 if (blink) {
+-                    CardCollection blinkTargets = CardLists.filter(list, c -> !c.isToken() && c.getOwner().equals(ai) && (c.getController().isOpponentOf(ai) || hasEnabledEtbTrigger(ai, c)));
++                    // a card its deck marks BlinkMe (its owner's hint) is worth blinking even when Forge sees no ETB trigger
++                    CardCollection blinkTargets = CardLists.filter(list, c -> !c.isToken() && c.getOwner().equals(ai) && (c.getController().isOpponentOf(ai) || hasEnabledEtbTrigger(ai, c) || c.hasSVar("BlinkMe")));
+                     if (!blinkTargets.isEmpty()) {
+                         CardCollection opponentBlinkTargets = CardLists.filterControlledBy(blinkTargets, ai.getOpponents());
++                        CardCollection markedBlinkTargets = CardLists.filter(blinkTargets, c -> c.hasSVar("BlinkMe") && c.getController().equals(ai));
+                         // prefer post-combat unless targeting opponent's stuff or part of another ability
+                         if (immediately || sa.getParent() != null || sa.isTrigger() || !opponentBlinkTargets.isEmpty() || !game.getPhaseHandler().getPhase().isBefore(PhaseType.MAIN2)) {
+                             while (!blinkTargets.isEmpty() && sa.canAddMoreTarget()) {
+                                 Card choice;
+                                 // first prefer targeting opponents stuff
+                                 if (opponentBlinkTargets.isEmpty()) {
+-                                    choice = ComputerUtilCard.getBestAI(blinkTargets);
++                                    // the cards the deck wants blinked first, then the best of the rest
++                                    choice = ComputerUtilCard.getBestAI(markedBlinkTargets.isEmpty() ? blinkTargets : markedBlinkTargets);
++                                    markedBlinkTargets.remove(choice);
+                                 } else {
+                                     choice = ComputerUtilCard.getBestAI(opponentBlinkTargets);
+                                     opponentBlinkTargets.remove(choice);
+diff --git a/forge-game/src/main/java/forge/game/trigger/TriggerHandler.java b/forge-game/src/main/java/forge/game/trigger/TriggerHandler.java
+index 24a1c2da..26ad10a1 100644
+--- a/forge-game/src/main/java/forge/game/trigger/TriggerHandler.java
++++ b/forge-game/src/main/java/forge/game/trigger/TriggerHandler.java
+@@ -59,6 +59,11 @@ public class TriggerHandler {
+         delayedTriggers.add(trig);
+     }
+ 
++    /** The delayed triggers waiting to fire (read only), e.g. "return it at the beginning of the next end step". */
++    public final List<Trigger> getDelayedTriggers() {
++        return Collections.unmodifiableList(delayedTriggers);
++    }
++
+     public final void clearDelayedTrigger() {
+         delayedTriggers.clear();
+     }
+-- 
+2.43.0
+
