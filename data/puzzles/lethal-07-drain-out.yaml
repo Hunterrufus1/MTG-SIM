@@ -1,0 +1,20 @@
+id: lethal-07-drain-out
+category: lethal
+description: In a three-player game the player on our left is at 3. Viscera Seer sacrifices the Bears and the Cutthroat, and each death drains every opponent for 1.
+players: 3
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Viscera Seer;Swamp;Zulaport Cutthroat;Grizzly Bears;Grizzly Bears
+  p0library=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp
+  p1life=3
+  p1battlefield=Forest;Craw Wurm;Craw Wurm;Craw Wurm;Craw Wurm
+  p1library=Forest;Forest;Forest;Forest;Forest;Forest
+  p2life=40
+  p2battlefield=Plains;Serra Angel;Serra Angel
+  p2library=Plains;Plains;Plains;Plains;Plains;Plains
+accept:
+  - eliminated: [1]

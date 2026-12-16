@@ -495,6 +495,33 @@ class EngineTest {
                 "Mountain;Mountain;Mountain;Mountain"));
     }
 
+    @Test
+    void sacrificesToFinishAnOpponent() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // data/puzzles/lethal-06: the Wurms stop every attack, Goblin Bombardment throws five Goblins at 5 life
+        for (boolean finish : new boolean[] {false, true}) {
+            PuzzleRunner.Request req = new PuzzleRunner.Request();
+            req.puzzleId = "sacrifice";
+            req.rules.aiSacrificeFinish = finish;
+            req.state = List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=5",
+                    "p0battlefield=Goblin Bombardment;Mountain;Raging Goblin;Raging Goblin;Raging Goblin;Raging Goblin;Raging Goblin",
+                    "p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain",
+                    "p1battlefield=Forest;Craw Wurm;Craw Wurm;Craw Wurm;Craw Wurm;Craw Wurm;Craw Wurm",
+                    "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+            ObjectNode r = new PuzzleRunner().run(req, e -> { });
+            assertEquals(finish, r.get("players").get(1).get("lost").asBoolean(), "sacrifice finish " + finish + ": " + r);
+        }
+        // three Goblins are not enough for 5 life: nothing is thrown away
+        PuzzleRunner.Request few = new PuzzleRunner.Request();
+        few.puzzleId = "sacrifice";
+        few.state = List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=5",
+                "p0battlefield=Goblin Bombardment;Mountain;Raging Goblin;Raging Goblin;Raging Goblin",
+                "p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain",
+                "p1battlefield=Forest;Craw Wurm;Craw Wurm;Craw Wurm", "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+        ObjectNode r = new PuzzleRunner().run(few, e -> { });
+        assertEquals(5, r.get("players").get(1).get("life").asInt(), r.toString());
+    }
+
     static ObjectNode lastStats(List<ObjectNode> events, String card) {
         ObjectNode last = null;
         for (ObjectNode e : events) {

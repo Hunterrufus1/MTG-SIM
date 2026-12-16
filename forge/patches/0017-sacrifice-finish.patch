@@ -1,0 +1,229 @@
+From dd4627e35af6321d9630824fd1edbdfe4830b7be Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Wed, 16 Dec 2026 08:32:33 +0000
+Subject: [PATCH] mtg-sim: sacrifice outlets finish an opponent
+
+---
+ .../src/main/java/forge/ai/AiController.java  |   6 +
+ forge-ai/src/main/java/forge/ai/AiProps.java  |   2 +
+ .../src/main/java/forge/ai/SacrificeKill.java | 178 ++++++++++++++++++
+ 3 files changed, 186 insertions(+)
+ create mode 100644 forge-ai/src/main/java/forge/ai/SacrificeKill.java
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
+index 6515e359..a528f4b7 100644
+--- a/forge-ai/src/main/java/forge/ai/AiController.java
++++ b/forge-ai/src/main/java/forge/ai/AiController.java
+@@ -2368,6 +2368,12 @@ public class AiController {
+             return hexmage;
+         }
+ 
++        // mtg-sim: a sacrifice outlet that finishes an opponent (see SacrificeKill)
++        final SpellAbility sacKill = SacrificeKill.next(player, saList);
++        if (sacKill != null && !hasFailedToCast(sacKill)) {
++            return sacKill;
++        }
++
+         // Let a dying blocker cash in a useful ability before candidate pruning or FlatMC can pass priority.
+         final SpellAbility postBlockValue = choosePostBlockValueAbility(saList);
+         if (postBlockValue != null) {
+diff --git a/forge-ai/src/main/java/forge/ai/AiProps.java b/forge-ai/src/main/java/forge/ai/AiProps.java
+index 78d4f80c..a3feb13b 100644
+--- a/forge-ai/src/main/java/forge/ai/AiProps.java
++++ b/forge-ai/src/main/java/forge/ai/AiProps.java
+@@ -197,6 +197,8 @@ public enum AiProps {
+     STORM_PLAN("off"),
+     /** mtg-sim: creatures, artifacts and enchantments marked AI:RemoveDeck:All are cast like other cards. */
+     FLAGGED_PERMANENTS("false"),
++    /** mtg-sim: sacrifice creatures to an outlet when the damage and death drains kill an opponent (see {@link SacrificeKill}). */
++    SACRIFICE_FINISH("false"),
+     /** mtg-sim: add up every opponent's next attack before the AI's next turn (see ComputerUtil.predictNextCombatsRemainingLife). */
+     CRACK_BACK("false"),
+     /** Mulligan and bottom cards by the deck plan (see OpeningHand); also part of maximum strength. */
+diff --git a/forge-ai/src/main/java/forge/ai/SacrificeKill.java b/forge-ai/src/main/java/forge/ai/SacrificeKill.java
+new file mode 100644
+index 00000000..96c70b7b
+--- /dev/null
++++ b/forge-ai/src/main/java/forge/ai/SacrificeKill.java
+@@ -0,0 +1,178 @@
++package forge.ai;
++
++import java.util.List;
++import java.util.Locale;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++import forge.game.Game;
++import forge.game.ability.ApiType;
++import forge.game.card.Card;
++import forge.game.card.CardCollection;
++import forge.game.cost.Cost;
++import forge.game.cost.CostPart;
++import forge.game.cost.CostSacrifice;
++import forge.game.player.Player;
++import forge.game.spellability.SpellAbility;
++import forge.game.zone.ZoneType;
++
++/**
++ * mtg-sim: a sacrifice outlet that finishes an opponent. Forge's AI only sacrifices a creature to a cost when the card
++ * script names a preference or the creature is marked {@code SacMe}, so with Goblin Bombardment and five Goblins it
++ * never threw them at an opponent on 5 life, and with Viscera Seer and Zulaport Cutthroat it never drained one out.
++ * With {@link AiProps#SACRIFICE_FINISH} on, when every creature it can sacrifice, times the damage the outlet deals
++ * plus the life each death drains, adds up to an opponent's life, the AI sacrifices them one by one at that opponent:
++ * plain creatures first, the creatures that drain on death last.
++ */
++public final class SacrificeKill {
++    private SacrificeKill() {
++    }
++
++    /** "each opponent loses 2 life", "target player loses 1 life", in a card's death trigger. */
++    private static final Pattern DRAIN = Pattern.compile(
++            "dies, (?:each opponent|target player|target opponent) loses (\\d+|one|two|three) life");
++
++    public static boolean enabled(final Player ai) {
++        return AiProfileUtil.getBoolProperty(ai, AiProps.SACRIFICE_FINISH);
++    }
++
++    /** The outlet ability to activate now, its target set, or null when no sacrifice line kills an opponent. */
++    public static SpellAbility next(final Player ai, final List<SpellAbility> plays) {
++        final Game game = ai.getGame();
++        if (!enabled(ai) || !game.getStack().isEmpty()) {
++            return null;
++        }
++        final CardCollection creatures = new CardCollection(ai.getCreaturesInPlay());
++        int drainPerDeath = 0;
++        for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
++            drainPerDeath += drain(c);
++        }
++        Player target = null;
++        for (final Player opp : ai.getOpponents()) {
++            if (opp.canLoseLife() && !opp.cantLoseForZeroOrLessLife() && opp.getLife() > 0
++                    && (target == null || opp.getLife() < target.getLife())) {
++                target = opp;
++            }
++        }
++        if (target == null || creatures.isEmpty()) {
++            return null;
++        }
++        for (final SpellAbility sa : plays) {
++            final Card host = sa.getHostCard();
++            if (host == null || !host.isInPlay() || host.getController() != ai || sa.isSpell() || sa.isManaAbility()) {
++                continue;
++            }
++            final CostSacrifice sac = creatureSacrifice(sa.getPayCosts());
++            if (sac == null || sa.getPayCosts().getTotalMana().getCMC() > 0) {
++                continue;
++            }
++            final int damage = damageTo(sa, target);
++            if (damage <= 0 && drainPerDeath <= 0) {
++                continue;
++            }
++            int fodder = 0;
++            if (sac.payCostFromSource()) {
++                fodder = host.isCreature() ? 1 : 0;
++            } else {
++                final boolean other = sac.getType().contains("Other");
++                for (final Card c : creatures) {
++                    if (!(other && c == host) && c.canBeSacrificedBy(sa, false)) {
++                        fodder++;
++                    }
++                }
++            }
++            if ((long) fodder * (damage + drainPerDeath) < target.getLife()) {
++                continue;
++            }
++            sa.setActivatingPlayer(ai);
++            if (sa.usesTargeting()) {
++                sa.resetTargets();
++                if (damage <= 0 || !sa.canTarget(target)) {
++                    continue;
++                }
++                sa.getTargets().add(target);
++            }
++            try {
++                if (!sa.canPlay() || !ComputerUtilCost.canPayCost(sa, ai, false)) {
++                    sa.resetTargets();
++                    continue;
++                }
++            } catch (final RuntimeException e) {
++                sa.resetTargets();
++                continue;
++            }
++            // the cost payment gives up a SacMe creature first: plain creatures go before the ones that drain on death
++            for (final Card c : creatures) {
++                if (c != host && drain(c) == 0 && !c.hasSVar("SacMe")) {
++                    c.setSVar("SacMe", "6");
++                }
++            }
++            return sa;
++        }
++        return null;
++    }
++
++    /** The cost part that sacrifices a creature (or the outlet itself, a creature), or null. */
++    static CostSacrifice creatureSacrifice(final Cost cost) {
++        if (cost == null) {
++            return null;
++        }
++        for (final CostPart part : cost.getCostParts()) {
++            if (part instanceof CostSacrifice cs) {
++                final String type = cs.getType();
++                if (type != null && (type.startsWith("Creature") || cs.payCostFromSource())) {
++                    return cs;
++                }
++            }
++        }
++        return null;
++    }
++
++    /** Damage or life loss the ability's own effect deals to the player, 0 if none. */
++    static int damageTo(final SpellAbility sa, final Player p) {
++        for (SpellAbility a = sa; a != null; a = a.getSubAbility()) {
++            final String amount = a.getApi() == ApiType.DealDamage ? a.getParam("NumDmg")
++                    : a.getApi() == ApiType.LoseLife ? a.getParam("LifeAmount") : null;
++            if (amount == null) {
++                continue;
++            }
++            if (a.usesTargeting() && !a.canTarget(p)) {
++                continue;
++            }
++            try {
++                return Integer.parseInt(amount.trim());
++            } catch (final NumberFormatException e) {
++                return 0;
++            }
++        }
++        return 0;
++    }
++
++    /** Life each opponent (or a target player) loses when one of the AI's creatures dies, from this card's text. */
++    static int drain(final Card c) {
++        final String text = c.getOracleText();
++        if (text == null) {
++            return 0;
++        }
++        final String t = text.toLowerCase(Locale.ROOT);
++        if (!t.contains("creature you control dies") && !t.contains("another creature dies")
++                && !t.contains("or another creature dies") && !t.contains("creature dies")) {
++            return 0;
++        }
++        final Matcher m = DRAIN.matcher(t);
++        if (!m.find()) {
++            return 0;
++        }
++        switch (m.group(1)) {
++            case "one": return 1;
++            case "two": return 2;
++            case "three": return 3;
++            default:
++                try {
++                    return Integer.parseInt(m.group(1));
++                } catch (final NumberFormatException e) {
++                    return 0;
++                }
++        }
++    }
++}
+-- 
+2.43.0
+

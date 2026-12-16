@@ -99,6 +99,13 @@ public final class RulesConfig {
     @JsonProperty("ai_flagged_permanents")
     public boolean aiFlaggedPermanents = true;
 
+    /**
+     * Sacrifice creatures to an outlet (Goblin Bombardment, Viscera Seer with Zulaport Cutthroat) when the damage and
+     * death drains kill an opponent (Forge patch 0017).
+     */
+    @JsonProperty("ai_sacrifice_finish")
+    public boolean aiSacrificeFinish = true;
+
     @JsonProperty("ai_timeout_s")
     public int aiTimeoutSeconds = 60;
 

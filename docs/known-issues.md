@@ -260,6 +260,8 @@ storm 6) and leave the most castable spells in hand.
 artifacts and enchantments and Faithless Looting with spare lands: wizards 26% → 38%, spread 0.48 → 0.33
 (`archetypes-forge-default-11.json`). Flagged instants and sorceries (Windfall, Past in Flames, Rakdos Charm,
 Spelltwine) are still never cast.
+2026-12-16: the AI also never used a sacrifice outlet to finish a player; Forge patch 0017 does (puzzles
+`lethal-06`, `lethal-07`), with no change in the benchmark's games.
 
 ### KI-37 · Puzzles · cards left in hand end in the graveyard
 Found 2026-12-16. At the end of a puzzle the cards a player kept in hand are in its graveyard (Gray Ogre and
