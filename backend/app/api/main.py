@@ -1,5 +1,5 @@
 """The FastAPI app. ``create_app`` is the API; ``create_local_app`` is what ``mtgsim app`` serves: the API
-under ``/api``, the built web app at ``/``, the background run queue and the card data download.
+under ``/api``, the built web app at ``/``, the background run queue, the card data download and updates.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from app import __version__
 from app.api import decks, local, runs
 from app.api.deps import CardIndexCache
 from app.config import Settings, settings
+from app.updates import Updater
 
 
 def create_app(
@@ -78,6 +79,23 @@ def _host_only(value: str) -> str:
     return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
 
 
+def make_updater(cfg: Settings) -> Updater:
+    import os
+
+    from app.api.local import REPO
+    from app.prefs import auto_update
+    from app.updates import detect_install, updates_allowed
+
+    return Updater(
+        cfg.home,
+        __version__,
+        REPO,
+        auto=lambda: auto_update(cfg),
+        install=detect_install(),
+        allowed=updates_allowed(__version__, os.environ),
+    )
+
+
 def create_local_app(cfg: Settings | None = None, start_background: bool = True) -> FastAPI:
     """The downloaded app: one process serving the web pages and the API on this computer only."""
     from contextlib import asynccontextmanager
@@ -93,6 +111,7 @@ def create_local_app(cfg: Settings | None = None, start_background: bool = True)
     db = make_engine(cfg.database_url)
     api = create_app(cfg, sessionmaker(db, expire_on_commit=False))
     api.state.card_sync = CardSync(db, cfg.home / "scryfall", on_done=lambda: api.state.card_index.set(None))
+    api.state.updater = make_updater(cfg)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> Any:
@@ -101,7 +120,9 @@ def create_local_app(cfg: Settings | None = None, start_background: bool = True)
                 api.state.runner.start()
             if api.state.card_sync.status()["cards"] == 0:
                 api.state.card_sync.start()  # first launch
+            api.state.updater.start()
         yield
+        api.state.updater.stop()
         from app.workers.jobs import close_pool
 
         close_pool()

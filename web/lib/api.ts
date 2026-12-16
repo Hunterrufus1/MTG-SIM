@@ -25,6 +25,23 @@ export type AppStatus = {
   memory_gb: number | null;
   data_folder: string;
   playing_run: number | null;
+  auto_update: boolean;
+  update: AppUpdate | null;
+};
+
+/** A newer release on GitHub and how far this copy is with installing it (backend/app/updates.py). */
+export type AppUpdate = {
+  enabled: boolean;
+  auto: boolean;
+  available: boolean;
+  version: string | null;
+  url: string | null;
+  can_install: boolean;
+  kind: "windows" | "appimage" | null;
+  state: "idle" | "checking" | "downloading" | "ready" | "error";
+  progress: number | null;
+  error: string | null;
+  checked_at: number | null;
 };
 
 export type DeckSummary = {

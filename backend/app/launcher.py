@@ -107,12 +107,30 @@ def kill_children_with_app() -> None:
 
         job = kernel32.CreateJobObjectW(None, None)
         info = ExtendedLimits()
-        info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        # KILL_ON_JOB_CLOSE, and BREAKAWAY_OK so the updater's installer can be started outside the job
+        info.BasicLimitInformation.LimitFlags = 0x2000 | 0x0800
         kernel32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
         kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess())
         globals()["_job_handle"] = job  # keep it open for the app's whole life
+        globals()["_job_limits"] = ExtendedLimits
     except Exception:
         log.warning("couldn't tie the engines to the app window; close leftover java processes yourself")
+
+
+def release_children() -> None:
+    """Let processes started from now on outlive the app (for the update installer, if it can't leave the
+    job itself). The engines are stopped by then."""
+    job, limits = globals().get("_job_handle"), globals().get("_job_limits")
+    if job is None or limits is None or sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined,unused-ignore]
+        info = limits()  # all zero: no limits
+        kernel32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+    except Exception:
+        log.warning("couldn't let the update installer outlive the app")
 
 
 def wait_until_up(url: str, seconds: float = 60) -> bool:
@@ -168,27 +186,47 @@ def run(cfg: Settings, port: int | None = None, window: str = "app") -> int:
         win.close()
 
     app.state.api.state.quit = quit_app
-    if window == "none":
-        print(f"mtg-sim is running at {url} (Ctrl+C stops it)")
-        server.run()
+
+    def serve() -> int:
+        if window == "none":
+            print(f"mtg-sim is running at {url} (Ctrl+C stops it)")
+            server.run()
+            return 0
+        thread = threading.Thread(target=server.run, name="web server", daemon=True)
+        thread.start()
+        if not wait_until_up(url):
+            log.error("the app didn't start; see %s", cfg.home / "logs" / "app.log")
+            return 1
+        if window == "app" and win.show(url, cfg.home):
+            server.should_exit = True  # the window was closed
+            thread.join(20)
+            return 0
+        if window == "browser":
+            webbrowser.open(url)
+        print(f"\n  mtg-sim is running at {url}")
+        print("  Keep this window open while you use it; close it (or press Ctrl+C) to stop.\n")
+        try:
+            while thread.is_alive():
+                thread.join(0.5)
+        except KeyboardInterrupt:
+            server.should_exit = True
+            thread.join(20)
         return 0
-    thread = threading.Thread(target=server.run, name="web server", daemon=True)
-    thread.start()
-    if not wait_until_up(url):
-        log.error("the app didn't start; see %s", cfg.home / "logs" / "app.log")
-        return 1
-    if window == "app" and win.show(url, cfg.home):
-        server.should_exit = True  # the window was closed
-        thread.join(20)
-        return 0
-    if window == "browser":
-        webbrowser.open(url)
-    print(f"\n  mtg-sim is running at {url}")
-    print("  Keep this window open while you use it; close it (or press Ctrl+C) to stop.\n")
+
     try:
-        while thread.is_alive():
-            thread.join(0.5)
-    except KeyboardInterrupt:
-        server.should_exit = True
-        thread.join(20)
-    return 0
+        return serve()
+    finally:
+        install_update(app.state.api.state.updater)
+
+
+def install_update(updater: object) -> None:
+    """After the server and engines have stopped: install a downloaded update, if there is one."""
+    from app.bundle import bundle_env, bundle_root
+    from app.updates import Updater
+
+    if not isinstance(updater, Updater):
+        return
+    updater.stop()
+    root = bundle_root()
+    if updater.apply(bundle_env(root) if root is not None else {}):
+        print(f"Installing mtg-sim {updater.latest.version if updater.latest else ''}…")

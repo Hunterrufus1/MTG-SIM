@@ -2,29 +2,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type AppStatus, type Run } from "@/lib/api";
+import { api, type AppStatus, type AppUpdate, type Run } from "@/lib/api";
 import { links } from "@/lib/links";
 import { Button } from "@/components/ui";
 
 const ACTIVE = new Set(["queued", "running", "cancelling"]);
 
-/** Compares "1.2.3" style versions; a leading "v" is ignored. */
-export function newer(latest: string, current: string): boolean {
-  const parts = (v: string) =>
-    v
-      .replace(/^[vV]/, "")
-      .split("-")[0]
-      .split(".")
-      .map((x) => Number(x) || 0);
-  const a = parts(latest);
-  const b = parts(current);
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
-  }
-  return false;
-}
-
-/** The app's status, polled: quickly while card data downloads, slowly otherwise. */
+/** The app's status, polled: quickly while card data or an update downloads, slowly otherwise. */
 export function useAppStatus() {
   const [status, setStatus] = useState<AppStatus | null>(null);
   const refresh = useCallback(async () => {
@@ -41,7 +25,8 @@ export function useAppStatus() {
     let stopped = false;
     const tick = async () => {
       const s = await refresh();
-      if (!stopped) timer = setTimeout(tick, s?.cards.syncing ? 2000 : 30000);
+      const busy = s?.cards.syncing || s?.update?.state === "downloading" || s?.update?.state === "checking";
+      if (!stopped) timer = setTimeout(tick, busy ? 2000 : 30000);
     };
     tick();
     return () => {
@@ -52,29 +37,93 @@ export function useAppStatus() {
   return { status, refresh };
 }
 
-/** The newest release on GitHub, if it's newer than this app. Checked once per launch. */
-function useUpdate(status: AppStatus | null) {
-  const [latest, setLatest] = useState<{ tag: string; url: string } | null>(null);
-  const checked = useRef(false);
-  useEffect(() => {
-    if (!status || checked.current || status.version.endsWith("-dev")) return;
-    checked.current = true;
-    fetch(`https://api.github.com/repos/${status.repo}/releases/latest`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((r: { tag_name?: string; html_url?: string } | null) => {
-        if (r?.tag_name && r.html_url && newer(r.tag_name, status.version)) {
-          setLatest({ tag: r.tag_name, url: r.html_url });
-        }
-      })
-      .catch(() => {});
-  }, [status]);
-  return latest;
+/** Closes the app, installs the downloaded version and starts it. */
+export async function restartToUpdate() {
+  await api("/app/update/restart", { method: "POST" });
+}
+
+/** A new version: downloading, ready to install, or (for copies that can't install themselves) a link. */
+export function UpdateNote({
+  update,
+  playing,
+  refresh,
+}: {
+  update: AppUpdate;
+  playing: boolean;
+  refresh: () => Promise<unknown>;
+}) {
+  const [restarting, setRestarting] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!update.available || !update.version) return null;
+  const v = update.version;
+  const link = update.url ? (
+    <a href={update.url} target="_blank" rel="noreferrer" className="text-accent underline">
+      download it from GitHub
+    </a>
+  ) : (
+    "download it from GitHub"
+  );
+  if (!update.can_install) {
+    return (
+      <span>
+        Version {v} is out. To update this copy, {link}. Your decks and runs carry over.
+      </span>
+    );
+  }
+  if (restarting)
+    return <span aria-live="polite">Installing version {v}. The app opens again when it&apos;s done.</span>;
+  if (update.state === "downloading") {
+    const pct = update.progress !== null ? ` ${Math.round(update.progress * 100)}%` : "";
+    return (
+      <span aria-live="polite">
+        Downloading version {v}…{pct}
+      </span>
+    );
+  }
+  const act = async (path: string, then?: () => void) => {
+    setFailed(null);
+    try {
+      await api(path, { method: "POST" });
+      then?.();
+      await refresh();
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : String(e));
+    }
+  };
+  if (update.state === "ready") {
+    return (
+      <span className="flex flex-wrap items-center gap-3">
+        <span>
+          Version {v} is ready.{" "}
+          {update.auto ? "It installs when you close the app, or restart now." : "Restart the app to install it."}
+          {playing ? " The run that's playing picks up where it left off." : ""}
+        </span>
+        <Button variant="secondary" onClick={() => act("/app/update/restart", () => setRestarting(true))}>
+          Restart and update
+        </Button>
+        {failed && <span className="text-critical">{failed}</span>}
+      </span>
+    );
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-3">
+      <span>
+        {update.state === "error"
+          ? `Version ${v} didn't download (${update.error ?? "unknown error"}).`
+          : `Version ${v} is out.`}{" "}
+        Your decks and runs carry over.
+      </span>
+      <Button variant="secondary" onClick={() => act("/app/update/download")}>
+        {update.state === "error" ? "Try again" : "Download update"}
+      </Button>
+      {failed && <span className="text-critical">{failed}</span>}
+    </span>
+  );
 }
 
 /** Card data downloading, engine missing, or a newer version: one line under the menu. */
 export function AppBanner() {
   const { status, refresh } = useAppStatus();
-  const update = useUpdate(status);
   if (!status) return null;
   const notes: React.ReactNode[] = [];
   const c = status.cards;
@@ -104,15 +153,9 @@ export function AppBanner() {
     );
   }
   if (status.engine_problem) notes.push(<span key="engine">{status.engine_problem}</span>);
-  if (update) {
+  if (status.update?.available) {
     notes.push(
-      <span key="update">
-        Version {update.tag.replace(/^v/, "")} is out (you have {status.version}).{" "}
-        <a href={update.url} target="_blank" rel="noreferrer" className="text-accent underline">
-          Download it from GitHub
-        </a>
-        . Your decks and runs carry over.
-      </span>,
+      <UpdateNote key="update" update={status.update} playing={status.playing_run !== null} refresh={refresh} />,
     );
   }
   if (!notes.length) return null;

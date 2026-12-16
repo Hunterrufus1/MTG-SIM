@@ -44,3 +44,8 @@ def engine_count(cfg: Settings) -> int:
     if isinstance(chosen, int) and chosen >= 1:
         return min(chosen, MAX_ENGINES)
     return suggested_engines()
+
+
+def auto_update(cfg: Settings) -> bool:
+    """Whether new versions download by themselves and install when the app closes (the default)."""
+    return load(cfg.home).get("auto_update") is not False

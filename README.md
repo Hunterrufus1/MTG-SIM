@@ -11,7 +11,7 @@ Download one file for your computer from the [latest release](https://github.com
 
 The first launch downloads the card data from Scryfall (needs internet, a minute or two).
 
-Closing the window stops the app. Runs that were playing pick up where they left off the next time you open it. Your decks and runs are saved in your user folder (`%LOCALAPPDATA%\mtg-sim` on Windows, `~/.local/share/mtg-sim` on Linux), so they carry over when you install a new version (run the new installer, or replace the AppImage).
+Closing the window stops the app. Runs that were playing pick up where they left off the next time you open it. Your decks and runs are saved in your user folder (`%LOCALAPPDATA%\mtg-sim` on Windows, `~/.local/share/mtg-sim` on Linux), so they carry over to new versions. The app updates itself: when a new version is out, it downloads it in the background and installs it when you close the app, or straight away with **Restart and update**. You can turn this off on the Settings page.
 
 How many games play at once is on the Settings page. Each one needs about 1.5 to 2 GB of memory; the app suggests a number for your computer.
 

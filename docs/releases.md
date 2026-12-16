@@ -48,6 +48,37 @@ The shortcut (or the AppImage's `AppRun`) runs `python -m app.bundle`, which poi
 The data folder (`MTGSIM_HOME`) is `%LOCALAPPDATA%\mtg-sim` on Windows and `~/.local/share/mtg-sim` on
 Linux: `mtgsim.db`, `storage/` (game logs), `logs/app.log` and `settings.json` (games at once).
 
+## Updates
+
+Added 2026-12-16 (John: "have the app update itself"), in `backend/app/updates.py`. When the app starts,
+and every 6 hours while it runs, it asks GitHub for the newest release (`releases/latest`, so drafts and
+pre-releases are skipped). If that's newer than its own version:
+
+| Copy | What happens |
+| --- | --- |
+| Windows, installed with the installer (its folder has `unins000.exe`) | Downloads `MTG-Sim-Setup-<new>.exe` into `updates/` in the data folder. When the app closes, it runs it with `/SILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /CLOSEAPPLICATIONS`: a progress window and no questions. |
+| Linux AppImage (the runtime sets `APPIMAGE`) in a folder the user can write to | Downloads the new AppImage into `updates/`. When the app closes, it replaces the AppImage file it ran from, keeping its name and place, so shortcuts still work. |
+| Anything else (a source checkout, the zip or tar.gz folder, an AppImage in a read-only folder) | Shows "Version X is out" with a link to the release. |
+
+- **Restart and update**, in the banner and on the Settings page, closes the app, installs and starts the
+  new version (the installer's `/relaunch=1`, a `[Run]` entry in `mtg-sim.iss`; on Linux the app starts the
+  new AppImage).
+- Settings → Updates → **Update automatically** (on by default, `auto_update` in `settings.json`). Off,
+  the app still checks, but downloads only on "Download update" and installs only on "Restart and update".
+- Each download is checked against the SHA-256 digest GitHub lists for the release file (or its size if
+  there is none) before it's used. A file that doesn't match is deleted and the banner says so.
+- A run that's playing when the app closes picks up where it left off in the new version, as after any
+  restart. Decks and runs are in the data folder, which an update never touches; the database is migrated
+  when the new version starts.
+- On Windows the installer runs outside the app's job object (`CREATE_BREAKAWAY_FROM_JOB`; the job allows
+  it), so closing the app doesn't stop it. Files the app downloads itself carry no "downloaded from the
+  internet" mark, so SmartScreen doesn't ask again.
+- Off for development and CI builds (a version with a `-`, such as `0.0.0-dev` or `0.0.0-ci.abc1234`) and
+  when `MTGSIM_UPDATES=0`. The "App downloads" workflow sets that for its test install, and on Windows runs
+  the new installer over the installed copy the way the app does and checks that the app starts again.
+- Copies of v0.1 predate this: they only show the "new version" banner, so their users install the next
+  version by hand once, and it updates itself from then on.
+
 ## Making a release
 
 1. Make sure CI and the "App downloads" workflow pass on `main`.
@@ -56,7 +87,8 @@ Linux: `mtgsim.db`, `storage/` (game logs), `logs/app.log` and `settings.json` (
 3. The "App downloads" workflow builds the installer and the AppImage, installs or starts each one and plays
    10 games through it, and attaches both to the release. Downloads need the repository to be public.
 
-The app's version comes from the tag, and the app shows a banner when a newer release is out.
+The app's version comes from the tag. Copies already installed update themselves (below), so publishing
+the release is all it takes.
 
 If a release has no downloads (its tag didn't start with v, or the build failed), run the workflow by hand:
 Actions → App downloads → Run workflow on `main`, with the release's tag in "tag". It builds, tests and

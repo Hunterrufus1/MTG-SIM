@@ -11,7 +11,8 @@ The first launch downloads the card data from Scryfall (needs internet, a minute
 Closing the window stops the app. Runs that were playing pick up where they left off next time.
 
 Your decks and runs are saved in your user folder (the Settings page shows where), not in this folder.
-To update, run the new installer (Windows) or replace the AppImage (Linux); your decks and runs carry over.
+The app updates itself: when a new version is out it downloads it and installs it when you close the app
+(or click "Restart and update"). Turn this off on the Settings page. Your decks and runs carry over.
 
 If it doesn't start
   Look at logs/app.log in the data folder:
