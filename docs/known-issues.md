@@ -237,6 +237,20 @@ Found 2026-12-13. Forge reports a transforming or modal double-faced card by its
 
 ## Fixed
 
+### KI-F24 · Forge AI · Geralf, Visionary Stitcher never used its activated ability
+Found 2026-12-16 by John in the released app. Geralf's token is as big as the sacrificed creature's
+toughness (`Sacrificed$CardToughness`), and two things stopped the AI. `TokenAi` reads X before the cost
+is paid, when it is 0, and refused a token of 0 toughness. And the AI only pays a sacrifice cost for a
+creature when the card has a sacrifice preference (`AIPreference:SacCost`) or the creature is marked
+`SacMe`, and Geralf has neither. Forge patch 0012 picks the creature to give up by what the trade gains:
+the token's value (times X when X is the number of tokens) minus the creature's, keeping commanders, and
+no activation when nothing gains. X is then counted from that creature. The same fix covers Ooze Garden,
+Ghoulcaller Gisa, Korozda Guildmage, Tend the Pests and other tokens sized by a sacrificed creature's
+toughness or power (AI_VERSION forge-default-9). In a test position the AI sacrifices a Wall of Stone
+for an 8/8 Zombie and keeps a Serra Angel (`EngineTest.geralfSacrificesForAZombie`,
+`geralfKeepsABetterCreature`). The AI still makes these tokens on an opponent's turn, as Forge does for
+any token ability without haste.
+
 ### KI-F23 · Release · a release tagged with a capital V got no downloads
 Found 2026-12-14 by John: release `V0.1` had only GitHub's source zips. The "App downloads" workflow
 ran only for tags starting with a lower-case `v`. It now takes `V` too, and can be run by hand with a
