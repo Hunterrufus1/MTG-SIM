@@ -806,4 +806,39 @@ class EngineTest {
                 "p1battlefield=Forest;Wall of Wood", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"), e -> { });
         assertTrue(r.get("players").get(1).get("lost").asBoolean(), r.toString());
     }
+
+    @Test
+    void bloodfireInfusionWipesTheirBoard() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Bloodfire Infusion sacrifices the enchanted creature for damage equal to its power to each creature. Craw
+        // Wurm's 6 kills three Serra Angels; Forge's AI read the damage as 0 and never activated it.
+        for (boolean on : new boolean[] {false, true}) {
+            List<ObjectNode> events = new ArrayList<>();
+            new PuzzleRunner().run(paidCostPuzzle(2, on, "activeplayer=p0", "activephase=MAIN2", "p0life=40", "p1life=40",
+                    "p0battlefield=Craw Wurm|Id:501;Bloodfire Infusion|AttachedTo:501;Mountain;Mountain",
+                    "p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain",
+                    "p1battlefield=Plains;Serra Angel;Serra Angel;Serra Angel",
+                    "p1library=Plains;Plains;Plains;Plains;Plains;Plains"), events::add);
+            assertEquals(on, sacrificed(events, "Serra Angel"), "rule " + on);
+        }
+    }
+
+    @Test
+    void eyeOfYawgmothDigsWithADoomedCreature() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // A Craw Wurm is worth more than the best of six cards, so the AI keeps it; Bartered Cow (marked to be
+        // sacrificed) is worth giving up for the best of three.
+        List<ObjectNode> keep = new ArrayList<>();
+        new PuzzleRunner().run(paidCostPuzzle(2, true, "activeplayer=p0", "activephase=MAIN2", "p0life=40", "p1life=40",
+                "p0battlefield=Eye of Yawgmoth;Craw Wurm;Swamp;Swamp;Swamp",
+                "p0library=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp;Swamp;Swamp",
+                "p1battlefield=Forest", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"), keep::add);
+        assertTrue(!sacrificed(keep, "Craw Wurm"), "the AI gave up Craw Wurm to dig");
+        List<ObjectNode> dig = new ArrayList<>();
+        new PuzzleRunner().run(paidCostPuzzle(2, true, "activeplayer=p0", "activephase=MAIN2", "p0life=40", "p1life=40",
+                "p0battlefield=Eye of Yawgmoth;Bartered Cow;Swamp;Swamp;Swamp",
+                "p0library=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp;Swamp;Swamp",
+                "p1battlefield=Forest", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"), dig::add);
+        assertTrue(sacrificed(dig, "Bartered Cow"), "the AI didn't dig with Bartered Cow");
+    }
 }
