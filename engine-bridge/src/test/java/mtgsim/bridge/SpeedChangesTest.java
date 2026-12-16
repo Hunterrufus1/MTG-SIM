@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -18,6 +19,9 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import forge.deck.Deck;
+import forge.deck.DeckSection;
+import forge.deck.io.DeckSerializer;
+import forge.item.PaperCard;
 import forge.game.Game;
 import forge.game.GameEndReason;
 import forge.game.GameRules;
@@ -49,6 +53,30 @@ class SpeedChangesTest {
         BridgeMain.initForge(assets);
     }
 
+    /** EngineTest's duel, with this class's assets (EngineTest's are only set once its own tests start). */
+    static GameRunner.Request duel(long seed) {
+        GameRunner.Request r = new GameRunner.Request();
+        r.gameId = "speed-" + seed;
+        r.decks.add(precon("Elven Empire [KHC] [2021].dck"));
+        r.decks.add(precon("Arcane Wizardry [C17] [2017].dck"));
+        r.seatOrder = List.of(0, 1);
+        r.seed = seed;
+        return r;
+    }
+
+    static DeckSpec precon(String fileName) {
+        Deck d = DeckSerializer.fromFile(new File(assets, "res/quest/commanderprecons/" + fileName));
+        DeckSpec spec = new DeckSpec();
+        spec.name = d.getName();
+        for (Map.Entry<PaperCard, Integer> e : d.get(DeckSection.Commander)) {
+            spec.commanders.add(e.getKey().getName());
+        }
+        for (Map.Entry<PaperCard, Integer> e : d.getMain()) {
+            spec.cards.add(new DeckSpec.Entry(e.getKey().getName(), e.getValue()));
+        }
+        return spec;
+    }
+
     @Test
     void cpuClockMeasuresWorkNotWaiting() throws Exception {
         assumeTrue(CpuClock.measuresCpu(), "no process CPU time on this JVM");
@@ -70,7 +98,7 @@ class SpeedChangesTest {
     @Test
     void idleTurnUnderTheBackstopIsNotStopped() throws Exception {
         assumeTrue(assets != null && CpuClock.measuresCpu(), "MTGSIM_FORGE_ASSETS not set");
-        GameRunner.Request req = EngineTest.duel(7);
+        GameRunner.Request req = duel(7);
         req.rules.maxTurnSeconds = 2;
         // a 4 s wait uses no CPU: before, the 2 s wall-clock limit stopped the game here; now only the CPU
         // limit (2 s) or the wall-clock backstop (3 x 2 s) can
@@ -89,7 +117,7 @@ class SpeedChangesTest {
     @Test
     void busyTurnIsStoppedByCpuTime() throws Exception {
         assumeTrue(assets != null && CpuClock.measuresCpu(), "MTGSIM_FORGE_ASSETS not set");
-        GameRunner.Request req = EngineTest.duel(7);
+        GameRunner.Request req = duel(7);
         req.rules.maxTurnSeconds = 2;
         ObjectNode r = new GameRunner().run(req, e -> {
             if (e.get("type").asText().equals("turn_start") && e.get("turn").asInt() == 2) {
