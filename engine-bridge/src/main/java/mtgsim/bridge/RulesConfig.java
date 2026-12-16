@@ -92,6 +92,13 @@ public final class RulesConfig {
     @JsonProperty("ai_storm_plan")
     public boolean aiStormPlan = true;
 
+    /**
+     * Creatures, artifacts and enchantments Forge's card scripts mark AI:RemoveDeck:All are cast like other cards
+     * (Forge patch 0016); without it the AI never casts them.
+     */
+    @JsonProperty("ai_flagged_permanents")
+    public boolean aiFlaggedPermanents = true;
+
     @JsonProperty("ai_timeout_s")
     public int aiTimeoutSeconds = 60;
 

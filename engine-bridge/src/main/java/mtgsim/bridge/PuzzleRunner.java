@@ -106,6 +106,9 @@ public final class PuzzleRunner {
             if (req.rules.aiStormPlan) {
                 profile = GameRunner.derivedProfile(profile, "storm", forge.ai.AiProps.STORM_PLAN, "auto");
             }
+            if (req.rules.aiFlaggedPermanents) {
+                profile = GameRunner.derivedProfile(profile, "flagged", forge.ai.AiProps.FLAGGED_PERMANENTS, "true");
+            }
             rp.setPlayer(GamePlayerUtil.createAiPlayer("P" + seat, seat, profile));
             players.add(rp);
         }

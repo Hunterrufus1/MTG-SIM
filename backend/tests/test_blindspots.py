@@ -36,6 +36,27 @@ def test_flagged_scripts_by_front_face(tmp_path: Path) -> None:
     ]
 
 
+def test_flagged_permanents_are_cast_anyway(tmp_path: Path) -> None:
+    folder = tmp_path / "forge" / "res" / "cardsfolder" / "x"
+    folder.mkdir(parents=True)
+    for name, types in (
+        ("Izzet Chemister", "Creature Goblin Wizard"),
+        ("Mirror of the Forebears", "Artifact"),
+        ("Goblin Bombardment", "Enchantment"),
+        ("Crucible of the Spirit Dragon", "Land"),
+        ("Dryad Arbor", "Land Creature Forest Dryad"),
+        ("Past in Flames", "Sorcery"),
+    ):
+        script = f"Name:{name}\nTypes:{types}\nAI:RemoveDeck:All\n"
+        (folder / f"{name[:5]}.txt").write_text(script, encoding="utf-8")
+    # the simulator's AI casts flagged creatures, artifacts and enchantments (Forge patch 0016): not listed
+    assert forge_ai.load(tmp_path / "forge", None) == {
+        "Crucible of the Spirit Dragon",
+        "Dryad Arbor",
+        "Past in Flames",
+    }
+
+
 def test_cache_is_reused_until_the_scripts_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assets = _scripts(tmp_path / "forge")
     home = tmp_path / "home"

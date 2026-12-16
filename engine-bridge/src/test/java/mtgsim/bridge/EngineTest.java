@@ -465,6 +465,36 @@ class EngineTest {
         }
     }
 
+    static boolean casts(boolean flagged, String card, String hand, String battlefield) throws Exception {
+        PuzzleRunner.Request req = new PuzzleRunner.Request();
+        req.puzzleId = "flagged";
+        req.rules.aiFlaggedPermanents = flagged;
+        req.state = List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=40", "p0battlefield=" + battlefield,
+                "p0hand=" + hand, "p0library=Island;Island;Island;Island;Island;Island;Island;Island",
+                "p1battlefield=Forest;Grizzly Bears", "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+        List<ObjectNode> events = new ArrayList<>();
+        new PuzzleRunner().run(req, events::add);
+        return events.stream().anyMatch(e -> "spell_cast".equals(e.path("type").asText()) && e.path("seat").asInt() == 0
+                && card.equals(e.path("source").path("card").asText()));
+    }
+
+    @Test
+    void castsCardsForgeFlagsAsUnplayable() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Izzet Chemister and Mirror of the Forebears are marked AI:RemoveDeck:All: without look-ahead Forge never cast them
+        for (boolean flagged : new boolean[] {false, true}) {
+            assertEquals(flagged, casts(flagged, "Izzet Chemister", "Izzet Chemister", "Mountain;Mountain;Mountain;Island"));
+            assertEquals(flagged, casts(flagged, "Mirror of the Forebears", "Mirror of the Forebears",
+                    "Island;Island;Island;Prodigal Sorcerer"));
+            // Faithless Looting with lands to spare, six lands in play
+            assertEquals(flagged, casts(flagged, "Faithless Looting", "Faithless Looting;Island;Island;Plains",
+                    "Mountain;Mountain;Mountain;Mountain;Mountain;Mountain"));
+        }
+        // not with a hand of spells and no spare land
+        assertFalse(casts(true, "Faithless Looting", "Faithless Looting;Gray Ogre;Lava Axe",
+                "Mountain;Mountain;Mountain;Mountain"));
+    }
+
     static ObjectNode lastStats(List<ObjectNode> events, String card) {
         ObjectNode last = null;
         for (ObjectNode e : events) {

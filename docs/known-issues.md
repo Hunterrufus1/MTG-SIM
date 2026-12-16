@@ -256,6 +256,10 @@ Found 2026-12-16, same round robin (6 games a pair, 222 games): 214 of 220 wins 
 the decks built to win another way finished last (storm 33%, blink 35%, wizards 35%, reanimator 40%;
 elves 83%). The low decks also hold the most cards Forge marks as AI-unplayable (wizards 11, blink 6,
 storm 6) and leave the most castable spells in hand.
+2026-12-16: without look-ahead Forge never casts a flagged card at all. Forge patch 0016 casts flagged creatures,
+artifacts and enchantments and Faithless Looting with spare lands: wizards 26% → 38%, spread 0.48 → 0.33
+(`archetypes-forge-default-11.json`). Flagged instants and sorceries (Windfall, Past in Flames, Rakdos Charm,
+Spelltwine) are still never cast.
 
 ### KI-37 · Puzzles · cards left in hand end in the graveyard
 Found 2026-12-16. At the end of a puzzle the cards a player kept in hand are in its graveyard (Gray Ogre and

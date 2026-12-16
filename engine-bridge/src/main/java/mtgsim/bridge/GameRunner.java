@@ -183,6 +183,9 @@ public final class GameRunner {
             } else if (req.rules.aiStormPlan) {
                 profile = derivedProfile(profile, "storm", AiProps.STORM_PLAN, "auto");
             }
+            if (req.rules.aiFlaggedPermanents) {
+                profile = derivedProfile(profile, "flagged", AiProps.FLAGGED_PERMANENTS, "true");
+            }
             String forced = spec.forcedArchetype();
             if (forced != null) {
                 profile = forcedProfile(profile, forced);
