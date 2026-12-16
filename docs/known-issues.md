@@ -313,14 +313,13 @@ Found 2026-12-16 while adding games per hour to the run page. The rate is games 
 since the run first started, so a run that was paused by closing the app shows a lower rate than it really
 played at. Fix when it matters: keep a running total of playing time per run (needs a column).
 
-### KI-40 · Forge AI · paid-cost abilities with mana, pump or other effects
+### KI-40 · Forge AI · paid-cost abilities with an exile-for-mana or pump effect
 Found 2026-12-16 while fixing KI-F28; discard and graveyard-exile costs fixed in KI-F30, dig, mill and damage to each
-creature in KI-F31. Still left to Forge's own AI: sacrifice or exile abilities whose effect makes mana (Food Chain,
-Priest of Yawgmoth, Soldevi Adnate, Illuminor Szeras), pumps or animates (Falkenrath Aristocrat's counters for a Human,
-Evereth, Slumbering Tora), digs for a kind of card or puts the cards elsewhere (Smelting Vat, Memorial Vault), puts
-counters other than +1/+1 (Necropolis, which Forge's AI already uses), or exiles from the top of the library
-(Phyrexian Devourer). Mana abilities need their own rule (the mana must have a use). None is in the sample or
-benchmark decks.
+creature in KI-F31, mana from a sacrifice in KI-F32. Still left to Forge's own AI: Food Chain (mana from a creature
+exiled from the battlefield; the payment code's sacrifice checks only know sacrifices), pump or animate abilities
+(Falkenrath Aristocrat's counter for a Human, Evereth, Slumbering Tora), digs for a kind of card or onto the
+battlefield (Smelting Vat, Memorial Vault), counters other than +1/+1 (Necropolis, which Forge's AI already uses), and
+exiling from the top of the library (Phyrexian Devourer). None is in the sample or benchmark decks.
 
 ### KI-41 · App · "Application error: a client-side exception" on the deck page (Windows)
 Found 2026-12-16 (John's tester, v0.25 on Windows, in the app's own window): the blank Next.js
@@ -336,6 +335,17 @@ version can't ask for scripts an update removed (a page whose code fails to load
 Next: get the copied details from the tester on the next build and fix the cause.
 
 ## Fixed
+
+### KI-F32 · Forge AI · mana abilities sized by the sacrificed permanent never made mana
+Found 2026-12-16 (KI-40). Priest of Yawgmoth, Red Priest of Yawgmoth, Soldevi Adnate, Illuminor Szeras and Slobad add
+mana equal to the sacrificed permanent's mana value, which reads 0 before the cost is paid, so the payment code
+skipped them as abilities that add nothing ("wrong gamestate for variable amount") and its test payment predicted no
+mana. Forge patch 0028 (`ManaSacrifice.withPreview`, same rule) puts the permanent the AI would sacrifice in the
+ability's paid list while the payment code reads the amount: the source choice, the test payment's predicted mana,
+the mana estimate for planning and the most mana a source can add. Which permanent to give up, and whether the spell
+is worth it, stay with `ManaSacrifice`. Tests `EngineTest.szerasSacrificesForManaToCastABiggerCreature`
+(fails with the rule off), `priestOfYawgmothSacrificesAnArtifactForMana`. Archetype benchmark: the same 168 results
+(`archetypes-forge-default-21.json`; AI_VERSION forge-default-21).
 
 ### KI-F31 · Forge AI · sacrifice abilities that dig, mill or damage every creature
 Found 2026-12-16 (KI-40). Eye of Yawgmoth (look at cards equal to the sacrificed creature's power, keep one), Altar of

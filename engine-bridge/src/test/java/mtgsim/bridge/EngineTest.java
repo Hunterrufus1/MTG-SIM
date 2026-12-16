@@ -841,4 +841,38 @@ class EngineTest {
                 "p1battlefield=Forest", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"), dig::add);
         assertTrue(sacrificed(dig, "Bartered Cow"), "the AI didn't dig with Bartered Cow");
     }
+
+    static boolean cast(List<ObjectNode> events, String card) {
+        return events.stream().anyMatch(e -> e.path("type").asText().equals("spell_cast")
+                && e.path("source").path("card").asText().equals(card));
+    }
+
+    @Test
+    void szerasSacrificesForManaToCastABiggerCreature() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Illuminor Szeras adds {B} equal to the sacrificed creature's mana value, 0 until the cost is paid, so the
+        // payment code took it for an ability that adds nothing. Bartered Cow (mana value 4, made to be sacrificed)
+        // and two Swamps pay for Sengir Vampire.
+        for (boolean on : new boolean[] {false, true}) {
+            List<ObjectNode> events = new ArrayList<>();
+            new PuzzleRunner().run(paidCostPuzzle(2, on, "activeplayer=p0", "activephase=MAIN2", "p0life=40", "p1life=40",
+                    "p0battlefield=Illuminor Szeras;Bartered Cow;Swamp;Swamp", "p0hand=Sengir Vampire",
+                    "p0library=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp",
+                    "p1battlefield=Forest", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"), events::add);
+            assertEquals(on, cast(events, "Sengir Vampire"), "rule " + on);
+        }
+    }
+
+    @Test
+    void priestOfYawgmothSacrificesAnArtifactForMana() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Priest of Yawgmoth: Jalum Tome's mana value 3 in {B}, with two Swamps, casts Sengir Vampire, worth more.
+        List<ObjectNode> events = new ArrayList<>();
+        new PuzzleRunner().run(paidCostPuzzle(2, true, "activeplayer=p0", "activephase=MAIN2", "p0life=40", "p1life=40",
+                "p0battlefield=Priest of Yawgmoth;Jalum Tome;Swamp;Swamp", "p0hand=Sengir Vampire",
+                "p0library=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp",
+                "p1battlefield=Forest", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"), events::add);
+        assertTrue(cast(events, "Sengir Vampire"), "Sengir Vampire wasn't cast");
+        assertTrue(sacrificed(events, "Jalum Tome"), "Jalum Tome wasn't sacrificed");
+    }
 }
