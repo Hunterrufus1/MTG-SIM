@@ -262,7 +262,7 @@ Update 2026-12-16: this is why John's pod (Abdel Adrian blink, Runo, Zagorka tok
 with 24% draws. Played locally, 4 of 16 games were timeout draws (wins about 90 s, draws 300 to 500 s): two were the
 AI's attack decision on 200+ permanent boards, two were Scute Swarm at 400 to 750 copies, where every new copy
 re-applies every static ability (`checkStaticAbilities` from `GameAction.changeZone`) and the next landfall doubles
-them again. Patch 0025 decides attacks on wide boards in one group of creatures per opponent, and patch 0026 stops a
+them again. Patch 0026 decides attacks on wide boards in one group of creatures per opponent, and patch 0027 stops a
 player getting tokens at 300 permanents (rule `token_cap`) and applies static abilities once per batch of triggers
 (forge-notes). The same 16 games of the pod with both: 0 draws (was 4), 144 s a game. Still open:
 `GameActionUtil.getAlternativeCosts` runs `checkStaticAbilities` twice for each card in hand on such boards, and every
