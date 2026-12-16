@@ -269,6 +269,12 @@ Lava Axe with 3 lands: the AI cast the Ogre and kept the Axe, which ended in the
 puzzle can't check that a card was kept. Not looked into yet; check what moves the hand when the turn limit
 ends the puzzle.
 
+### KI-38 · Tests · podLookaheadChangesLookAheadPlay can fail on CI
+Found 2026-12-16 on PR 39: one of two engine jobs on the same commit failed ("the pod look-ahead changed none
+of 3 games"); the other passed, and it passes locally. Look-ahead rollouts are cut by a time budget, so on a
+slow runner the three short games can come out the same with the rule off and on. A re-run passed. Fix:
+more seeds or longer games, or compare the look-ahead's scores instead of the plays.
+
 ## Fixed
 
 ### KI-F25 · Replay · effects and cast commanders showed as cards in the command zone
