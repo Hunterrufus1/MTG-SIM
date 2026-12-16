@@ -31,6 +31,7 @@ import forge.game.Match;
 import forge.game.card.Card;
 import forge.game.player.Player;
 import forge.game.player.RegisteredPlayer;
+import forge.game.replacement.ReplacementHandler;
 import forge.game.spellability.Spell;
 import forge.game.zone.ZoneType;
 import forge.player.GamePlayerUtil;
@@ -133,9 +134,9 @@ class SpeedChangesTest {
     }
 
     /** Whether each named card on p0's battlefield could untap in p0's untap step and could be tapped. */
-    static Map<String, String> tapAnswers(boolean performanceMode) throws Exception {
-        boolean before = Spell.isPerformanceMode();
-        Spell.setPerformanceMode(performanceMode);
+    static Map<String, String> tapAnswers(boolean inPlayOnly) throws Exception {
+        boolean before = ReplacementHandler.tapScansInPlayOnly();
+        ReplacementHandler.setTapScansInPlayOnly(inPlayOnly);
         try {
             GameRules rules = new GameRules(GameType.Puzzle);
             rules.setAppliedVariants(EnumSet.of(GameType.Puzzle));
@@ -171,14 +172,16 @@ class SpeedChangesTest {
             t.join(TimeUnit.SECONDS.toMillis(60));
             return answers;
         } finally {
-            Spell.setPerformanceMode(before);
+            ReplacementHandler.setTapScansInPlayOnly(before);
         }
     }
 
     @Test
     void performanceModeScansGiveTheSameAnswers() throws Exception {
         assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
-        assertTrue(Spell.isPerformanceMode(), "the bridge turns Forge's performance mode on");
+        assertTrue(ReplacementHandler.tapScansInPlayOnly(), "the bridge limits tap/untap scans to play");
+        // Forge's performance mode also changes how spells cast from another player's zones are checked: kept off
+        assertFalse(Spell.isPerformanceMode(), "the bridge leaves Forge's performance mode off");
         Map<String, String> fast = tapAnswers(true);
         Map<String, String> full = tapAnswers(false);
         assertEquals(full, fast);
