@@ -806,4 +806,24 @@ class EngineTest {
                 "p1battlefield=Forest;Wall of Wood", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"), e -> { });
         assertTrue(r.get("players").get(1).get("lost").asBoolean(), r.toString());
     }
+
+    @Test
+    void wideBoardAttackKeepsEnoughBlockersBack() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // 40 Grizzly Bears against three Ogre Taskmasters (4/3, can't block) with the AI on 10 life. Deciding which
+        // bears can attack used to predict the opponent's crack-back once per bear (minutes on 100-token boards); past
+        // 16 creatures it now releases them in groups. The AI still attacks with most bears and keeps blockers back.
+        String bears = String.join(";", java.util.Collections.nCopies(40, "Grizzly Bears"));
+        long before = forge.ai.AiAttackController.NOT_NEEDED_PREDICTIONS.get();
+        List<ObjectNode> events = puzzle("activeplayer=p0", "activephase=MAIN1", "p0life=10", "p1life=200",
+                "p0battlefield=" + bears + ";Forest", "p0library=Forest;Forest;Forest;Forest;Forest;Forest",
+                "p1battlefield=Ogre Taskmaster;Ogre Taskmaster;Ogre Taskmaster;Mountain",
+                "p1library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain");
+        ObjectNode attack = events.stream().filter(e -> e.path("type").asText().equals("attack")
+                && e.path("seat").asInt() == 0).findFirst().orElseThrow();
+        int attackers = attack.path("attackers").size();
+        assertTrue(attackers >= 30 && attackers <= 39, "attacked with " + attackers + " of 40 bears");
+        long predictions = forge.ai.AiAttackController.NOT_NEEDED_PREDICTIONS.get() - before;
+        assertTrue(predictions > 0 && predictions <= 2 * 17, predictions + " crack-back predictions");
+    }
 }

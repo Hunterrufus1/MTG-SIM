@@ -258,6 +258,14 @@ collector. Patch 0016 skips other players' cards that can't offer the AI anythin
 play (8% less CPU, identical games). Still open: the same fast pass for the player's own cards that can't be
 used at this moment (lands already tapped, cards in graveyard and exile), and the indexes above.
 
+Update 2026-12-16: this is why John's pod (Abdel Adrian blink, Runo, Zagorka tokens, Quark) averaged 350 s a game
+with 24% draws. Played locally, 4 of 16 games were timeout draws (wins about 90 s, draws 300 to 500 s): two were the
+AI's attack decision on 200+ permanent boards, two were Scute Swarm at 400 to 750 copies, where every new copy
+re-applies every static ability (`checkStaticAbilities` from `GameAction.changeZone`) and the next landfall doubles
+them again. Patch 0025 caps the attack decision at about 16 crack-back predictions (forge-notes). Still open: Scute
+Swarm past a few hundred copies, and `GameActionUtil.getAlternativeCosts` running `checkStaticAbilities` twice for
+each card in hand on such boards.
+
 ### KI-35 · Forge AI · storm decks are played as unrelated spells
 Found 2026-12-16 (John: storm decks win less than the rest). In a 9-deck 1v1 round robin the Codie storm
 deck won 33%, last. 49 of its 72 storm spells were the first spell of the turn (no copies), 15 of 52
