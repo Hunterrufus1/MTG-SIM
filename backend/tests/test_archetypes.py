@@ -128,8 +128,9 @@ def test_summarize_maps_slots_to_decks() -> None:
 
 
 def test_round_robin_and_decks() -> None:
-    assert len(pairs(9)) == 36 and pairs(3) == [(0, 1), (0, 2), (1, 2)]
+    assert len(pairs(8)) == 28 and pairs(3) == [(0, 1), (0, 2), (1, 2)]
     assert archetypes.pair_seed(10, 1, 2) != archetypes.pair_seed(10, 2, 1)
+    assert len(archetypes.DECKS) == 8
     for path in archetypes.deck_paths(DECKS_DIR):
         deck = parse_decklist(path.read_text(encoding="utf-8"), name=path.stem)
         assert not deck.errors, (path.name, deck.errors)

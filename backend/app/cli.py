@@ -437,7 +437,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     bench.add_argument(
         "--archetypes",
         action="store_true",
-        help="1v1 round robin of nine decks of different archetypes instead of the four-player pod",
+        help="1v1 round robin of eight precons of different archetypes instead of the four-player pod",
     )
     bench.add_argument("--games-per-pair", type=int, help="archetype benchmark: games per pair (default 6)")
     bench.set_defaults(func=cmd_benchmark)

@@ -1,74 +1,97 @@
-// Reanimator, Runo Stromkirk (a user deck, for the archetype benchmark)
+// Revival Trance [FIC] [2025] (Forge precon)
 Commander
-1 Runo Stromkirk
+1 Terra, Herald of Hope
 
 Deck
-1 Ancient Excavation
-1 Animate Dead
-1 Arcane Signet
-1 Archetype of Imagination
-1 Ashiok, Dream Render
-1 Beacon of Unrest
-1 Bond of Revival
-1 Buried Alive
-1 Careful Study
-1 Charcoal Diamond
-1 Chart a Course
-1 Commander's Sphere
-1 Compulsive Research
-1 Consider
-1 Cut Your Losses
-1 Deranged Assistant
-1 Dihada's Ploy
-1 Dread Return
-1 Elder Deep-Fiend
-1 Exhume
-1 Extract from Darkness
-1 Fact or Fiction
-1 Fleet Swallower
-1 Frantic Search
-1 Geier Reach Sanitarium
-1 Icebreaker Kraken
-1 Incarnation Technique
-1 Inkwell Leviathan
-17 Island
-1 Junk Winder
-1 Kefnet's Monument
-1 Kraken of the Straits
-1 Lorthos, the Tidemaker
-1 Merfolk Looter
+1 Celes, Rune Knight
+1 Cyan, Vengeful Samurai
+1 General Leo Cristophe
+1 Interceptor, Shadow's Hound
+1 Shadow, Mysterious Assassin
+1 Siegfried, Famed Swordsman
+1 Gau, Feral Youth
+1 Gogo, Mysterious Mime
+1 Sabin, Master Monk
+1 Strago and Relm
+1 Summon: Esper Valigarmanda
+1 Umaro, Raging Yeti
+1 Banon, the Returners' Leader
+1 Edgar, Master Machinist
+1 Kefka, Dancing Mad
+1 Locke, Treasure Hunter
+1 Mog, Moogle Warrior
+1 Setzer, Wandering Gambler
+1 The Warring Triad
+1 Sun Titan
+1 Archfiend of Depravity
+1 Sepulchral Primordial
+1 Combustible Gearhulk
+1 Flayer of the Hatebound
+1 Ruin Grinder
+1 Priest of Fell Rites
+1 Solemn Simulacrum
+1 Angel of the Ruins
+1 Palace Jailer
+1 Morbid Opportunist
+1 Pitiless Plunderer
+1 Stitcher's Supplier
+1 Anger
+1 Meteor Golem
 1 Millikin
+1 Coin of Fate
+1 The Falcon, Airship Restored
+1 Key to the City
+1 Phoenix Down
+1 Arcane Signet
+1 Commander's Sphere
 1 Mind Stone
-1 Mirror Box
-1 Nemesis of Reason
-1 Nephalia Drownyard
-1 Nezahal, Primal Tide
-1 Obsessive Stitcher
-1 Otherworldly Gaze
-1 Persist
-1 Port of Karfell
-1 Preordain
-1 River Serpent
-1 Rush of Knowledge
-1 Sea-Dasher Octopus
-1 Search for Azcanta
-1 Shipbreaker Kraken
-1 Sky Diamond
-1 Slinn Voda, the Rising Deep
 1 Sol Ring
-1 Spawning Kraken
-1 Striped Riverwinder
-1 Summon Undead
-15 Swamp
-1 Tainted Indulgence
-1 The Scarab God
-1 Thirst for Discovery
-1 Thirst for Knowledge
-1 Thought Scour
-1 Tromokratis
-1 Unmarked Grave
-1 Victimize
-1 Waker of Waves
-1 Whelming Wave
-1 Whispering Madness
-1 Wrexial, the Risen Deep
+1 Swiftfoot Boots
+1 Talisman of Conviction
+1 Talisman of Indulgence
+1 Wayfarer's Bauble
+1 Espers to Magicite
+1 Bedevil
+1 Laughing Mad
+1 Big Score
+1 Crackling Doom
+1 Mortify
+1 Rejoin the Fight
+1 Snort
+1 Tragic Arrogance
+1 Reanimate
+1 Rise of the Dark Realms
+1 Legions to Ashes
+1 Ruinous Ultimatum
+1 Night's Whisper
+1 Stitch Together
+1 Battlefield Forge
+1 Clifftop Retreat
+1 Desolate Mire
+1 Dragonskull Summit
+1 Exotic Orchard
+1 Fetid Heath
+1 Foreboding Ruins
+1 Furycalm Snarl
+1 Graven Cairns
+1 High Market
+1 Isolated Chapel
+1 Rugged Prairie
+1 Shadowblood Ridge
+1 Shineshadow Snarl
+1 Smoldering Marsh
+1 Sulfurous Springs
+1 Sunscorched Divide
+1 Ash Barrens
+1 Demolition Field
+1 Evolving Wilds
+1 Geothermal Bog
+1 Nomad Outpost
+1 Path of Ancestry
+1 Rogue's Passage
+1 Sacred Peaks
+1 Sunlit Marsh
+1 Command Tower
+4 Plains
+3 Swamp
+3 Mountain

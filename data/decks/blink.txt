@@ -1,81 +1,81 @@
-// Blink, Abdel Adrian and Candlekeep Sage (a user deck, for the archetype benchmark)
+// Phantom Premonition [KHC] [2021] (Forge precon)
 Commander
-1 Abdel Adrian, Gorion's Ward
-1 Candlekeep Sage
+1 Ranar the Ever-Watchful
 
 Deck
-12 Island
-13 Plains
-1 Thassa's Oracle
+1 Angel of Finality
+1 Angel of Serenity
+1 Arcane Artisan
 1 Arcane Signet
+1 Azorius Chancery
+1 Azorius Guildgate
+1 Azorius Signet
+1 Banishing Light
+1 Behold the Multiverse
+1 Brago, King Eternal
+1 Burnished Hart
+1 Cleansing Nova
+1 Cloudblazer
+1 Cloudgoat Ranger
 1 Command Tower
-1 Golden Egg
-1 Mirrormade
-1 Momentary Blink
-1 Alchemist's Vial
-1 Archaeomancer
-1 Augur of Bolas
-1 Cloudshift
-1 Ephemerate
-1 Man-o'-War
-1 Path to Exile
-1 Prophetic Prism
-1 Sol Ring
-1 Swords to Plowshares
-1 Wall of Omens
-1 Fellwar Stone
-1 Basalt Monolith
 1 Commander's Sphere
-1 Ichor Wellspring
-1 Myriad Landscape
-1 Prairie Stream
-1 Phyrexian Altar
-1 Cephalid Coliseum
-1 Venser, Shaper Savant
-1 Force of Will
-1 Gilded Lotus
+1 Cosmic Intervention
+1 Cryptic Caves
+1 Curse of the Swine
+1 Day of the Dragons
+1 Eerie Interlude
+1 Empyrean Eagle
+1 Ethereal Valkyrie
+1 Evangel of Heliod
 1 Flickerwisp
-1 Peregrine Drake
-1 Sea of Clouds
-1 Essence Flux
-1 Snapcaster Mage
-1 Hallowed Fountain
-1 Justiciar's Portal
-1 Altar of the Brood
-1 Disperse
-1 Glacial Fortress
-1 Commandeer
-1 Cloud of Faeries
-1 Guild Globe
-1 Teferi's Time Twist
-1 Austere Command
-1 Flicker of Fate
-1 Omen of the Sea
-1 Sleeper Dart
-1 Chain of Vapor
-1 Siren's Ruse
-1 Mindbreak Trap
-1 Elsewhere Flask
-1 Reality Acid
-1 Confounding Conundrum
-1 Spare Supplies
-1 Mystic Reflection
-1 Divide by Zero
-1 Deserted Beach
-1 Wedding Invitation
-1 Spirited Companion
-1 Otawara, Soaring City
-1 The Fall of Lord Konda // Fragment of Konda
-1 Eiganjo, Seat of the Empire
-1 Planar Incision
-1 Imposter Mech
-1 An Offer You Can't Refuse
-1 Pegasus Guardian // Rescue the Foal
-1 Decanter of Endless Water
-1 Aether Channeler
-1 The Mightstone and Weakstone
-1 The Princess Takes Flight
-1 Tax Collector
-1 Personify
-1 Spaceshift
-1 Force of Negation
+1 Gates of Istfell
+1 Geist-Honored Monk
+1 Ghostly Flicker
+1 Ghostly Prison
+1 Glacial Floodplain
+1 Goldnight Commander
+1 Hero of Bretagard
+1 Inspired Sphinx
+1 Iron Verdict
+12 Island
+1 Kor Cartographer
+1 Marble Diamond
+1 Marshal's Anthem
+1 Meandering River
+1 Meteor Golem
+1 Migratory Route
+1 Mind Stone
+1 Mist Raven
+1 Mistmeadow Witch
+1 Momentary Blink
+1 Mulldrifter
+1 Myriad Landscape
+1 Niko Defies Destiny
+1 Opal Palace
+13 Plains
+1 Ravenform
+1 Replicating Ring
+1 Restoration Angel
+1 Return to Dust
+1 Sage of the Beyond
+1 Saw It Coming
+1 Sea Gate Oracle
+1 Sejiri Refuge
+1 Sky Diamond
+1 Sol Ring
+1 Soulherder
+1 Spectral Deluge
+1 Stoic Farmer
+1 Storm Herd
+1 Sun Titan
+1 Surtland Elementalist
+1 Swiftfoot Boots
+1 Synthetic Destiny
+1 Tales of the Ancestors
+1 Thunderclap Wyvern
+1 Tranquil Cove
+1 Vega, the Watcher
+1 Wall of Omens
+1 Warhorn Blast
+1 Whirler Rogue
+1 Windfall

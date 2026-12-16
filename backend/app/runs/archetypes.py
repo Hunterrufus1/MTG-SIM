@@ -1,7 +1,8 @@
 """The archetype benchmark: does the AI play every kind of deck about as well?
 
-``mtgsim benchmark --archetypes`` plays a 1v1 round robin of nine decks of different archetypes (the four
-sample precons plus storm, blink, reanimator and control decks), the same seeds every time, and writes
+``mtgsim benchmark --archetypes`` plays a 1v1 round robin of eight Forge precons of different archetypes (the
+four samples plus Goblin Storm, Prismari Performance, Phantom Premonition and Revival Trance), the same seeds
+every time, and writes
 each deck's win rate and how the AI played it. Judge an AI change by whether the spread of win rates
 shrinks and the play numbers of the weak decks improve, not only by blunders.
 
@@ -16,7 +17,7 @@ Play numbers, per deck, from the event logs (each counted on the deck's own turn
 - ``noncombat_wins``: wins where the last life the opponent lost was not combat damage, or that weren't by
   life at all (storm, drain, alternate wins).
 
-Why 1v1: a round robin of pairs gives every deck the same opponents, which a four-player pod of nine
+Why 1v1: a round robin of pairs gives every deck the same opponents, which a four-player pod of eight
 decks can't. Commander is mostly played four-handed, so check a change in the four-player benchmark too.
 """
 
@@ -39,11 +40,10 @@ DECKS: dict[str, str] = {
     "dragons": "tribal, big creatures",
     "wizards": "spells, tribal",
     "deathtoll": "aristocrats",
-    "storm-codie": "storm (rituals and wheels)",
-    "storm-ral": "storm (cantrips and engines)",
+    "storm": "storm",
+    "spells": "spellslinger",
     "blink": "blink",
     "reanimator": "reanimator",
-    "control": "control, alternate wins",
 }
 SEED = 20261216
 GAMES_PER_PAIR = 6
