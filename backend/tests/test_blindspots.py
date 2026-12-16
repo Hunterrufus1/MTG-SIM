@@ -50,7 +50,7 @@ def test_flagged_permanents_are_cast_anyway(tmp_path: Path) -> None:
     ):
         script = f"Name:{name}\nTypes:{types}\nAI:RemoveDeck:All\n"
         (folder / f"{name[:5]}.txt").write_text(script, encoding="utf-8")
-    # the simulator's AI casts flagged creatures, artifacts and enchantments (Forge patch 0016): not listed
+    # the simulator's AI casts flagged creatures, artifacts and enchantments (Forge patch 0018): not listed
     assert forge_ai.load(tmp_path / "forge", None) == {
         "Crucible of the Spirit Dragon",
         "Dryad Arbor",
@@ -79,7 +79,7 @@ def test_wheels_and_past_in_flames_are_cast_by_rule(tmp_path: Path) -> None:
     ):
         script = f"Name:{name}\nTypes:Sorcery\nAI:RemoveDeck:All\nOracle:{oracle}\n"
         (folder / f"{name[:5]}.txt").write_text(script, encoding="utf-8")
-    # the simulator's AI casts these two when they pay off (Forge patch 0018): only Dark Deal is listed
+    # the simulator's AI casts these two when they pay off (Forge patch 0020): only Dark Deal is listed
     assert forge_ai.load(tmp_path / "forge", None) == {"Dark Deal"}
 
 

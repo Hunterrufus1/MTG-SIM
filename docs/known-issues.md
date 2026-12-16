@@ -264,7 +264,7 @@ hints and `MIN_COUNT_FOR_STORM_SPELLS=4` each left it at 19 to 27% over 48 games
 Commander storm planner. A second storm deck (lightn2, Ral, Monsoon Mage: cheap cantrips and engines)
 won 31% of 108 games: fewer storm cards went first (3 of 74), but Grapeshot copies went at tokens and
 Past in Flames and Mizzix's Mastery (both `AI:RemoveDeck:All`) stayed in hand. Plan in the "Evening out AI win rates across archetypes" doc.
-2026-12-16: Forge patch 0015 (Commander storm turn, `ai_storm_plan`) keeps storm cards and rituals for a turn that
+2026-12-16: Forge patch 0017 (Commander storm turn, `ai_storm_plan`) keeps storm cards and rituals for a turn that
 goes off and aims Grapeshot copies at a player (puzzles `storm-01`, `storm-02`). Benchmark: spellslinger 29% → 38%,
 storm 36% → 38% (within noise). Still open: loot and wheels (`AI:RemoveDeck:All`), Past in Flames, Codie's free casts.
 
@@ -273,15 +273,15 @@ Found 2026-12-16, same round robin (6 games a pair, 222 games): 214 of 220 wins 
 the decks built to win another way finished last (storm 33%, blink 35%, wizards 35%, reanimator 40%;
 elves 83%). The low decks also hold the most cards Forge marks as AI-unplayable (wizards 11, blink 6,
 storm 6) and leave the most castable spells in hand.
-2026-12-16: without look-ahead Forge never casts a flagged card at all. Forge patch 0016 casts flagged creatures,
+2026-12-16: without look-ahead Forge never casts a flagged card at all. Forge patch 0018 casts flagged creatures,
 artifacts and enchantments and Faithless Looting with spare lands: wizards 26% → 38%, spread 0.48 → 0.33
 (`archetypes-forge-default-11.json`). Flagged instants and sorceries (Windfall, Past in Flames, Rakdos Charm,
 Spelltwine) are still never cast.
-2026-12-16: Forge patch 0018 (`ai_flagged_spells`) casts Windfall when it draws 3+ cards beyond the hand and Past in
+2026-12-16: Forge patch 0020 (`ai_flagged_spells`) casts Windfall when it draws 3+ cards beyond the hand and Past in
 Flames when 2+ graveyard spells can be cast again (puzzles `flagged-01`, `flagged-02`). In the archetype benchmark
 Windfall was cast 3 times and Past in Flames twice; one game changed (`archetypes-forge-default-13.json`). Rakdos
 Charm, Spelltwine and Dark Deal are still never cast.
-2026-12-16: the AI also never used a sacrifice outlet to finish a player; Forge patch 0017 does (puzzles
+2026-12-16: the AI also never used a sacrifice outlet to finish a player; Forge patch 0019 does (puzzles
 `lethal-06`, `lethal-07`), with no change in the benchmark's games.
 
 ### KI-37 · Puzzles · cards left in hand end in the graveyard
