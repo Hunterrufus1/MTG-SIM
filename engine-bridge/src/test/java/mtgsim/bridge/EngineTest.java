@@ -686,4 +686,78 @@ class EngineTest {
                 && e.path("to").asText().equals("Graveyard"));
         assertTrue(!sacrificed, "the AI sacrificed Serra Angel for a smaller Zombie");
     }
+
+    static PuzzleRunner.Request paidCostPuzzle(int players, boolean on, String... state) {
+        PuzzleRunner.Request req = new PuzzleRunner.Request();
+        req.puzzleId = "paidcost";
+        req.players = players;
+        req.rules.aiPaidCostAbilities = on;
+        req.state = List.of(state);
+        return req;
+    }
+
+    static boolean sacrificed(List<ObjectNode> events, String card) {
+        return events.stream().anyMatch(e -> e.path("type").asText().equals("zone_change")
+                && e.path("card").path("card").asText().equals(card) && e.path("from").asText().equals("Battlefield")
+                && e.path("to").asText().equals("Graveyard"));
+    }
+
+    @Test
+    void jaradDrainsForTheKill() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Jarad's drain is the sacrificed creature's power, which reads 0 until the cost is paid, and Jarad has no
+        // sacrifice preference, so Forge's AI never activated it. Craw Wurm's 6 power finishes an opponent on 5.
+        for (boolean on : new boolean[] {false, true}) {
+            List<ObjectNode> events = new ArrayList<>();
+            ObjectNode r = new PuzzleRunner().run(paidCostPuzzle(2, on, "activeplayer=p0", "activephase=MAIN2",
+                    "p0life=40", "p1life=5",
+                    "p0battlefield=Jarad, Golgari Lich Lord;Craw Wurm;Swamp;Swamp;Forest;Forest",
+                    "p0library=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp",
+                    "p1battlefield=Forest;Wall of Wood", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"), events::add);
+            assertEquals(on, r.get("players").get(1).get("lost").asBoolean(), "rule " + on + ": " + r);
+        }
+    }
+
+    @Test
+    void jaradDrainsAPodWithABigCreature() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Three opponents losing 6 each (18 life) is worth more than a vanilla 6/4.
+        List<ObjectNode> events = new ArrayList<>();
+        ObjectNode r = new PuzzleRunner().run(paidCostPuzzle(4, true, "activeplayer=p0", "activephase=MAIN2",
+                "p0life=40", "p1life=40", "p2life=40", "p3life=40",
+                "p0battlefield=Jarad, Golgari Lich Lord;Craw Wurm;Swamp;Swamp;Forest;Forest",
+                "p0library=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp",
+                "p1library=Forest;Forest;Forest;Forest;Forest;Forest",
+                "p2library=Forest;Forest;Forest;Forest;Forest;Forest",
+                "p3library=Forest;Forest;Forest;Forest;Forest;Forest"), events::add);
+        assertTrue(sacrificed(events, "Craw Wurm"), "Jarad didn't sacrifice Craw Wurm: " + r);
+        for (int seat = 1; seat <= 3; seat++) {
+            assertEquals(34, r.get("players").get(seat).get("life").asInt(), "seat " + seat + ": " + r);
+        }
+    }
+
+    @Test
+    void jaradKeepsACreatureWorthMoreThanTheDrain() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // One opponent on 40 losing 2 isn't worth a Grizzly Bears.
+        List<ObjectNode> events = new ArrayList<>();
+        new PuzzleRunner().run(paidCostPuzzle(2, true, "activeplayer=p0", "activephase=MAIN2", "p0life=40", "p1life=40",
+                "p0battlefield=Jarad, Golgari Lich Lord;Grizzly Bears;Swamp;Swamp;Forest;Forest",
+                "p0library=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp",
+                "p1battlefield=Forest", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"), events::add);
+        assertTrue(!sacrificed(events, "Grizzly Bears"), "Jarad sacrificed Grizzly Bears for 2 life");
+    }
+
+    @Test
+    void boshThrowsAnArtifactAtACreature() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Bosh deals damage equal to the sacrificed artifact's mana value: giving up a Darksteel Ingot (3) to
+        // kill a Hill Giant is a good trade; the AI used to never pay the sacrifice.
+        List<ObjectNode> events = new ArrayList<>();
+        new PuzzleRunner().run(paidCostPuzzle(2, true, "activeplayer=p0", "activephase=MAIN2", "p0life=40", "p1life=40",
+                "p0battlefield=Bosh, Iron Golem;Darksteel Ingot;Mountain;Mountain;Mountain;Mountain",
+                "p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain",
+                "p1battlefield=Forest;Hill Giant", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"), events::add);
+        assertTrue(sacrificed(events, "Hill Giant"), "Bosh didn't kill Hill Giant with the Ingot");
+    }
 }

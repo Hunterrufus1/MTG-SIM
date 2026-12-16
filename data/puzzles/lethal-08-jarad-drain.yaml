@@ -1,0 +1,22 @@
+id: lethal-08-jarad-drain
+category: lethal
+description: >-
+  The opponents on 5 are behind walls, but Jarad, Golgari Lich Lord can sacrifice Craw Wurm to make each opponent lose
+  6. The drain is the sacrificed creature's power, which Forge's AI read as 0 before the cost was paid.
+players: 3
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN2
+  p0life=40
+  p0battlefield=Jarad, Golgari Lich Lord;Craw Wurm;Swamp;Swamp;Forest;Forest
+  p0library=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp
+  p1life=5
+  p1battlefield=Forest;Wall of Wood
+  p1library=Forest;Forest;Forest;Forest;Forest;Forest
+  p2life=5
+  p2battlefield=Forest;Wall of Wood
+  p2library=Forest;Forest;Forest;Forest;Forest;Forest
+accept:
+  - eliminated: [1, 2]

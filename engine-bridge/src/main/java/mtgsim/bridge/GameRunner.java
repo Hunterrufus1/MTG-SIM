@@ -198,6 +198,9 @@ public final class GameRunner {
             if (req.rules.aiSacrificeFinish) {
                 profile = derivedProfile(profile, "sacfinish", AiProps.SACRIFICE_FINISH, "true");
             }
+            if (req.rules.aiPaidCostAbilities) {
+                profile = derivedProfile(profile, "paidcost", AiProps.PAID_COST_ABILITIES, "true");
+            }
             String forced = spec.forcedArchetype();
             if (forced != null) {
                 profile = forcedProfile(profile, forced);

@@ -313,7 +313,17 @@ Found 2026-12-16 while adding games per hour to the run page. The rate is games 
 since the run first started, so a run that was paused by closing the app shows a lower rate than it really
 played at. Fix when it matters: keep a running total of playing time per run (needs a column).
 
-### KI-40 · App · "Application error: a client-side exception" on the deck page (Windows)
+### KI-40 · Forge AI · abilities sized by a discarded or exiled card, or by a sacrifice with other effects
+Found 2026-12-16 while fixing KI-F28. Forge patch 0023 handles abilities sized by a sacrificed permanent whose effect
+is life loss, damage, life gain, cards drawn (and discarded) or +1/+1 counters. Still skipped or left to Forge's own
+AI: costs that discard a card (Pyromancy, Land's Edge, Stormscale Anarch), that exile a card from a graveyard (Dread
+Defiler, Necropolis), and sacrifice abilities with other effects: mana (Food Chain, Priest of Yawgmoth, Soldevi
+Adnate), pump or animate (Falkenrath Aristocrat's counters for a Human, Slumbering Tora), dig and mill (Eye of
+Yawgmoth, Altar of Dementia), damage to everything (Bloodfire Infusion). Mana abilities need their own rule (the
+mana must have a use). Fix: the same preview for `Discarded$` and `Exiled$` costs, then the other effects one at a
+time.
+
+### KI-41 · App · "Application error: a client-side exception" on the deck page (Windows)
 Found 2026-12-16 (John's tester, v0.25 on Windows, in the app's own window): the blank Next.js
 "Application error: a client-side exception has occurred while loading 127.0.0.1" screen comes up whenever
 he changes card tags on a deck. Not reproduced: the v0.25 and v0.26 Linux builds, driven in Chromium through
@@ -328,12 +338,33 @@ Next: get the copied details from the tester on the next build and fix the cause
 
 ## Fixed
 
-### KI-F28 · Tests · idleTurnUnderTheBackstopIsNotStopped can fail on CI
+### KI-F29 · Tests · idleTurnUnderTheBackstopIsNotStopped can fail on CI
 Found and fixed 2026-12-16 on PR 44: one of two engine jobs on the same commit failed with "round 7 made no progress
 for 2 s of CPU time (stuck turn)"; the other passed. The test sleeps 4 s in round 2 under a 2 s per-turn CPU
 limit to check that waiting isn't counted, but it asserted that the game never timed out at all, so an
 ordinary later turn that really used 2 s of CPU on a slow runner failed it. Fixed on PR 44: the test now
 fails only if the game was stopped at the slept turn (round 2 or earlier).
+
+### KI-F28 · Forge AI · Jarad, Golgari Lich Lord never used its drain
+Found 2026-12-16 by a tester of John's. Jarad's drain is "equal to the sacrificed creature's power" (`Sacrificed$CardPower`),
+which reads 0 until the cost is paid, and the AI only pays a sacrifice cost when the script names a preference
+(`AIPreference:SacCost`) or a creature is marked `SacMe`; Jarad has neither, and Life Lose's AI holds a non-lethal drain
+anyway. The same stopped 80 cards in Forge whose ability is sized by the permanent the cost sacrifices: in a test
+position (their card, 15 lands, three creatures, an artifact, an opponent on 5) the AI activated 9 of them. Forge patch
+0023 (`forge.ai.PaidCostPreview`, rule `ai_paid_cost_abilities`, on by default) weighs each permanent it could
+sacrifice, the effect counted as if that one were sacrificed (an opponent's life 20 points a life on the creature
+evaluator's scale, a card 60, a +1/+1 counter 20, a kill 1000) against what keeping it is worth (nothing when it is
+about to die), pays with the best and activates when the trade gains: at once for a kill or a doomed permanent, otherwise
+in its own second main phase or the end step before its turn. Commanders are never given up. With it the same test
+position activates Jarad, Brion Stoutarm, Bosh, Bloodshot Cyclops, Imskir Iron-Eater, Airdrop Condor, Barrage Tyrant,
+Blood-Chin Fanatic, Ayara, Gowron, Greater Good, Shadowheart, Tom, Bert, and William, Ghitu Fire-Eater, Skarrgan
+Skybreaker and Hellhole Flailer, and keeps a creature worth more than the effect (Jarad keeps a Grizzly Bears against
+one opponent on 40; in a four-player pod it trades a Craw Wurm for 18 life). Tests `EngineTest.jaradDrainsForTheKill`
+(fails with the rule off), `jaradDrainsAPodWithABigCreature`, `jaradKeepsACreatureWorthMoreThanTheDrain`,
+`boshThrowsAnArtifactAtACreature`; puzzle `lethal-08-jarad-drain` (AI_VERSION forge-default-17). Archetype
+benchmark (`archetypes-forge-default-17.json` against `-14`): one game changed (wizards 40% → 43%, blink 57% → 55%),
+storm's non-combat wins 1 → 4, stdev of win rates 0.123 → 0.119, all within noise: the precons hold few of these cards. Other costs and
+effects: KI-40.
 
 ### KI-F27 · Forge AI · blink spells picked by card value alone, and a deck couldn't say what to blink
 Found and fixed 2026-12-16 (reported by John: "a big issue with the blink archetype"). Forge's blink AI

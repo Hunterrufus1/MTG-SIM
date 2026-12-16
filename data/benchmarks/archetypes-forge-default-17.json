@@ -1,0 +1,435 @@
+{
+  "ai_version": "forge-default-17",
+  "seed": 20261216,
+  "games_per_pair": 6,
+  "games": 168,
+  "draws": 0,
+  "spread": {
+    "max_minus_min": 0.3572,
+    "stdev": 0.1191
+  },
+  "seconds_per_game": 6.9,
+  "decks": [
+    {
+      "deck": "elves",
+      "archetype": "tribal, go wide",
+      "games": 42,
+      "wins": 28,
+      "win_rate": 0.6667,
+      "low": 0.5155,
+      "high": 0.7899,
+      "noncombat_wins": 0,
+      "turns": 409,
+      "spells_per_turn": 1.02,
+      "unused_lands": 0.9,
+      "castable_held": 0.17,
+      "storm_cards": 0,
+      "storm_first": 0,
+      "spells_before_storm": null
+    },
+    {
+      "deck": "dragons",
+      "archetype": "tribal, big creatures",
+      "games": 42,
+      "wins": 28,
+      "win_rate": 0.6667,
+      "low": 0.5155,
+      "high": 0.7899,
+      "noncombat_wins": 3,
+      "turns": 407,
+      "spells_per_turn": 0.9,
+      "unused_lands": 0.88,
+      "castable_held": 0.1,
+      "storm_cards": 0,
+      "storm_first": 0,
+      "spells_before_storm": null
+    },
+    {
+      "deck": "blink",
+      "archetype": "blink",
+      "games": 42,
+      "wins": 23,
+      "win_rate": 0.5476,
+      "low": 0.3995,
+      "high": 0.6878,
+      "noncombat_wins": 0,
+      "turns": 450,
+      "spells_per_turn": 0.99,
+      "unused_lands": 0.93,
+      "castable_held": 0.04,
+      "storm_cards": 0,
+      "storm_first": 0,
+      "spells_before_storm": null
+    },
+    {
+      "deck": "deathtoll",
+      "archetype": "aristocrats",
+      "games": 42,
+      "wins": 21,
+      "win_rate": 0.5,
+      "low": 0.3553,
+      "high": 0.6447,
+      "noncombat_wins": 0,
+      "turns": 417,
+      "spells_per_turn": 0.96,
+      "unused_lands": 0.94,
+      "castable_held": 0.19,
+      "storm_cards": 0,
+      "storm_first": 0,
+      "spells_before_storm": null
+    },
+    {
+      "deck": "reanimator",
+      "archetype": "reanimator",
+      "games": 42,
+      "wins": 21,
+      "win_rate": 0.5,
+      "low": 0.3553,
+      "high": 0.6447,
+      "noncombat_wins": 4,
+      "turns": 361,
+      "spells_per_turn": 0.83,
+      "unused_lands": 0.67,
+      "castable_held": 0.11,
+      "storm_cards": 0,
+      "storm_first": 0,
+      "spells_before_storm": null
+    },
+    {
+      "deck": "wizards",
+      "archetype": "spells, tribal",
+      "games": 42,
+      "wins": 18,
+      "win_rate": 0.4286,
+      "low": 0.2912,
+      "high": 0.5779,
+      "noncombat_wins": 2,
+      "turns": 457,
+      "spells_per_turn": 0.9,
+      "unused_lands": 0.96,
+      "castable_held": 0.05,
+      "storm_cards": 0,
+      "storm_first": 0,
+      "spells_before_storm": null
+    },
+    {
+      "deck": "spells",
+      "archetype": "spellslinger",
+      "games": 42,
+      "wins": 16,
+      "win_rate": 0.381,
+      "low": 0.25,
+      "high": 0.5319,
+      "noncombat_wins": 0,
+      "turns": 420,
+      "spells_per_turn": 1.28,
+      "unused_lands": 1.06,
+      "castable_held": 0.16,
+      "storm_cards": 8,
+      "storm_first": 3,
+      "spells_before_storm": 2.0
+    },
+    {
+      "deck": "storm",
+      "archetype": "storm",
+      "games": 42,
+      "wins": 13,
+      "win_rate": 0.3095,
+      "low": 0.1907,
+      "high": 0.4603,
+      "noncombat_wins": 4,
+      "turns": 385,
+      "spells_per_turn": 1.11,
+      "unused_lands": 0.79,
+      "castable_held": 0.21,
+      "storm_cards": 13,
+      "storm_first": 6,
+      "spells_before_storm": 0.85
+    }
+  ],
+  "head_to_head": [
+    {
+      "decks": [
+        "elves",
+        "dragons"
+      ],
+      "wins": [
+        2,
+        4
+      ]
+    },
+    {
+      "decks": [
+        "elves",
+        "wizards"
+      ],
+      "wins": [
+        5,
+        1
+      ]
+    },
+    {
+      "decks": [
+        "elves",
+        "deathtoll"
+      ],
+      "wins": [
+        4,
+        2
+      ]
+    },
+    {
+      "decks": [
+        "elves",
+        "storm"
+      ],
+      "wins": [
+        5,
+        1
+      ]
+    },
+    {
+      "decks": [
+        "elves",
+        "spells"
+      ],
+      "wins": [
+        3,
+        3
+      ]
+    },
+    {
+      "decks": [
+        "elves",
+        "blink"
+      ],
+      "wins": [
+        6,
+        0
+      ]
+    },
+    {
+      "decks": [
+        "elves",
+        "reanimator"
+      ],
+      "wins": [
+        3,
+        3
+      ]
+    },
+    {
+      "decks": [
+        "dragons",
+        "wizards"
+      ],
+      "wins": [
+        4,
+        2
+      ]
+    },
+    {
+      "decks": [
+        "dragons",
+        "deathtoll"
+      ],
+      "wins": [
+        4,
+        2
+      ]
+    },
+    {
+      "decks": [
+        "dragons",
+        "storm"
+      ],
+      "wins": [
+        5,
+        1
+      ]
+    },
+    {
+      "decks": [
+        "dragons",
+        "spells"
+      ],
+      "wins": [
+        3,
+        3
+      ]
+    },
+    {
+      "decks": [
+        "dragons",
+        "blink"
+      ],
+      "wins": [
+        5,
+        1
+      ]
+    },
+    {
+      "decks": [
+        "dragons",
+        "reanimator"
+      ],
+      "wins": [
+        3,
+        3
+      ]
+    },
+    {
+      "decks": [
+        "wizards",
+        "deathtoll"
+      ],
+      "wins": [
+        3,
+        3
+      ]
+    },
+    {
+      "decks": [
+        "wizards",
+        "storm"
+      ],
+      "wins": [
+        3,
+        3
+      ]
+    },
+    {
+      "decks": [
+        "wizards",
+        "spells"
+      ],
+      "wins": [
+        3,
+        3
+      ]
+    },
+    {
+      "decks": [
+        "wizards",
+        "blink"
+      ],
+      "wins": [
+        3,
+        3
+      ]
+    },
+    {
+      "decks": [
+        "wizards",
+        "reanimator"
+      ],
+      "wins": [
+        3,
+        3
+      ]
+    },
+    {
+      "decks": [
+        "deathtoll",
+        "storm"
+      ],
+      "wins": [
+        6,
+        0
+      ]
+    },
+    {
+      "decks": [
+        "deathtoll",
+        "spells"
+      ],
+      "wins": [
+        4,
+        2
+      ]
+    },
+    {
+      "decks": [
+        "deathtoll",
+        "blink"
+      ],
+      "wins": [
+        2,
+        4
+      ]
+    },
+    {
+      "decks": [
+        "deathtoll",
+        "reanimator"
+      ],
+      "wins": [
+        2,
+        4
+      ]
+    },
+    {
+      "decks": [
+        "storm",
+        "spells"
+      ],
+      "wins": [
+        2,
+        4
+      ]
+    },
+    {
+      "decks": [
+        "storm",
+        "blink"
+      ],
+      "wins": [
+        1,
+        5
+      ]
+    },
+    {
+      "decks": [
+        "storm",
+        "reanimator"
+      ],
+      "wins": [
+        5,
+        1
+      ]
+    },
+    {
+      "decks": [
+        "spells",
+        "blink"
+      ],
+      "wins": [
+        0,
+        6
+      ]
+    },
+    {
+      "decks": [
+        "spells",
+        "reanimator"
+      ],
+      "wins": [
+        1,
+        5
+      ]
+    },
+    {
+      "decks": [
+        "blink",
+        "reanimator"
+      ],
+      "wins": [
+        4,
+        2
+      ]
+    }
+  ],
+  "failed_games": 0,
+  "wall_seconds": 401,
+  "workers": 4
+}

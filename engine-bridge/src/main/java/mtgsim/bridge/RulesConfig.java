@@ -120,6 +120,13 @@ public final class RulesConfig {
     @JsonProperty("ai_sacrifice_finish")
     public boolean aiSacrificeFinish = true;
 
+    /**
+     * Activate abilities sized by the permanent their cost sacrifices (Jarad, Golgari Lich Lord; Brion Stoutarm; Bosh,
+     * Iron Golem) when the trade gains (Forge patch 0023).
+     */
+    @JsonProperty("ai_paid_cost_abilities")
+    public boolean aiPaidCostAbilities = true;
+
     @JsonProperty("ai_timeout_s")
     public int aiTimeoutSeconds = 60;
 
