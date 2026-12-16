@@ -85,6 +85,41 @@ public final class RulesConfig {
     @JsonProperty("ai_pod_lookahead")
     public boolean aiPodLookahead = true;
 
+    /**
+     * A Commander storm turn (Forge patch 0017): a deck with storm cards and rituals keeps them for one big turn, and
+     * storm damage goes at a player once it adds up. A deck with the storm theme always plays this way.
+     */
+    @JsonProperty("ai_storm_plan")
+    public boolean aiStormPlan = true;
+
+    /**
+     * Creatures, artifacts and enchantments Forge's card scripts mark AI:RemoveDeck:All are cast like other cards
+     * (Forge patch 0018); without it the AI never casts them.
+     */
+    @JsonProperty("ai_flagged_permanents")
+    public boolean aiFlaggedPermanents = true;
+
+    /**
+     * Windfall with an empty hand and Past in Flames with spells to cast again (both marked AI:RemoveDeck:All) are
+     * cast (Forge patch 0020); without it the AI never casts them.
+     */
+    @JsonProperty("ai_flagged_spells")
+    public boolean aiFlaggedSpells = true;
+
+    /**
+     * Spells whose own Forge AI never says yes, cast by rules of their own: Creative Technique, Surge to Victory
+     * (Forge patch 0022).
+     */
+    @JsonProperty("ai_card_logic")
+    public boolean aiCardLogic = true;
+
+    /**
+     * Sacrifice creatures to an outlet (Goblin Bombardment, Viscera Seer with Zulaport Cutthroat) when the damage and
+     * death drains kill an opponent (Forge patch 0019).
+     */
+    @JsonProperty("ai_sacrifice_finish")
+    public boolean aiSacrificeFinish = true;
+
     @JsonProperty("ai_timeout_s")
     public int aiTimeoutSeconds = 60;
 

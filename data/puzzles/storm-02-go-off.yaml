@@ -1,0 +1,18 @@
+id: storm-02-go-off
+category: lethal
+description: The opponent is at 6. Cheap spells first and rituals as needed make a storm count of 5, so Grapeshot's six copies kill; Grapeshot cast early does not.
+players: 2
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Mountain;Mountain;Mountain
+  p0hand=Grapeshot;Rite of Flame;Pyretic Ritual;Lava Dart;Gitaxian Probe;Faithless Looting
+  p0library=Seething Song;Desperate Ritual;Manamorphose;Opt;Mountain;Mountain;Mountain;Mountain
+  p1life=5
+  p1battlefield=Forest;Llanowar Elves;Grizzly Bears;Craw Wurm
+  p1library=Forest;Forest;Forest;Forest;Forest;Forest
+accept:
+  - eliminated: [1]

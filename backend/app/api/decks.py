@@ -288,6 +288,44 @@ def validate(deck_id: int, body: ValidateIn, db: DB, user: CurrentUser, cards: C
     return {"ok": v.ok, "errors": v.errors, "warnings": v.warnings}
 
 
+@router.get("/decks/{deck_id}/ai-blind-spots")
+def ai_blind_spots(deck_id: int, db: DB, user: CurrentUser) -> dict[str, Any]:
+    """Cards in the deck that Forge's AI can't play, and cards it rarely cast in the deck's past runs."""
+    from app.cards.forge_ai import front_face, unplayable_in, unplayable_names
+    from app.models import Card, CardGameStat
+    from app.stats.blindspots import rarely_cast, total
+
+    d = own_deck(db, user, deck_id)
+    names = [*d.commanders, *(c.card_name for c in d.cards)]
+    unplayable = unplayable_in(names, unplayable_names())
+    # card stats name a two-faced card by its front face (KI-33): map back to the deck's name
+    in_deck = {n: n for n in names} | {front_face(n): n for n in names}
+    version_ids = [v.id for v in d.versions]
+    slots = (
+        db.execute(select(RunDeck.run_id, RunDeck.slot).where(RunDeck.deck_version_id.in_(version_ids))).all()
+        if version_ids
+        else []
+    )
+    rows: list[tuple[str, int, int]] = []
+    for run_id, slot in slots:
+        for s in db.scalars(
+            select(CardGameStat).where(CardGameStat.run_id == run_id, CardGameStat.deck_slot == slot)
+        ):
+            if s.card_name in in_deck:
+                rows.append((in_deck[s.card_name], s.games_drawn, s.games_cast))
+    cards = total(rows)
+    types = (
+        {c.name: c.type_line for c in db.scalars(select(Card).where(Card.name.in_([c.card for c in cards])))}
+        if cards
+        else {}
+    )
+    return {
+        "unplayable": unplayable,
+        "rarely_cast": rarely_cast(cards, skip=unplayable, type_lines=types),
+        "runs": len({run_id for run_id, _ in slots}),
+    }
+
+
 # ---- pods ----
 
 

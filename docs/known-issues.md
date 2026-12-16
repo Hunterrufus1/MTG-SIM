@@ -258,6 +258,56 @@ collector. Patch 0016 skips other players' cards that can't offer the AI anythin
 play (8% less CPU, identical games). Still open: the same fast pass for the player's own cards that can't be
 used at this moment (lands already tapped, cards in graveyard and exile), and the indexes above.
 
+### KI-35 · Forge AI · storm decks are played as unrelated spells
+Found 2026-12-16 (John: storm decks win less than the rest). In a 9-deck 1v1 round robin the Codie storm
+deck won 33%, last. 49 of its 72 storm spells were the first spell of the turn (no copies), 15 of 52
+rituals were the last spell of the turn (mana lost), and Faithless Looting, Windfall, Dark Deal and
+Reforge the Soul sat in hand for 137 castable turns (Forge marks the first three `AI:RemoveDeck:All`;
+Wheel of Fortune and Reforge the Soul need 2 or fewer other cards in hand). Forge reads the deck as ramp:
+its storm plan needs 8+ rituals and one-mana cantrips, its storm kill check says no with more than one
+opponent, and the storm theme in deck hints isn't passed to Forge. Swapping the unplayable cards, storm
+hints and `MIN_COUNT_FOR_STORM_SPELLS=4` each left it at 19 to 27% over 48 games (27% unchanged). Needs a
+Commander storm planner. A second storm deck (lightn2, Ral, Monsoon Mage: cheap cantrips and engines)
+won 31% of 108 games: fewer storm cards went first (3 of 74), but Grapeshot copies went at tokens and
+Past in Flames and Mizzix's Mastery (both `AI:RemoveDeck:All`) stayed in hand. Plan in the "Evening out AI win rates across archetypes" doc.
+2026-12-16: Forge patch 0017 (Commander storm turn, `ai_storm_plan`) keeps storm cards and rituals for a turn that
+goes off and aims Grapeshot copies at a player (puzzles `storm-01`, `storm-02`). Benchmark: spellslinger 29% → 38%,
+storm 36% → 38% (within noise). Still open: loot and wheels (`AI:RemoveDeck:All`), Past in Flames, Codie's free casts.
+
+### KI-36 · Forge AI · non-combat archetypes win much less
+Found 2026-12-16, same round robin (6 games a pair, 222 games): 214 of 220 wins were combat damage, and
+the decks built to win another way finished last (storm 33%, blink 35%, wizards 35%, reanimator 40%;
+elves 83%). The low decks also hold the most cards Forge marks as AI-unplayable (wizards 11, blink 6,
+storm 6) and leave the most castable spells in hand.
+2026-12-16: without look-ahead Forge never casts a flagged card at all. Forge patch 0018 casts flagged creatures,
+artifacts and enchantments and Faithless Looting with spare lands: wizards 26% → 38%, spread 0.48 → 0.33
+(`archetypes-forge-default-11.json`). Flagged instants and sorceries (Windfall, Past in Flames, Rakdos Charm,
+Spelltwine) are still never cast.
+2026-12-16: Forge patch 0020 (`ai_flagged_spells`) casts Windfall when it draws 3+ cards beyond the hand and Past in
+Flames when 2+ graveyard spells can be cast again (puzzles `flagged-01`, `flagged-02`). In the archetype benchmark
+Windfall was cast 3 times and Past in Flames twice; one game changed (`archetypes-forge-default-13.json`). Rakdos
+Charm, Spelltwine and Dark Deal are still never cast.
+2026-12-16: the storm plan held storm cards that only help an attack (Empty the Warrens, Haze of Rage,
+Spreading Insurrection: 0 of 27 draws cast) for a second main phase; Forge patch 0021 casts them before combat.
+Patch 0022 (`ai_card_logic`) casts Creative Technique and Surge to Victory (0 of 25 draws cast). Benchmark
+(`archetypes-forge-default-14.json`, before the merge with PR 40): spellslinger 36% → 38%, wizards 38% → 40%,
+storm 33% → 31%, stdev 0.127 → 0.123 (all within noise). Still never cast: Epic Experiment, Clone Legion,
+Decree of Pain, Memory Plunder, Polymorphist's Jest, Spelltwine.
+2026-12-16: the AI also never used a sacrifice outlet to finish a player; Forge patch 0019 does (puzzles
+`lethal-06`, `lethal-07`), with no change in the benchmark's games.
+
+### KI-37 · Puzzles · cards left in hand end in the graveyard
+Found 2026-12-16. At the end of a puzzle the cards a player kept in hand are in its graveyard (Gray Ogre and
+Lava Axe with 3 lands: the AI cast the Ogre and kept the Axe, which ended in the graveyard), so a hold-up
+puzzle can't check that a card was kept. Not looked into yet; check what moves the hand when the turn limit
+ends the puzzle.
+
+### KI-38 · Tests · podLookaheadChangesLookAheadPlay can fail on CI
+Found 2026-12-16 on PR 39: one of two engine jobs on the same commit failed ("the pod look-ahead changed none
+of 3 games"); the other passed, and it passes locally. Look-ahead rollouts are cut by a time budget, so on a
+slow runner the three short games can come out the same with the rule off and on. A re-run passed. Fix:
+more seeds or longer games, or compare the look-ahead's scores instead of the plays.
+
 ## Fixed
 
 ### KI-F27 · Forge AI · blink spells picked by card value alone, and a deck couldn't say what to blink

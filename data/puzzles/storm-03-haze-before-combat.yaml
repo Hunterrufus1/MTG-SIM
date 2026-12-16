@@ -1,0 +1,18 @@
+id: storm-03-haze-before-combat
+category: lethal
+description: Three Raging Goblins face an opponent on 6 with no blockers. Haze of Rage gives them +1/+0 for exactly 6; the storm plan used to hold it for the second main phase, where Forge's pump AI turns it down.
+players: 2
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Mountain;Mountain;Mountain;Mountain;Raging Goblin;Raging Goblin;Raging Goblin
+  p0hand=Haze of Rage
+  p0library=Rite of Flame;Pyretic Ritual;Desperate Ritual;Seething Song;Opt;Gitaxian Probe;Manamorphose;Grapeshot
+  p1life=6
+  p1battlefield=Forest
+  p1library=Forest;Forest;Forest;Forest;Forest;Forest
+accept:
+  - eliminated: [1]

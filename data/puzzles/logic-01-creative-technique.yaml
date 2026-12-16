@@ -1,0 +1,18 @@
+id: logic-01-creative-technique
+category: lethal
+description: The opponent is at 3. Creative Technique's free spell is the only nonland card left in the library, Lava Spike.
+players: 2
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Mountain;Mountain;Mountain;Mountain;Mountain
+  p0hand=Creative Technique
+  p0library=Mountain;Mountain;Lava Spike;Mountain;Mountain;Mountain
+  p1life=3
+  p1battlefield=Forest
+  p1library=Forest;Forest;Forest;Forest;Forest;Forest
+accept:
+  - eliminated: [1]

@@ -1,0 +1,21 @@
+id: storm-01-grapeshot-in-a-pod
+category: lethal
+description: In a three-player game the player on our left is at 5. Cheap spells and rituals first make Grapeshot six copies' worth, all at that player; Grapeshot cast early, or aimed at creatures, does not kill.
+players: 3
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Mountain;Mountain;Mountain
+  p0hand=Grapeshot;Rite of Flame;Pyretic Ritual;Lava Dart;Gitaxian Probe;Faithless Looting
+  p0library=Seething Song;Desperate Ritual;Manamorphose;Opt;Mountain;Mountain;Mountain;Mountain
+  p1life=5
+  p1battlefield=Forest;Llanowar Elves;Grizzly Bears;Craw Wurm
+  p1library=Forest;Forest;Forest;Forest;Forest;Forest
+  p2life=40
+  p2battlefield=Plains;Savannah Lions;Serra Angel
+  p2library=Plains;Plains;Plains;Plains;Plains;Plains
+accept:
+  - eliminated: [1]

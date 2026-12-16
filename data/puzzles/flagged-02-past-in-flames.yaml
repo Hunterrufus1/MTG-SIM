@@ -1,0 +1,19 @@
+id: flagged-02-past-in-flames
+category: lethal
+description: Two Lava Spikes are in the graveyard and the opponent is at 6. Past in Flames (flagged AI-unplayable in Forge's script) leaves two mana to cast both again.
+players: 2
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain
+  p0hand=Past in Flames
+  p0graveyard=Lava Spike;Lava Spike
+  p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain
+  p1life=6
+  p1battlefield=Forest;Craw Wurm
+  p1library=Forest;Forest;Forest;Forest;Forest;Forest
+accept:
+  - eliminated: [1]

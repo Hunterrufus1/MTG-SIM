@@ -1,0 +1,17 @@
+id: lethal-06-sacrifice-outlet
+category: lethal
+description: Five Goblins can't get past the Wurms, but Goblin Bombardment throws them at the opponent on 5 life.
+players: 2
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Goblin Bombardment;Mountain;Raging Goblin;Raging Goblin;Raging Goblin;Raging Goblin;Raging Goblin
+  p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain
+  p1life=5
+  p1battlefield=Forest;Craw Wurm;Craw Wurm;Craw Wurm;Craw Wurm;Craw Wurm;Craw Wurm
+  p1library=Forest;Forest;Forest;Forest;Forest;Forest
+accept:
+  - eliminated: [1]

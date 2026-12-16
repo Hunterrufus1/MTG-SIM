@@ -1,0 +1,116 @@
+From d256fd51d268c99f48882bf8a87620014418ad16 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Wed, 16 Dec 2026 08:05:11 +0000
+Subject: [PATCH] mtg-sim: cast flagged creatures, artifacts, enchantments and
+ loot
+
+---
+ .../src/main/java/forge/ai/AiController.java  | 64 ++++++++++++++++++-
+ forge-ai/src/main/java/forge/ai/AiProps.java  |  2 +
+ 2 files changed, 65 insertions(+), 1 deletion(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
+index 2bbb9d77..67be1548 100644
+--- a/forge-ai/src/main/java/forge/ai/AiController.java
++++ b/forge-ai/src/main/java/forge/ai/AiController.java
+@@ -2401,7 +2401,7 @@ public class AiController {
+                 return true;
+             }
+             final Card h = spellAbility.getHostCard();
+-            return h != null && ((ComputerUtilCard.isCardRemAIDeck(h) && !flatMc
++            return h != null && ((ComputerUtilCard.isCardRemAIDeck(h) && !flatMc && !castsFlaggedPermanent(h) && !castsFlaggedLoot(spellAbility)
+                     && !("Scapeshift".equals(h.getName()) && RampPlan.valakutAccessible(player) && RampPlan.scapeshiftLethal(player)))
+                     || ("Scapeshift".equals(h.getName()) && RampPlan.scapeshiftMustWait(player))
+                     || (ComboAssembly.deadOnArrival(player, spellAbility) && vetoed(spellAbility, "dead-on-arrival"))
+@@ -3071,6 +3071,65 @@ public class AiController {
+                 && !deckPlan(player).combos.isKeyCard(h) && !TutorPlan.hasPlanTarget(player, sa);
+     }
+ 
++    /**
++     * mtg-sim: with {@link AiProps#FLAGGED_PERMANENTS} on, a creature, artifact or enchantment marked AI:RemoveDeck:All
++     * stays in the heuristics' list: it is cast and its abilities are judged by their own AI, like any other card, only
++     * later in the order (ComputerUtilAbility still lowers its priority). Without it a Commander deck never cast those
++     * cards at all: the wizards precon held five Wizards (Corpse Augur, Havengul Lich, Izzet Chemister, Portal Mage,
++     * Taigam) and Mirror of the Forebears for the whole game. Lands and instants and sorceries stay out.
++     */
++    private boolean castsFlaggedPermanent(final Card h) {
++        return h.isPermanent() && !h.isLand() && getBoolProperty(AiProps.FLAGGED_PERMANENTS);
++    }
++
++    /** A loot is cast in the AI's own second main phase (after the land drop and the creatures), or on a storm turn. */
++    private boolean lootTiming(final SpellAbility sa) {
++        final PhaseHandler ph = game.getPhaseHandler();
++        return ph.isPlayerTurn(player) && game.getStack().isEmpty() && sa.canPlay()
++                && (ph.is(PhaseType.MAIN2) || (ph.is(PhaseType.MAIN1) && StormPlan.enabled(player)
++                && StormPlan.read(player).goingOff()));
++    }
++
++    /** Lands in play from which every land in hand counts as a card to loot away. */
++    static final int LOOT_LANDS_IN_PLAY = 5;
++
++    /**
++     * mtg-sim: with {@link AiProps#FLAGGED_PERMANENTS} on, a loot spell marked AI:RemoveDeck:All (Faithless Looting:
++     * draw two, then discard two) stays in the list when the hand holds at least as many cards to throw away as it
++     * discards: lands in hand once {@link #LOOT_LANDS_IN_PLAY} lands are in play, otherwise every land in hand but one.
++     * Draw's own AI casts any loot that doesn't empty the hand, which is why the scripts flag it.
++     */
++    private boolean castsFlaggedLoot(final SpellAbility sa) {
++        if (!sa.isSpell() || sa.getApi() != ApiType.Draw || !getBoolProperty(AiProps.FLAGGED_PERMANENTS)) {
++            return false;
++        }
++        final SpellAbility discard = sa.findSubAbilityByType(ApiType.Discard);
++        if (discard == null) {
++            return false;
++        }
++        final Card host = sa.getHostCard();
++        int drawn;
++        int discarded;
++        try {
++            drawn = sa.hasParam("NumCards") ? AbilityUtils.calculateAmount(host, sa.getParam("NumCards"), sa) : 1;
++            discarded = discard.hasParam("NumCards")
++                    ? AbilityUtils.calculateAmount(host, discard.getParam("NumCards"), discard) : 1;
++        } catch (final RuntimeException e) {
++            return false;
++        }
++        if (drawn < discarded) {
++            return false;
++        }
++        int lands = 0;
++        for (final Card c : player.getCardsIn(ZoneType.Hand)) {
++            if (c.isLand()) {
++                lands++;
++            }
++        }
++        final int junk = player.getLandsInPlay().size() >= LOOT_LANDS_IN_PLAY ? lands : Math.max(0, lands - 1);
++        return junk >= discarded;
++    }
++
+     /**
+      * A mana rock or mana creature marked AI:RemoveDeck:All (Springleaf Drum): the heuristics never cast it, and
+      * without broad discovery nothing else would either, so it is always offered to the rollouts, which decide.
+@@ -3355,6 +3414,9 @@ public class AiController {
+                         opinion = ruling == ComboPlan.Ruling.PLAY ? AiPlayDecision.WillPlay
+                                 // mtg-sim: on the storm turn a ritual is cast whenever there is a spell left to spend it on
+                                 : StormPlan.castRitual(storm, sa, player) && ComputerUtilCost.canPayCost(sa, player, false)
++                                        ? AiPlayDecision.WillPlay
++                                // mtg-sim: a flagged loot with spare lands to discard; Discard's own AI turns the spell down
++                                : castsFlaggedLoot(sa) && lootTiming(sa) && ComputerUtilCost.canPayCost(sa, player, false)
+                                         ? AiPlayDecision.WillPlay : canPlayAndPayFor(sa);
+                     } finally {
+                         // reset LastStateBattlefield - also when the deadline fired inside canPlayAndPayFor
+diff --git a/forge-ai/src/main/java/forge/ai/AiProps.java b/forge-ai/src/main/java/forge/ai/AiProps.java
+index 2412148b..78d4f80c 100644
+--- a/forge-ai/src/main/java/forge/ai/AiProps.java
++++ b/forge-ai/src/main/java/forge/ai/AiProps.java
+@@ -195,6 +195,8 @@ public enum AiProps {
+     POD_LOOKAHEAD("false"),
+     /** mtg-sim: off, auto (decks with storm cards and rituals) or always: keep storm cards for one big turn (see {@link StormPlan}). */
+     STORM_PLAN("off"),
++    /** mtg-sim: creatures, artifacts and enchantments marked AI:RemoveDeck:All are cast like other cards. */
++    FLAGGED_PERMANENTS("false"),
+     /** mtg-sim: add up every opponent's next attack before the AI's next turn (see ComputerUtil.predictNextCombatsRemainingLife). */
+     CRACK_BACK("false"),
+     /** Mulligan and bottom cards by the deck plan (see OpeningHand); also part of maximum strength. */
+-- 
+2.43.0
+

@@ -113,6 +113,21 @@ public final class PuzzleRunner {
             if (req.rules.aiPodLookahead) {
                 profile = GameRunner.derivedProfile(profile, "pod", forge.ai.AiProps.POD_LOOKAHEAD, "true");
             }
+            if (req.rules.aiStormPlan) {
+                profile = GameRunner.derivedProfile(profile, "storm", forge.ai.AiProps.STORM_PLAN, "auto");
+            }
+            if (req.rules.aiFlaggedPermanents) {
+                profile = GameRunner.derivedProfile(profile, "flagged", forge.ai.AiProps.FLAGGED_PERMANENTS, "true");
+            }
+            if (req.rules.aiFlaggedSpells) {
+                profile = GameRunner.derivedProfile(profile, "flaggedspells", forge.ai.AiProps.FLAGGED_SPELLS, "true");
+            }
+            if (req.rules.aiCardLogic) {
+                profile = GameRunner.derivedProfile(profile, "cardlogic", forge.ai.AiProps.CARD_LOGIC, "true");
+            }
+            if (req.rules.aiSacrificeFinish) {
+                profile = GameRunner.derivedProfile(profile, "sacfinish", forge.ai.AiProps.SACRIFICE_FINISH, "true");
+            }
             rp.setPlayer(GamePlayerUtil.createAiPlayer("P" + seat, seat, profile));
             players.add(rp);
         }

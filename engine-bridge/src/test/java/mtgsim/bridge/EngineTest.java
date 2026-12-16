@@ -444,6 +444,153 @@ class EngineTest {
         return events;
     }
 
+    @Test
+    void stormPlanGoesOffAndAimsAtThePlayer() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // data/puzzles/storm-02-go-off: cheap spells and rituals first, then Grapeshot's six copies at the opponent on 5.
+        // Without the storm plan the AI casts Grapeshot early and aims it at creatures.
+        for (boolean plan : new boolean[] {false, true}) {
+            PuzzleRunner.Request req = new PuzzleRunner.Request();
+            req.puzzleId = "storm";
+            req.rules.aiStormPlan = plan;
+            req.state = List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=5",
+                    "p0battlefield=Mountain;Mountain;Mountain",
+                    "p0hand=Grapeshot;Rite of Flame;Pyretic Ritual;Lava Dart;Gitaxian Probe;Faithless Looting",
+                    "p0library=Seething Song;Desperate Ritual;Manamorphose;Opt;Mountain;Mountain;Mountain;Mountain",
+                    "p1battlefield=Forest;Llanowar Elves;Grizzly Bears;Craw Wurm",
+                    "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+            ObjectNode r = new PuzzleRunner().run(req, e -> { });
+            boolean killed = r.get("players").get(1).get("lost").asBoolean();
+            assertEquals(plan, killed, "storm plan " + plan + ": " + r);
+        }
+    }
+
+    @Test
+    void stormCardForCombatIsCastBeforeTheAttack() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // data/puzzles/storm-03-haze-before-combat: Haze of Rage gives three Goblins +1/+0 for 6 at an opponent on 6.
+        // The storm plan used to hold it for a second main phase, where Forge's pump AI turns it down.
+        PuzzleRunner.Request req = new PuzzleRunner.Request();
+        req.puzzleId = "storm";
+        req.state = List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=6",
+                "p0battlefield=Mountain;Mountain;Mountain;Mountain;Raging Goblin;Raging Goblin;Raging Goblin",
+                "p0hand=Haze of Rage",
+                "p0library=Rite of Flame;Pyretic Ritual;Desperate Ritual;Seething Song;Opt;Gitaxian Probe;Manamorphose;Grapeshot",
+                "p1battlefield=Forest", "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+        ObjectNode r = new PuzzleRunner().run(req, e -> { });
+        assertTrue(r.get("players").get(1).get("lost").asBoolean(), r.toString());
+    }
+
+    @Test
+    void castsCreativeTechniqueAndSurgeToVictory() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // data/puzzles/logic-01 and logic-02: their own AI (Shuffle, Change Zone) never casts them
+        List<List<String>> puzzles = List.of(
+                List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=3",
+                        "p0battlefield=Mountain;Mountain;Mountain;Mountain;Mountain", "p0hand=Creative Technique",
+                        "p0library=Mountain;Mountain;Lava Spike;Mountain;Mountain;Mountain",
+                        "p1battlefield=Forest", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"),
+                List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=7",
+                        "p0battlefield=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain;Raging Goblin;Raging Goblin",
+                        "p0hand=Surge to Victory", "p0graveyard=Lava Axe;Shock",
+                        "p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain",
+                        "p1battlefield=Forest", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"));
+        for (List<String> state : puzzles) {
+            for (boolean on : new boolean[] {false, true}) {
+                PuzzleRunner.Request req = new PuzzleRunner.Request();
+                req.puzzleId = "logic";
+                req.rules.aiCardLogic = on;
+                req.state = state;
+                ObjectNode r = new PuzzleRunner().run(req, e -> { });
+                assertEquals(on, r.get("players").get(1).get("lost").asBoolean(), "card logic " + on + ": " + r);
+            }
+        }
+    }
+
+    static boolean casts(boolean flagged, String card, String hand, String battlefield) throws Exception {
+        PuzzleRunner.Request req = new PuzzleRunner.Request();
+        req.puzzleId = "flagged";
+        req.rules.aiFlaggedPermanents = flagged;
+        req.state = List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=40", "p0battlefield=" + battlefield,
+                "p0hand=" + hand, "p0library=Island;Island;Island;Island;Island;Island;Island;Island",
+                "p1battlefield=Forest;Grizzly Bears", "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+        List<ObjectNode> events = new ArrayList<>();
+        new PuzzleRunner().run(req, events::add);
+        return events.stream().anyMatch(e -> "spell_cast".equals(e.path("type").asText()) && e.path("seat").asInt() == 0
+                && card.equals(e.path("source").path("card").asText()));
+    }
+
+    @Test
+    void castsCardsForgeFlagsAsUnplayable() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Izzet Chemister and Mirror of the Forebears are marked AI:RemoveDeck:All: without look-ahead Forge never cast them
+        for (boolean flagged : new boolean[] {false, true}) {
+            assertEquals(flagged, casts(flagged, "Izzet Chemister", "Izzet Chemister", "Mountain;Mountain;Mountain;Island"));
+            assertEquals(flagged, casts(flagged, "Mirror of the Forebears", "Mirror of the Forebears",
+                    "Island;Island;Island;Prodigal Sorcerer"));
+            // Faithless Looting with lands to spare, six lands in play
+            assertEquals(flagged, casts(flagged, "Faithless Looting", "Faithless Looting;Island;Island;Plains",
+                    "Mountain;Mountain;Mountain;Mountain;Mountain;Mountain"));
+        }
+        // not with a hand of spells and no spare land
+        assertFalse(casts(true, "Faithless Looting", "Faithless Looting;Gray Ogre;Lava Axe",
+                "Mountain;Mountain;Mountain;Mountain"));
+    }
+
+    @Test
+    void sacrificesToFinishAnOpponent() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // data/puzzles/lethal-06: the Wurms stop every attack, Goblin Bombardment throws five Goblins at 5 life
+        for (boolean finish : new boolean[] {false, true}) {
+            PuzzleRunner.Request req = new PuzzleRunner.Request();
+            req.puzzleId = "sacrifice";
+            req.rules.aiSacrificeFinish = finish;
+            req.state = List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=5",
+                    "p0battlefield=Goblin Bombardment;Mountain;Raging Goblin;Raging Goblin;Raging Goblin;Raging Goblin;Raging Goblin",
+                    "p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain",
+                    "p1battlefield=Forest;Craw Wurm;Craw Wurm;Craw Wurm;Craw Wurm;Craw Wurm;Craw Wurm",
+                    "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+            ObjectNode r = new PuzzleRunner().run(req, e -> { });
+            assertEquals(finish, r.get("players").get(1).get("lost").asBoolean(), "sacrifice finish " + finish + ": " + r);
+        }
+        // three Goblins are not enough for 5 life: nothing is thrown away
+        PuzzleRunner.Request few = new PuzzleRunner.Request();
+        few.puzzleId = "sacrifice";
+        few.state = List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=5",
+                "p0battlefield=Goblin Bombardment;Mountain;Raging Goblin;Raging Goblin;Raging Goblin",
+                "p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain",
+                "p1battlefield=Forest;Craw Wurm;Craw Wurm;Craw Wurm", "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+        ObjectNode r = new PuzzleRunner().run(few, e -> { });
+        assertEquals(5, r.get("players").get(1).get("life").asInt(), r.toString());
+    }
+
+    @Test
+    void castsWindfallAndPastInFlames() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // data/puzzles/flagged-01 and flagged-02: the AI casts a flagged wheel and Past in Flames only with the rule on
+        List<List<String>> puzzles = List.of(
+                List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=6",
+                        "p0battlefield=Volcanic Island;Volcanic Island;Volcanic Island;Mountain;Mountain",
+                        "p0hand=Windfall", "p0library=Lava Spike;Lava Spike;Mountain;Mountain;Mountain;Mountain;Mountain",
+                        "p1hand=Forest;Forest;Forest;Forest;Forest;Forest;Forest",
+                        "p1battlefield=Forest;Craw Wurm", "p1library=Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest"),
+                List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=6",
+                        "p0battlefield=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain",
+                        "p0hand=Past in Flames", "p0graveyard=Lava Spike;Lava Spike",
+                        "p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain",
+                        "p1battlefield=Forest;Craw Wurm", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"));
+        for (List<String> state : puzzles) {
+            for (boolean on : new boolean[] {false, true}) {
+                PuzzleRunner.Request req = new PuzzleRunner.Request();
+                req.puzzleId = "flagged";
+                req.rules.aiFlaggedSpells = on;
+                req.state = state;
+                ObjectNode r = new PuzzleRunner().run(req, e -> { });
+                assertEquals(on, r.get("players").get(1).get("lost").asBoolean(), "flagged spells " + on + ": " + r);
+            }
+        }
+    }
+
     static ObjectNode lastStats(List<ObjectNode> events, String card) {
         ObjectNode last = null;
         for (ObjectNode e : events) {

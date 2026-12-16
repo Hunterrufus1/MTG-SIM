@@ -181,6 +181,23 @@ public final class GameRunner {
             if (req.rules.aiPodLookahead) {
                 profile = derivedProfile(profile, "pod", AiProps.POD_LOOKAHEAD, "true");
             }
+            if (spec.hints != null && spec.hints.themes.contains("storm")) {
+                profile = derivedProfile(profile, "storm", AiProps.STORM_PLAN, "always"); // the owner says it is storm
+            } else if (req.rules.aiStormPlan) {
+                profile = derivedProfile(profile, "storm", AiProps.STORM_PLAN, "auto");
+            }
+            if (req.rules.aiFlaggedPermanents) {
+                profile = derivedProfile(profile, "flagged", AiProps.FLAGGED_PERMANENTS, "true");
+            }
+            if (req.rules.aiFlaggedSpells) {
+                profile = derivedProfile(profile, "flaggedspells", AiProps.FLAGGED_SPELLS, "true");
+            }
+            if (req.rules.aiCardLogic) {
+                profile = derivedProfile(profile, "cardlogic", AiProps.CARD_LOGIC, "true");
+            }
+            if (req.rules.aiSacrificeFinish) {
+                profile = derivedProfile(profile, "sacfinish", AiProps.SACRIFICE_FINISH, "true");
+            }
             String forced = spec.forcedArchetype();
             if (forced != null) {
                 profile = forcedProfile(profile, forced);
