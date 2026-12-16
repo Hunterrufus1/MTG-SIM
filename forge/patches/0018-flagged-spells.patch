@@ -1,0 +1,113 @@
+From 3a70dbd8292f89bad67cc9532ae47abdc9f4c607 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 08:54:16 +0000
+Subject: [PATCH] mtg-sim: cast Windfall and Past in Flames when they pay off
+
+---
+ .../src/main/java/forge/ai/AiController.java  | 62 +++++++++++++++++++
+ forge-ai/src/main/java/forge/ai/AiProps.java  |  2 +
+ 2 files changed, 64 insertions(+)
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
+index a528f4b7..5a105bc8 100644
+--- a/forge-ai/src/main/java/forge/ai/AiController.java
++++ b/forge-ai/src/main/java/forge/ai/AiController.java
+@@ -2404,6 +2404,7 @@ public class AiController {
+             }
+             final Card h = spellAbility.getHostCard();
+             return h != null && ((ComputerUtilCard.isCardRemAIDeck(h) && !flatMc && !castsFlaggedPermanent(h) && !castsFlaggedLoot(spellAbility)
++                    && !castsFlaggedSpell(spellAbility)
+                     && !("Scapeshift".equals(h.getName()) && RampPlan.valakutAccessible(player) && RampPlan.scapeshiftLethal(player)))
+                     || ("Scapeshift".equals(h.getName()) && RampPlan.scapeshiftMustWait(player))
+                     || (ComboAssembly.deadOnArrival(player, spellAbility) && vetoed(spellAbility, "dead-on-arrival"))
+@@ -3132,6 +3133,64 @@ public class AiController {
+         return junk >= discarded;
+     }
+ 
++    /** Cards a wheel must draw beyond the hand it throws away. */
++    static final int WHEEL_GAIN = 3;
++    /** Instants and sorceries Past in Flames must let the AI cast again with the mana left. */
++    static final int FLASHBACK_SPELLS = 2;
++
++    /**
++     * mtg-sim: with {@link AiProps#FLAGGED_SPELLS} on, two kinds of instant or sorcery marked AI:RemoveDeck:All are
++     * cast in the AI's own main phase with an empty stack:
++     * a wheel that draws the greatest number of cards discarded (Windfall) when it draws {@link #WHEEL_GAIN} or more
++     * cards beyond the AI's own hand, and a spell that gives the graveyard's instants and sorceries flashback (Past in
++     * Flames) when the mana left after it pays for {@link #FLASHBACK_SPELLS} or more of them, cheapest first.
++     * Their own AI (Discard, PumpAll) never judges them, which is why the scripts flag them.
++     */
++    private boolean castsFlaggedSpell(final SpellAbility sa) {
++        if (!sa.isSpell() || !getBoolProperty(AiProps.FLAGGED_SPELLS)) {
++            return false;
++        }
++        final Card host = sa.getHostCard();
++        if (host == null || !(host.isInstant() || host.isSorcery())) {
++            return false;
++        }
++        final PhaseHandler ph = game.getPhaseHandler();
++        if (!ph.isPlayerTurn(player) || !ph.getPhase().isMain() || !game.getStack().isEmpty() || !sa.canPlay()) {
++            return false;
++        }
++        final String oracle = host.getOracleText().toLowerCase();
++        if (oracle.contains("draws cards equal to the greatest number of cards a player discarded")) {
++            final int mine = CardLists.count(player.getCardsIn(ZoneType.Hand), c -> !c.equals(host));
++            int most = mine;
++            for (final Player p : player.getOpponents()) {
++                most = Math.max(most, p.getCardsIn(ZoneType.Hand).size());
++            }
++            return most - mine >= WHEEL_GAIN;
++        }
++        if (oracle.contains("in your graveyard gains flashback")) {
++            final int cost = sa.getPayCosts() == null || sa.getPayCosts().getTotalMana() == null
++                    ? 0 : sa.getPayCosts().getTotalMana().getCMC();
++            int left = ComputerUtilMana.getAvailableManaEstimate(player, false) - cost;
++            final List<Integer> costs = new ArrayList<>();
++            for (final Card c : player.getCardsIn(ZoneType.Graveyard)) {
++                if (!c.equals(host) && (c.isInstant() || c.isSorcery()) && c.getCMC() > 0) {
++                    costs.add(c.getCMC());
++                }
++            }
++            Collections.sort(costs);
++            int castable = 0;
++            for (final int c : costs) {
++                if (c > left) {
++                    break;
++                }
++                left -= c;
++                castable++;
++            }
++            return castable >= FLASHBACK_SPELLS;
++        }
++        return false;
++    }
++
+     /**
+      * A mana rock or mana creature marked AI:RemoveDeck:All (Springleaf Drum): the heuristics never cast it, and
+      * without broad discovery nothing else would either, so it is always offered to the rollouts, which decide.
+@@ -3419,6 +3478,9 @@ public class AiController {
+                                         ? AiPlayDecision.WillPlay
+                                 // mtg-sim: a flagged loot with spare lands to discard; Discard's own AI turns the spell down
+                                 : castsFlaggedLoot(sa) && lootTiming(sa) && ComputerUtilCost.canPayCost(sa, player, false)
++                                        ? AiPlayDecision.WillPlay
++                                // mtg-sim: Windfall with an empty hand, Past in Flames with spells to cast again
++                                : castsFlaggedSpell(sa) && ComputerUtilCost.canPayCost(sa, player, false)
+                                         ? AiPlayDecision.WillPlay : canPlayAndPayFor(sa);
+                     } finally {
+                         // reset LastStateBattlefield - also when the deadline fired inside canPlayAndPayFor
+diff --git a/forge-ai/src/main/java/forge/ai/AiProps.java b/forge-ai/src/main/java/forge/ai/AiProps.java
+index a3feb13b..c57823f3 100644
+--- a/forge-ai/src/main/java/forge/ai/AiProps.java
++++ b/forge-ai/src/main/java/forge/ai/AiProps.java
+@@ -197,6 +197,8 @@ public enum AiProps {
+     STORM_PLAN("off"),
+     /** mtg-sim: creatures, artifacts and enchantments marked AI:RemoveDeck:All are cast like other cards. */
+     FLAGGED_PERMANENTS("false"),
++    /** mtg-sim: Windfall and Past in Flames (marked AI:RemoveDeck:All) are cast when they pay off. */
++    FLAGGED_SPELLS("false"),
+     /** mtg-sim: sacrifice creatures to an outlet when the damage and death drains kill an opponent (see {@link SacrificeKill}). */
+     SACRIFICE_FINISH("false"),
+     /** mtg-sim: add up every opponent's next attack before the AI's next turn (see ComputerUtil.predictNextCombatsRemainingLife). */
+-- 
+2.43.0
+

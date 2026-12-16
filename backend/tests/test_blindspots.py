@@ -46,6 +46,7 @@ def test_flagged_permanents_are_cast_anyway(tmp_path: Path) -> None:
         ("Crucible of the Spirit Dragon", "Land"),
         ("Dryad Arbor", "Land Creature Forest Dryad"),
         ("Past in Flames", "Sorcery"),
+        ("Rakdos Charm", "Instant"),
     ):
         script = f"Name:{name}\nTypes:{types}\nAI:RemoveDeck:All\n"
         (folder / f"{name[:5]}.txt").write_text(script, encoding="utf-8")
@@ -54,7 +55,32 @@ def test_flagged_permanents_are_cast_anyway(tmp_path: Path) -> None:
         "Crucible of the Spirit Dragon",
         "Dryad Arbor",
         "Past in Flames",
+        "Rakdos Charm",
     }
+
+
+def test_wheels_and_past_in_flames_are_cast_by_rule(tmp_path: Path) -> None:
+    folder = tmp_path / "forge" / "res" / "cardsfolder" / "x"
+    folder.mkdir(parents=True)
+    for name, oracle in (
+        (
+            "Windfall",
+            "Each player discards their hand, then draws cards equal to the greatest number of cards a "
+            "player discarded this way.",
+        ),
+        (
+            "Past in Flames",
+            "Each instant and sorcery card in your graveyard gains flashback until end of turn.",
+        ),
+        (
+            "Dark Deal",
+            "Each player discards all the cards in their hand, then draws that many cards minus one.",
+        ),
+    ):
+        script = f"Name:{name}\nTypes:Sorcery\nAI:RemoveDeck:All\nOracle:{oracle}\n"
+        (folder / f"{name[:5]}.txt").write_text(script, encoding="utf-8")
+    # the simulator's AI casts these two when they pay off (Forge patch 0018): only Dark Deal is listed
+    assert forge_ai.load(tmp_path / "forge", None) == {"Dark Deal"}
 
 
 def test_cache_is_reused_until_the_scripts_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

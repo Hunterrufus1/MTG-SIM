@@ -1,5 +1,7 @@
 {
   "passing": [
+    "flagged-01-windfall",
+    "flagged-02-past-in-flames",
     "hold-up-01-counter-the-burn",
     "hold-up-03-creature-before-removal",
     "lethal-01-alpha-strike",

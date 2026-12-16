@@ -100,6 +100,13 @@ public final class RulesConfig {
     public boolean aiFlaggedPermanents = true;
 
     /**
+     * Windfall with an empty hand and Past in Flames with spells to cast again (both marked AI:RemoveDeck:All) are
+     * cast (Forge patch 0018); without it the AI never casts them.
+     */
+    @JsonProperty("ai_flagged_spells")
+    public boolean aiFlaggedSpells = true;
+
+    /**
      * Sacrifice creatures to an outlet (Goblin Bombardment, Viscera Seer with Zulaport Cutthroat) when the damage and
      * death drains kill an opponent (Forge patch 0017).
      */

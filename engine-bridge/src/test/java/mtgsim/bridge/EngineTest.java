@@ -522,6 +522,33 @@ class EngineTest {
         assertEquals(5, r.get("players").get(1).get("life").asInt(), r.toString());
     }
 
+    @Test
+    void castsWindfallAndPastInFlames() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // data/puzzles/flagged-01 and flagged-02: the AI casts a flagged wheel and Past in Flames only with the rule on
+        List<List<String>> puzzles = List.of(
+                List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=6",
+                        "p0battlefield=Volcanic Island;Volcanic Island;Volcanic Island;Mountain;Mountain",
+                        "p0hand=Windfall", "p0library=Lava Spike;Lava Spike;Mountain;Mountain;Mountain;Mountain;Mountain",
+                        "p1hand=Forest;Forest;Forest;Forest;Forest;Forest;Forest",
+                        "p1battlefield=Forest;Craw Wurm", "p1library=Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest"),
+                List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=6",
+                        "p0battlefield=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain",
+                        "p0hand=Past in Flames", "p0graveyard=Lava Spike;Lava Spike",
+                        "p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain",
+                        "p1battlefield=Forest;Craw Wurm", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"));
+        for (List<String> state : puzzles) {
+            for (boolean on : new boolean[] {false, true}) {
+                PuzzleRunner.Request req = new PuzzleRunner.Request();
+                req.puzzleId = "flagged";
+                req.rules.aiFlaggedSpells = on;
+                req.state = state;
+                ObjectNode r = new PuzzleRunner().run(req, e -> { });
+                assertEquals(on, r.get("players").get(1).get("lost").asBoolean(), "flagged spells " + on + ": " + r);
+            }
+        }
+    }
+
     static ObjectNode lastStats(List<ObjectNode> events, String card) {
         ObjectNode last = null;
         for (ObjectNode e : events) {

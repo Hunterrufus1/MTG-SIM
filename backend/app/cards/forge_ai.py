@@ -3,7 +3,8 @@
 Forge marks a card script that way when its AI has no sensible way to play the card (Windfall, Past in
 Flames). Without look-ahead Forge's AI never casts such a card, so a deck full of them looks weaker in
 the simulator than it is. The deck page lists them. Creatures, artifacts and enchantments are left out:
-the simulator's AI casts those like other cards (Forge patch 0016, rule ``ai_flagged_permanents``).
+the simulator's AI casts those like other cards (Forge patch 0016, rule ``ai_flagged_permanents``), and so
+are Windfall-style wheels and Past in Flames, cast when they pay off (patch 0018, ``ai_flagged_spells``).
 
 Reading Forge's ~34,000 card scripts takes a few seconds, so the result is kept in memory and in a
 small file in the data folder, keyed by the scripts folder's size and modification time.
@@ -29,7 +30,7 @@ def front_face(name: str) -> str:
 
 PERMANENT_TYPES = ("Creature", "Artifact", "Enchantment", "Planeswalker", "Battle")
 # bump when what counts as flagged changes, so cached lists are read again
-SCAN_VERSION = 2
+SCAN_VERSION = 3
 
 
 def _cast_anyway(types: str) -> bool:
@@ -38,17 +39,31 @@ def _cast_anyway(types: str) -> bool:
     return "Land" not in words and any(t in words for t in PERMANENT_TYPES)
 
 
+# rules text of the flagged instants and sorceries the AI casts by its own rule (Forge patch 0018)
+CAST_BY_RULE = (
+    "draws cards equal to the greatest number of cards a player discarded",
+    "in your graveyard gains flashback",
+)
+
+
+def _cast_by_rule(oracle: str) -> bool:
+    text = oracle.lower()
+    return any(t in text for t in CAST_BY_RULE)
+
+
 def _flagged(texts: Iterable[str]) -> Iterator[str]:
     for text in texts:
         if REMOVE_ALL not in text:
             continue
-        name = types = None
+        name = types = oracle = None
         for line in text.splitlines():
             if line.startswith("Name:") and name is None:
                 name = line[5:].strip()  # the first name in the script is the front face
             elif line.startswith("Types:") and types is None:
                 types = line[6:].strip()
-        if name and not _cast_anyway(types or ""):
+            elif line.startswith("Oracle:") and oracle is None:
+                oracle = line[7:].strip()
+        if name and not _cast_anyway(types or "") and not _cast_by_rule(oracle or ""):
             yield name
 
 

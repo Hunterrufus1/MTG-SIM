@@ -109,6 +109,9 @@ public final class PuzzleRunner {
             if (req.rules.aiFlaggedPermanents) {
                 profile = GameRunner.derivedProfile(profile, "flagged", forge.ai.AiProps.FLAGGED_PERMANENTS, "true");
             }
+            if (req.rules.aiFlaggedSpells) {
+                profile = GameRunner.derivedProfile(profile, "flaggedspells", forge.ai.AiProps.FLAGGED_SPELLS, "true");
+            }
             if (req.rules.aiSacrificeFinish) {
                 profile = GameRunner.derivedProfile(profile, "sacfinish", forge.ai.AiProps.SACRIFICE_FINISH, "true");
             }

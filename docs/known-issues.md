@@ -260,6 +260,10 @@ storm 6) and leave the most castable spells in hand.
 artifacts and enchantments and Faithless Looting with spare lands: wizards 26% → 38%, spread 0.48 → 0.33
 (`archetypes-forge-default-11.json`). Flagged instants and sorceries (Windfall, Past in Flames, Rakdos Charm,
 Spelltwine) are still never cast.
+2026-12-16: Forge patch 0018 (`ai_flagged_spells`) casts Windfall when it draws 3+ cards beyond the hand and Past in
+Flames when 2+ graveyard spells can be cast again (puzzles `flagged-01`, `flagged-02`). In the archetype benchmark
+Windfall was cast 3 times and Past in Flames twice; one game changed (`archetypes-forge-default-13.json`). Rakdos
+Charm, Spelltwine and Dark Deal are still never cast.
 2026-12-16: the AI also never used a sacrifice outlet to finish a player; Forge patch 0017 does (puzzles
 `lethal-06`, `lethal-07`), with no change in the benchmark's games.
 

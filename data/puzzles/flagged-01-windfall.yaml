@@ -1,0 +1,19 @@
+id: flagged-01-windfall
+category: lethal
+description: The hand is only Windfall and the opponent holds seven cards. Windfall (flagged AI-unplayable in Forge's script) draws seven, and the two Lava Spikes on top kill.
+players: 2
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Volcanic Island;Volcanic Island;Volcanic Island;Mountain;Mountain
+  p0hand=Windfall
+  p0library=Lava Spike;Lava Spike;Mountain;Mountain;Mountain;Mountain;Mountain
+  p1life=6
+  p1hand=Forest;Forest;Forest;Forest;Forest;Forest;Forest
+  p1battlefield=Forest;Craw Wurm
+  p1library=Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest
+accept:
+  - eliminated: [1]
