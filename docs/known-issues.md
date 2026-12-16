@@ -314,14 +314,29 @@ since the run first started, so a run that was paused by closing the app shows a
 played at. Fix when it matters: keep a running total of playing time per run (needs a column).
 
 ### KI-40 · Forge AI · paid-cost abilities with mana, pump, dig or other effects
-Found 2026-12-16 while fixing KI-F28; discard and graveyard-exile costs fixed in KI-F29. Still left to Forge's own AI:
+Found 2026-12-16 while fixing KI-F28; discard and graveyard-exile costs fixed in KI-F30. Still left to Forge's own AI:
 sacrifice or exile abilities whose effect makes mana (Food Chain, Priest of Yawgmoth, Soldevi Adnate), pumps or
 animates (Falkenrath Aristocrat's counters for a Human, Slumbering Tora), digs or mills (Eye of Yawgmoth, Altar of
 Dementia), puts counters other than +1/+1 (Necropolis, which Forge's AI already uses), deals damage to everything
 (Bloodfire Infusion), or exiles from the top of the library (Phyrexian Devourer). Mana abilities need their own rule
 (the mana must have a use). None is in the sample or benchmark decks.
 
-### KI-F29 · Forge AI · abilities sized by a discarded card or a card exiled from the graveyard
+### KI-41 · App · "Application error: a client-side exception" on the deck page (Windows)
+Found 2026-12-16 (John's tester, v0.25 on Windows, in the app's own window): the blank Next.js
+"Application error: a client-side exception has occurred while loading 127.0.0.1" screen comes up whenever
+he changes card tags on a deck. Not reproduced: the v0.25 and v0.26 Linux builds, driven in Chromium through
+every page and through themes, card tags, deck type and saving on four decks (also with page text rewritten
+the way browser translation does), never crashed. The app window has no console, so there was nothing more
+to go on. Changes so far: a page that throws now shows "Something went wrong on this page" with the error,
+the page, the version and a short stack, plus Try again, Reload and Copy details (`web/app/error.tsx`,
+`global-error.tsx`, `components/crash.tsx`); the page is marked `translate="no"`; pages are served with
+`Cache-Control: no-cache` and the hashed `/_next/static/` files as immutable, so a page cached by the old
+version can't ask for scripts an update removed (a page whose code fails to load reloads once by itself).
+Next: get the copied details from the tester on the next build and fix the cause.
+
+## Fixed
+
+### KI-F30 · Forge AI · abilities sized by a discarded card or a card exiled from the graveyard
 Found 2026-12-16 (KI-40). Pyromancy (damage equal to a random discard's mana value), Stormscale Anarch, Land's Edge and
 Dread Defiler (life loss equal to the power of a creature card exiled from the graveyard) read their amount as 0 before
 the cost was paid, the same as KI-F28. Forge patch 0024 extends `PaidCostPreview` (same rule, `ai_paid_cost_abilities`)
@@ -331,6 +346,13 @@ the hand must gain. The AI then pays with the card it weighed (`AiCostDecision`)
 Stormscale Anarch now activate. Tests `EngineTest.pyromancyThrowsTheBigCardAtTheBestCreature`,
 `dreadDefilerExilesTheBiggestCreatureForTheKill` (both fail with the rule off), `landsEdgeDiscardsASpareLandForTheKill`.
 Archetype benchmark: the same 168 results (`archetypes-forge-default-18.json`; AI_VERSION forge-default-18).
+
+### KI-F29 · Tests · idleTurnUnderTheBackstopIsNotStopped can fail on CI
+Found and fixed 2026-12-16 on PR 44: one of two engine jobs on the same commit failed with "round 7 made no progress
+for 2 s of CPU time (stuck turn)"; the other passed. The test sleeps 4 s in round 2 under a 2 s per-turn CPU
+limit to check that waiting isn't counted, but it asserted that the game never timed out at all, so an
+ordinary later turn that really used 2 s of CPU on a slow runner failed it. Fixed on PR 44: the test now
+fails only if the game was stopped at the slept turn (round 2 or earlier).
 
 ### KI-F28 · Forge AI · Jarad, Golgari Lich Lord never used its drain
 Found 2026-12-16 by a tester of John's. Jarad's drain is "equal to the sacrificed creature's power" (`Sacrificed$CardPower`),
