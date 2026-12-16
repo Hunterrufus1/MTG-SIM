@@ -1,0 +1,102 @@
+From 731b90badca680c5efec6ab4d0aea424dd5da04c Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Wed, 16 Dec 2026 21:19:38 +0000
+Subject: [PATCH] mtg-sim: paid-cost abilities that dig, mill or damage every
+ creature
+
+---
+ .../main/java/forge/ai/PaidCostPreview.java   | 57 ++++++++++++++++++-
+ 1 file changed, 55 insertions(+), 2 deletions(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/PaidCostPreview.java b/forge-ai/src/main/java/forge/ai/PaidCostPreview.java
+index 45984fcb..75c7bd0f 100644
+--- a/forge-ai/src/main/java/forge/ai/PaidCostPreview.java
++++ b/forge-ai/src/main/java/forge/ai/PaidCostPreview.java
+@@ -29,7 +29,8 @@ import forge.game.zone.ZoneType;
+  * Jarad, Golgari Lich Lord ("each opponent loses life equal to the sacrificed creature's power"), Brion Stoutarm, Bosh,
+  * Iron Golem, Greater Good, or a creature that sacrifices itself for damage equal to its power (Flame Elemental), and
+  * likewise abilities sized by the card a cost discards (Pyromancy, Land's Edge, Mercurial Chemister) or exiles from the
+- * graveyard (Dread Defiler). Forge's AI never activated them: the amount reads 0 until the cost
++ * graveyard (Dread Defiler). Also: look at X cards and keep one (Eye of Yawgmoth), mill X (Altar of Dementia) and X damage
++ * to each creature (Bloodfire Infusion). Forge's AI never activated them: the amount reads 0 until the cost
+  * is paid, and the AI only pays a sacrifice cost when the card script names a preference ({@code AIPreference:SacCost})
+  * or a creature is marked {@code SacMe}, which these cards don't.
+  * <p>
+@@ -139,7 +140,14 @@ public final class PaidCostPreview {
+         for (SpellAbility a = sa; a != null; a = a.getSubAbility()) {
+             final ApiType api = a.getApi();
+             if (api != ApiType.LoseLife && api != ApiType.DealDamage && api != ApiType.GainLife && api != ApiType.Draw
+-                    && api != ApiType.Discard && api != ApiType.PutCounter) {
++                    && api != ApiType.Discard && api != ApiType.PutCounter && api != ApiType.Dig && api != ApiType.Mill
++                    && api != ApiType.DamageAll) {
++                return false;
++            }
++            if (api == ApiType.Dig && !simpleDig(a)) {
++                return false; // only "look at X, put one into your hand" (Eye of Yawgmoth)
++            }
++            if (api == ApiType.DamageAll && a.hasParam("ValidPlayers")) {
+                 return false;
+             }
+             if (api == ApiType.PutCounter && !"P1P1".equals(a.getParam("CounterType"))) {
+@@ -152,6 +160,13 @@ public final class PaidCostPreview {
+         return true;
+     }
+ 
++    /** A Dig that puts one of the looked-at cards into its controller's hand (Eye of Yawgmoth). */
++    static boolean simpleDig(final SpellAbility a) {
++        final String dest = a.getParamOrDefault("DestinationZone", "Hand");
++        return "Hand".equals(dest) && "1".equals(a.getParamOrDefault("ChangeNum", "1")) && !a.usesTargeting()
++                && !a.hasParam("ChangeValid") && "You".equals(a.getParamOrDefault("Defined", "You"));
++    }
++
+     /** The decision for an ability this class handles, or null to leave it to Forge's own AI. */
+     public static AiPlayDecision decide(final Player ai, final SpellAbility sa) {
+         if (!enabled(ai) || !dependsOnPaidCard(sa) || !supported(sa)) {
+@@ -419,6 +434,44 @@ public final class PaidCostPreview {
+                 }
+                 return v;
+             }
++            case Dig: {
++                // the best of X cards: one card, a little better for each extra card to choose from
++                final int x = Math.min(amount(a, "DigNum"), ai.getCardsIn(ZoneType.Library).size());
++                return x <= 0 ? 0 : CARD + 10 * Math.min(x - 1, 6);
++            }
++            case Mill: {
++                // milling an opponent seldom matters in Commander; the AI's own graveyard is left alone
++                final int n = amount(a, "NumCards");
++                if (a.usesTargeting()) {
++                    Player best = null;
++                    for (final Player p : ai.getOpponents()) {
++                        if (a.canTarget(p) && (best == null
++                                || p.getCardsIn(ZoneType.Library).size() < best.getCardsIn(ZoneType.Library).size())) {
++                            best = p;
++                        }
++                    }
++                    if (best == null) {
++                        return 0;
++                    }
++                    targets.put(a, best);
++                    return n >= best.getCardsIn(ZoneType.Library).size() ? KILL / 4 : 2 * n;
++                }
++                return 0;
++            }
++            case DamageAll: {
++                // each creature the damage kills: the opponents' count for it, the AI's own against it
++                final int amt = amount(a, "NumDmg");
++                int v = 0;
++                for (final Card c : CardLists.getValidCards(ai.getGame().getCardsIn(ZoneType.Battlefield),
++                        a.getParamOrDefault("ValidCards", "Creature"), ai, host, a)) {
++                    if (c == fodder || !c.isCreature() || c.getNetToughness() - c.getDamage() > amt
++                            || c.hasKeyword("Indestructible")) {
++                        continue;
++                    }
++                    v += (c.getController() == ai ? -1 : 1) * ComputerUtilCard.evaluateCreature(c);
++                }
++                return v;
++            }
+             default:
+                 return 0;
+         }
+-- 
+2.43.0
+
