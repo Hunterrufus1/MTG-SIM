@@ -313,6 +313,19 @@ Found 2026-12-16 while adding games per hour to the run page. The rate is games 
 since the run first started, so a run that was paused by closing the app shows a lower rate than it really
 played at. Fix when it matters: keep a running total of playing time per run (needs a column).
 
+### KI-40 · App · "Application error: a client-side exception" on the deck page (Windows)
+Found 2026-12-16 (John's tester, v0.25 on Windows, in the app's own window): the blank Next.js
+"Application error: a client-side exception has occurred while loading 127.0.0.1" screen comes up whenever
+he changes card tags on a deck. Not reproduced: the v0.25 and v0.26 Linux builds, driven in Chromium through
+every page and through themes, card tags, deck type and saving on four decks (also with page text rewritten
+the way browser translation does), never crashed. The app window has no console, so there was nothing more
+to go on. Changes so far: a page that throws now shows "Something went wrong on this page" with the error,
+the page, the version and a short stack, plus Try again, Reload and Copy details (`web/app/error.tsx`,
+`global-error.tsx`, `components/crash.tsx`); the page is marked `translate="no"`; pages are served with
+`Cache-Control: no-cache` and the hashed `/_next/static/` files as immutable, so a page cached by the old
+version can't ask for scripts an update removed (a page whose code fails to load reloads once by itself).
+Next: get the copied details from the tester on the next build and fix the cause.
+
 ## Fixed
 
 ### KI-F27 · Forge AI · blink spells picked by card value alone, and a deck couldn't say what to blink
