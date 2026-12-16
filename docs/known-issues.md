@@ -252,6 +252,11 @@ performance mode for tap/untap checks, the triple-block search worked out once p
 benchmark 16% faster with identical games. Still open: an index of which cards have replacement effects
 or static abilities, so those checks skip the rest, and a cap on block prediction for very wide boards.
 
+Update 2026-12-16: patch 0014 batches runs of 8 or more identical triggers (Scute Swarm, KI-34's worst case:
+128 copies went from 84 s to 6 s) and caches the AI's land checks; the bridge uses Java's parallel garbage
+collector. Still open: a fast pass for players whose only playable cards can't be cast at this moment (the
+ability list is about 17% of the time), and the indexes above.
+
 ## Fixed
 
 ### KI-F25 · Replay · effects and cast commanders showed as cards in the command zone

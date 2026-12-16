@@ -187,4 +187,34 @@ class SpeedChangesTest {
         assertEquals("untap=true tap=false", fast.get("Grizzly Bears"));
         assertEquals("untap=true tap=true", fast.get("Forest"));
     }
+
+    /** Scute Swarms on p0's battlefield at the end of a puzzle where p0 has n of them and plays its seventh land. */
+    static long scutesAfterLandfall(int n, int batch) throws Exception {
+        PuzzleRunner.Request req = new PuzzleRunner.Request();
+        req.puzzleId = "scute-" + n + "-" + batch;
+        req.players = 4;
+        req.rules.aiTriggerBatch = batch;
+        String scutes = String.join(";", java.util.Collections.nCopies(n, "Scute Swarm"));
+        req.state = List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=40", "p2life=40", "p3life=40",
+                "p0battlefield=" + scutes + ";Forest;Forest;Forest;Forest;Forest;Forest", "p0hand=Forest",
+                "p0library=Forest;Forest;Forest", "p1library=Mountain;Mountain;Mountain", "p2library=Forest;Forest", "p3library=Forest;Forest");
+        List<ObjectNode> events = new ArrayList<>();
+        new PuzzleRunner().run(req, events::add);
+        long in = events.stream().filter(e -> e.path("type").asText().equals("zone_change")
+                && e.path("card").path("card").asText().equals("Scute Swarm")
+                && e.path("to").asText().equals("Battlefield") && e.path("seat").asInt() == 0).count();
+        long out = events.stream().filter(e -> e.path("type").asText().equals("zone_change")
+                && e.path("card").path("card").asText().equals("Scute Swarm")
+                && e.path("from").asText().equals("Battlefield")).count();
+        return in - out;
+    }
+
+    @Test
+    void identicalTriggersBatchToTheSameBoard() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // 24 landfall triggers: each makes a copy, so the board doubles whether or not they are batched
+        assertEquals(48, scutesAfterLandfall(24, 8));
+        assertEquals(48, scutesAfterLandfall(24, 0));
+        assertEquals(8, new RulesConfig().aiTriggerBatch);
+    }
 }
