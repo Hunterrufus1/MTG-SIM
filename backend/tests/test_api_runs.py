@@ -261,6 +261,9 @@ def test_deck_hints_are_saved_and_reach_the_engine(env: Env) -> None:
     for hints in bad:
         assert c.patch(f"/decks/{ids[0]}", json={"hints": hints}).status_code == 422, hints
 
+    blink = {"themes": ["blink"], "cards": {card: ["blink"]}}
+    assert c.patch(f"/decks/{ids[0]}", json={"hints": blink}).json()["hints"] == blink
+
     hints = {
         "themes": ["tokens", "lifegain"],
         "cards": {card: ["key", "cast_early", "key"], deck["commanders"][0]: []},

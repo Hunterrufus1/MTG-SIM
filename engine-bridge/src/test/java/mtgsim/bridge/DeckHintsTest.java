@@ -28,6 +28,7 @@ class DeckHintsTest {
         assertThrows(IllegalArgumentException.class,
                 () -> hints(List.of(), Map.of("Sol Ring", List.of("protect"))).validate());
         hints(List.of("discard", "lifegain"), Map.of("Sol Ring", List.of("cast_early", "key"))).validate();
+        hints(List.of("blink"), Map.of("Mulldrifter", List.of("blink"))).validate();
     }
 
     @Test
@@ -44,6 +45,12 @@ class DeckHintsTest {
         assertTrue(DeckHints.fits("lifegain", "Whenever you gain life, draw a card.", none, none));
         assertTrue(DeckHints.fits("tokens", "Create two 1/1 green Elf Warrior creature tokens.", none, none));
         assertFalse(DeckHints.fits("lifegain", "Destroy target creature.", none, none));
+        assertTrue(DeckHints.fits("blink", "Exile target creature you control, then return that card to the battlefield "
+                + "under its owner's control.", none, none));
+        assertTrue(DeckHints.fits("blink", "Flying\nWhen Mulldrifter enters, draw two cards.", none, none));
+        assertTrue(DeckHints.fits("blink", "Whenever another creature you control enters, you gain 1 life.", none, none));
+        assertFalse(DeckHints.fits("blink", "Flying\nWhen this creature dies, draw a card.", none, none));
+        assertFalse(DeckHints.fits("blink", "This land enters tapped.", none, none));
         assertTrue(DeckHints.fits("tribal", "", Set.of("Elf", "Druid"), Set.of("Elf")));
         assertFalse(DeckHints.fits("tribal", "", Set.of("Goblin"), Set.of("Elf")));
     }

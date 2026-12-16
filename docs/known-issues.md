@@ -237,6 +237,25 @@ Found 2026-12-13. Forge reports a transforming or modal double-faced card by its
 
 ## Fixed
 
+### KI-F27 · Forge AI · blink spells picked by card value alone, and a deck couldn't say what to blink
+Found and fixed 2026-12-16 (reported by John: "a big issue with the blink archetype"). Forge's blink AI
+(`ChangeZoneAi.isPreferredTarget`) only blinks the AI's own cards that Forge sees an enters trigger on,
+and of those it takes the creature it values most (Cloudshift with Mulldrifter and Wood Elves out always
+took Mulldrifter), whatever the deck is built around. There is now a **Blink this** card tag (`BlinkMe`,
+`forge/patches/0013-blink.patch`): a tagged card is blinked first, and is a blink target even when Forge
+sees no enters trigger on it. There is also a **Blink** theme, which casts blink spells and creatures with
+an enters trigger sooner (PR #37, `BlinkTest.blinkTagPicksTheTarget`).
+
+### KI-F26 · Forge AI · a blinked commander went to the command zone instead of coming back
+Found and fixed 2026-12-16 (reported by John). A blink that returns the card later (Otherworldly
+Journey, Flickerwisp: "at the beginning of the next end step") leaves the commander in exile until then,
+and CR 903.9a lets its owner move it to the command zone when state-based actions are checked. Forge's
+AI answered yes to every such question (`SpellAbilityAi.confirmAction`'s default), so the commander went
+to the command zone and had to be recast with tax. The AI now says no when a delayed trigger will put the
+card onto the battlefield (`PlayerControllerAi.willReturnFromExile`, patch 0013). Blinks that return at
+once (Cloudshift, Ephemerate) were never affected: the card is back before state-based actions are
+checked (PR #37, `BlinkTest.commanderBlinkedUntilTheEndStepComesBack`).
+
 ### KI-F25 · Replay · effects and cast commanders showed as cards in the command zone
 Found and fixed 2026-12-16 (reported by John: cards seemed to move to the command zone). Not an engine
 bug; only the replay and live boards were wrong, in two ways. Forge keeps its effects (a regeneration
