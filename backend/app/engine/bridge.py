@@ -28,12 +28,18 @@ class BridgeError(RuntimeError):
     """The bridge rejected a request (bad deck, bad rules) or failed while running it."""
 
 
+# Java's throughput collector: a game is one busy thread with short-lived garbage, and the parallel
+# collector used 8% less CPU than the default G1 on the benchmark pod (docs/forge-notes.md).
+# MTGSIM_JAVA_OPTS replaces these.
+DEFAULT_JAVA_OPTS = ("-Xmx3g", "-XX:+UseParallelGC")
+
+
 @dataclass(frozen=True)
 class BridgeConfig:
     jar: Path
     forge_assets: Path
     java: str = "java"
-    java_opts: tuple[str, ...] = ("-Xmx3g",)
+    java_opts: tuple[str, ...] = DEFAULT_JAVA_OPTS
 
     @classmethod
     def from_env(cls) -> BridgeConfig:
@@ -41,7 +47,8 @@ class BridgeConfig:
         assets = os.environ.get("MTGSIM_FORGE_ASSETS")
         if not jar or not assets:
             raise BridgeError("set MTGSIM_BRIDGE_JAR and MTGSIM_FORGE_ASSETS (see CLAUDE.md)")
-        opts = tuple(os.environ.get("MTGSIM_JAVA_OPTS", "-Xmx3g").split())
+        env_opts = os.environ.get("MTGSIM_JAVA_OPTS")
+        opts = tuple(env_opts.split()) if env_opts else DEFAULT_JAVA_OPTS
         return cls(Path(jar), Path(assets), os.environ.get("MTGSIM_JAVA", "java"), opts)
 
 

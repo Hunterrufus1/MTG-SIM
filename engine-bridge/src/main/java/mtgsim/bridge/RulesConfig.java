@@ -123,6 +123,14 @@ public final class RulesConfig {
     @JsonProperty("ai_timeout_s")
     public int aiTimeoutSeconds = 60;
 
+    /**
+     * A run of at least this many identical triggers (Scute Swarm's landfall on a board of Scutes) resolves without
+     * a round of priority between them: players can still respond before the first one. Each round of priority asks
+     * every AI what it would cast, which on a big board is most of a turn's time. 0 turns it off.
+     */
+    @JsonProperty("ai_trigger_batch")
+    public int aiTriggerBatch = 8;
+
     public void validate() {
         if (startingLife < 1) {
             throw new IllegalArgumentException("starting_life must be at least 1");
@@ -135,6 +143,9 @@ public final class RulesConfig {
         }
         if (maxTurnSeconds < 0) {
             throw new IllegalArgumentException("max_turn_seconds must be 0 (off) or more");
+        }
+        if (aiTriggerBatch < 0 || aiTriggerBatch == 1) {
+            throw new IllegalArgumentException("ai_trigger_batch must be 0 (off) or at least 2");
         }
         if (maxSeconds < 1 || maxEvents < 1 || aiTimeoutSeconds < 1) {
             throw new IllegalArgumentException("max_seconds, max_events and ai_timeout_s must be positive");

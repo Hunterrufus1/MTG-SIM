@@ -1,4 +1,4 @@
-From 0af6210d2dbb1c7aeae936d1347b9aed93918238 Mon Sep 17 00:00:00 2001
+From 7cad41b90d802e8f9bec968a009ed5f32ba0035b Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 16 Dec 2026 08:54:16 +0000
 Subject: [PATCH] mtg-sim: cast Windfall and Past in Flames when they pay off
@@ -9,10 +9,10 @@ Subject: [PATCH] mtg-sim: cast Windfall and Past in Flames when they pay off
  2 files changed, 64 insertions(+)
 
 diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
-index a528f4b7..5a105bc8 100644
+index 883d276b..8c169b5c 100644
 --- a/forge-ai/src/main/java/forge/ai/AiController.java
 +++ b/forge-ai/src/main/java/forge/ai/AiController.java
-@@ -2404,6 +2404,7 @@ public class AiController {
+@@ -2408,6 +2408,7 @@ public class AiController {
              }
              final Card h = spellAbility.getHostCard();
              return h != null && ((ComputerUtilCard.isCardRemAIDeck(h) && !flatMc && !castsFlaggedPermanent(h) && !castsFlaggedLoot(spellAbility)
@@ -20,7 +20,7 @@ index a528f4b7..5a105bc8 100644
                      && !("Scapeshift".equals(h.getName()) && RampPlan.valakutAccessible(player) && RampPlan.scapeshiftLethal(player)))
                      || ("Scapeshift".equals(h.getName()) && RampPlan.scapeshiftMustWait(player))
                      || (ComboAssembly.deadOnArrival(player, spellAbility) && vetoed(spellAbility, "dead-on-arrival"))
-@@ -3132,6 +3133,64 @@ public class AiController {
+@@ -3136,6 +3137,64 @@ public class AiController {
          return junk >= discarded;
      }
  
@@ -85,7 +85,7 @@ index a528f4b7..5a105bc8 100644
      /**
       * A mana rock or mana creature marked AI:RemoveDeck:All (Springleaf Drum): the heuristics never cast it, and
       * without broad discovery nothing else would either, so it is always offered to the rollouts, which decide.
-@@ -3419,6 +3478,9 @@ public class AiController {
+@@ -3423,6 +3482,9 @@ public class AiController {
                                          ? AiPlayDecision.WillPlay
                                  // mtg-sim: a flagged loot with spare lands to discard; Discard's own AI turns the spell down
                                  : castsFlaggedLoot(sa) && lootTiming(sa) && ComputerUtilCost.canPayCost(sa, player, false)

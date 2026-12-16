@@ -1,0 +1,172 @@
+From a9181b45ed2a10f24121ca6da3afe303ce385dca Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Wed, 16 Dec 2026 05:55:01 +0000
+Subject: [PATCH] mtg-sim: land-enters-tapped answers cached per land choice;
+ runs of identical triggers resolve without priority between them
+
+---
+ .../src/main/java/forge/ai/AiController.java  |  8 ++-
+ .../java/forge/ai/simulation/GameCopier.java  |  1 +
+ forge-game/src/main/java/forge/game/Game.java |  7 ++
+ .../java/forge/game/phase/PhaseHandler.java   | 67 +++++++++++++++++++
+ 4 files changed, 81 insertions(+), 2 deletions(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
+index 87a5f925..759d6fca 100644
+--- a/forge-ai/src/main/java/forge/ai/AiController.java
++++ b/forge-ai/src/main/java/forge/ai/AiController.java
+@@ -607,6 +607,10 @@ public class AiController {
+     }
+ 
+     private Card chooseBestLandToPlay(CardCollection landList) {
++        // mtg-sim: whether a land enters tapped doesn't change while the AI picks a land, and the land planner asks
++        // it for the same lands many times over (each ask applies every ETB replacement, static abilities included)
++        final Map<Card, Boolean> tappedMemo = new HashMap<>();
++        final Predicate<Card> entersTapped = c -> tappedMemo.computeIfAbsent(c, this::landEntersTapped);
+         if (landList.isEmpty()) {
+             return null;
+         }
+@@ -668,7 +672,7 @@ public class AiController {
+         // Plan the next land drops against the spells in hand (and the commander): which colours are needed when, and
+         // whether a land that enters tapped costs anything this turn. It answers only when one land is clearly better.
+         if (landList.size() > 1 && getBoolProperty(AiProps.LAND_PLANNER)) {
+-            final Card planned = LandPlanner.choose(player, landList, this::landEntersTapped);
++            final Card planned = LandPlanner.choose(player, landList, entersTapped);
+             if (planned != null) {
+                 return planned;
+             }
+@@ -679,7 +683,7 @@ public class AiController {
+             CardCollection nonTappedLands = new CardCollection();
+             for (Card land : landList) {
+                 // TODO if this is the only source for a color we need badly prioritize it instead
+-                if (landEntersTapped(land)) {
++                if (entersTapped.test(land)) {
+                     continue;
+                 }
+ 
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/GameCopier.java b/forge-ai/src/main/java/forge/ai/simulation/GameCopier.java
+index bd4f2b2a..eddefa4f 100644
+--- a/forge-ai/src/main/java/forge/ai/simulation/GameCopier.java
++++ b/forge-ai/src/main/java/forge/ai/simulation/GameCopier.java
+@@ -283,6 +283,7 @@ public class GameCopier {
+         newGame.dangerouslySyncCardIdCounters(origGame);
+         newGame.EXPERIMENTAL_RESTORE_SNAPSHOT = origGame.EXPERIMENTAL_RESTORE_SNAPSHOT;
+         newGame.AI_TIMEOUT = origGame.AI_TIMEOUT;
++        newGame.MTGSIM_TRIGGER_BATCH = origGame.MTGSIM_TRIGGER_BATCH;
+         newGame.setAge(origGame.getAge());
+ 
+         // TODO countersAddedThisTurn
+diff --git a/forge-game/src/main/java/forge/game/Game.java b/forge-game/src/main/java/forge/game/Game.java
+index dd20e6db..f02339cf 100644
+--- a/forge-game/src/main/java/forge/game/Game.java
++++ b/forge-game/src/main/java/forge/game/Game.java
+@@ -104,6 +104,13 @@ public class Game {
+     // False here on purpose: it is really set by the Match/Preferences (MATCH_AI_FLAT_MONTE_CARLO, default true),
+     // and games copied for AI simulation never inherit it, so rollouts cannot recurse into themselves.
+     public boolean AI_FLAT_MONTE_CARLO = false;
++    /**
++     * mtg-sim: when at least this many identical triggered abilities (same controller, same source name, same text,
++     * no targets) sit on top of the stack and every player has passed, they resolve one after another without
++     * asking each player for priority in between (state-based actions and new triggers are still checked after each).
++     * Only when every player is an AI. 0 turns it off.
++     */
++    public int MTGSIM_TRIGGER_BATCH = 0;
+     // Whether Monte Carlo may use its maximum strength settings (bigger budgets, more lines and samples). Set by the
+     // Match when it runs on a desktop; mobile ports keep the conservative profile values. Never inherited by copies.
+     public boolean AI_FLAT_MONTE_CARLO_MAX = false;
+diff --git a/forge-game/src/main/java/forge/game/phase/PhaseHandler.java b/forge-game/src/main/java/forge/game/phase/PhaseHandler.java
+index 19206268..60f388a6 100644
+--- a/forge-game/src/main/java/forge/game/phase/PhaseHandler.java
++++ b/forge-game/src/main/java/forge/game/phase/PhaseHandler.java
+@@ -35,6 +35,8 @@ import forge.game.cost.CostEnlist;
+ import forge.game.cost.CostExert;
+ import forge.game.event.*;
+ import forge.game.player.Player;
++import forge.game.spellability.TargetChoices;
++import forge.game.spellability.SpellAbilityStackInstance;
+ import forge.game.player.PlayerCollection;
+ import forge.game.player.PlayerView;
+ import forge.game.replacement.ReplacementResult;
+@@ -1287,7 +1289,12 @@ public class PhaseHandler implements IHasForgeLog {
+                 onPhaseBegin();
+             }
+             else if (!game.getStack().hasSimultaneousStackEntries()) {
++                final SpellAbilityStackInstance first = game.getStack().peek();
++                final boolean batch = startsTriggerBatch(first);
+                 game.getStack().resolveStack();
++                if (batch) {
++                    resolveTriggerBatch(first);
++                }
+             }
+         } else {
+             pPlayerPriority = nextPlayer;
+@@ -1306,6 +1313,66 @@ public class PhaseHandler implements IHasForgeLog {
+         }
+     }
+ 
++    /** mtg-sim: two stack items are the same trigger for batching (see Game.MTGSIM_TRIGGER_BATCH). */
++    private static boolean sameTrigger(final SpellAbilityStackInstance a, final SpellAbilityStackInstance b) {
++        if (a == null || b == null || !a.isTrigger() || !b.isTrigger()) {
++            return false;
++        }
++        if (a.getActivatingPlayer() != b.getActivatingPlayer()) {
++            return false;
++        }
++        final TargetChoices ta = a.getTargetChoices();
++        final TargetChoices tb = b.getTargetChoices();
++        if ((ta != null && !ta.isEmpty()) || (tb != null && !tb.isEmpty())) {
++            return false;
++        }
++        return a.getSourceCard().getName().equals(b.getSourceCard().getName())
++                && a.getStackDescription().equals(b.getStackDescription());
++    }
++
++    /** mtg-sim: whether the top of the stack is a run of at least MTGSIM_TRIGGER_BATCH identical triggers. */
++    private boolean startsTriggerBatch(final SpellAbilityStackInstance top) {
++        final int min = game.MTGSIM_TRIGGER_BATCH;
++        if (min <= 0 || top == null || !top.isTrigger()) {
++            return false;
++        }
++        for (final Player p : game.getPlayers()) {
++            if (!p.getController().isAI()) {
++                return false;
++            }
++        }
++        int run = 0;
++        for (final SpellAbilityStackInstance si : game.getStack()) {
++            if (!sameTrigger(top, si)) {
++                break;
++            }
++            if (++run >= min) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    /**
++     * mtg-sim: resolve the rest of a run of identical triggers without a round of priority between them. Players
++     * could respond before the first one; after each, state-based actions are checked and new triggers go on the
++     * stack as usual, and a new trigger on top (or anything else) ends the run.
++     */
++    private void resolveTriggerBatch(final SpellAbilityStackInstance first) {
++        while (!game.isGameOver()) {
++            if (checkStateBasedEffects()) {
++                return;
++            }
++            if (game.getStack().isEmpty() || game.getStack().hasSimultaneousStackEntries()) {
++                return;
++            }
++            if (!sameTrigger(first, game.getStack().peek())) {
++                return;
++            }
++            game.getStack().resolveStack();
++        }
++    }
++
+     private boolean checkStateBasedEffects() {
+         final Set<Card> allAffectedCards = new HashSet<>();
+         do {
+-- 
+2.43.0
+

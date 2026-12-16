@@ -1,0 +1,117 @@
+From 85bd78b05dab53bc9aca09dd9446ed75053ddffe Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Wed, 16 Dec 2026 06:33:29 +0000
+Subject: [PATCH] mtg-sim: AI ability lists skip other players' cards that
+ cannot offer the activator anything
+
+---
+ .../java/forge/ai/ComputerUtilAbility.java    | 81 +++++++++++++++++++
+ 1 file changed, 81 insertions(+)
+
+diff --git a/forge-ai/src/main/java/forge/ai/ComputerUtilAbility.java b/forge-ai/src/main/java/forge/ai/ComputerUtilAbility.java
+index 4ad55084..0f5845fd 100644
+--- a/forge-ai/src/main/java/forge/ai/ComputerUtilAbility.java
++++ b/forge-ai/src/main/java/forge/ai/ComputerUtilAbility.java
+@@ -29,8 +29,11 @@ import forge.game.keyword.Keyword;
+ import forge.game.mana.ManaCostBeingPaid;
+ import forge.game.phase.PhaseType;
+ import forge.game.player.Player;
++import forge.game.spellability.AbilityActivated;
++import forge.game.spellability.LandAbility;
+ import forge.game.spellability.OptionalCost;
+ import forge.game.spellability.OptionalCostValue;
++import forge.game.spellability.Spell;
+ import forge.game.spellability.SpellAbility;
+ import forge.game.spellability.SpellAbilityStackInstance;
+ import forge.game.spellability.TargetChoices;
+@@ -89,9 +92,87 @@ public class ComputerUtilAbility {
+         return all;
+     }
+ 
++    // mtg-sim: cards that cannot offer the activator anything are skipped before their abilities and
++    // alternative costs are built. getAllPossibleAbilities would build them all (with a static-ability
++    // check for every MDFC, adventure or split half) only to drop every one. A card qualifies when the
++    // activator neither controls nor owns it, no effect lets anyone play it, and each of its abilities is
++    // a spell or land play (which need ownership or a may-play effect) or an activated ability only its
++    // controller may activate. Anything unusual (face down, Rooms, command zone, extra activation zones,
++    // Piracy, Shaman's Trance, other ability kinds) goes the normal way.
++    public static long skippedCards = 0;
++    public static long skipMismatches = 0;
++    public static boolean verifySkips = Boolean.getBoolean("mtgsim.verifySkips");
++    public static boolean skipCardsWithNothing = true;
++
++    public static boolean offersNothingTo(final Card c, final Player activator) {
++        if (!skipCardsWithNothing || activator == null) {
++            return false;
++        }
++        if (c.getController() == activator || c.getOwner() == activator) {
++            return false;
++        }
++        if (c.isFaceDown() || c.isInZone(ZoneType.Command) || c.isInZone(ZoneType.Stack) || !c.getMayPlay().isEmpty()) {
++            return false;
++        }
++        if (c.isInPlay()) {
++            final CardStateName state = c.getCurrentStateName();
++            if (state == CardStateName.LeftSplit || state == CardStateName.RightSplit || state == CardStateName.EmptyRoom) {
++                return false;
++            }
++        }
++        if (activator.hasKeyword("Piracy") || activator.hasKeyword("Shaman's Trance")) {
++            return false;
++        }
++        for (final SpellAbility sa : c.getSpellAbilities()) {
++            if (!offersNothing(sa)) {
++                return false;
++            }
++        }
++        if (c.isModal() && c.hasState(CardStateName.Backside)) {
++            for (final SpellAbility sa : c.getState(CardStateName.Backside).getSpellAbilities()) {
++                if (!offersNothing(sa)) {
++                    return false;
++                }
++            }
++        }
++        if (!c.isInPlay() && c.hasState(CardStateName.Secondary)) {
++            for (final SpellAbility sa : c.getState(CardStateName.Secondary).getSpellAbilities()) {
++                if (!offersNothing(sa)) {
++                    return false;
++                }
++            }
++        }
++        return true;
++    }
++
++    private static boolean offersNothing(final SpellAbility sa) {
++        if (sa.hasParam("AdditionalActivationZone") || sa.getMayPlayOption() != null || sa.isCastFromPlayEffect()) {
++            return false;
++        }
++        if (sa instanceof LandAbility) {
++            return true;
++        }
++        if (sa instanceof Spell) {
++            return sa.getRestrictions().getZone() != null;
++        }
++        if (sa instanceof AbilityActivated) {
++            return "You".equals(sa.getRestrictions().getActivator());
++        }
++        return false;
++    }
++
+     public static List<SpellAbility> getSpellAbilities(final CardCollectionView all, final Player activator) {
+         final List<SpellAbility> spellAbilities = Lists.newArrayList();
+         for (final Card c : all) {
++            if (offersNothingTo(c, activator)) {
++                skippedCards++;
++                if (verifySkips && !c.getAllPossibleAbilities(activator, false, null).isEmpty()) {
++                    skipMismatches++;
++                    System.err.println("mtg-sim: skipped " + c + " but it offers " + activator + " "
++                            + c.getAllPossibleAbilities(activator, false, null));
++                }
++                continue;
++            }
+             Multimap<SpellAbility, SpellAbility> unhiddenAltCost = ArrayListMultimap.create();
+             List<SpellAbility> possible = c.getAllPossibleAbilities(activator, false, unhiddenAltCost);
+             for (SpellAbility sa : unhiddenAltCost.keySet()) {
+-- 
+2.43.0
+

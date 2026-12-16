@@ -1,4 +1,4 @@
-From b90244ebd1fa6eedad3c11991f269682777b7fd7 Mon Sep 17 00:00:00 2001
+From fb224a2026af2d7b9b7cdbf92762673c63dcf5ff Mon Sep 17 00:00:00 2001
 From: mtg-sim <build@mtg-sim>
 Date: Wed, 16 Dec 2026 07:19:36 +0000
 Subject: [PATCH] mtg-sim: a storm turn for Commander decks
@@ -12,10 +12,10 @@ Subject: [PATCH] mtg-sim: a storm turn for Commander decks
  create mode 100644 forge-ai/src/main/java/forge/ai/StormPlan.java
 
 diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
-index 87a5f925..d1d3bfa2 100644
+index 759d6fca..2bbb9d77 100644
 --- a/forge-ai/src/main/java/forge/ai/AiController.java
 +++ b/forge-ai/src/main/java/forge/ai/AiController.java
-@@ -3264,6 +3264,9 @@ public class AiController {
+@@ -3268,6 +3268,9 @@ public class AiController {
          // mtg-sim: sorcery-speed spells before instant-speed interaction on the AI's own turn (see SpellTiming)
          final SpellTiming.Turn timing = SpellTiming.enabled(player) ? SpellTiming.read(player) : null;
          SpellTiming.order(timing, all);
@@ -25,7 +25,7 @@ index 87a5f925..d1d3bfa2 100644
  
          // read on this thread, before the evaluation thread starts: the plan is fixed for the whole game
          final ComboPlan combos = deckPlan(player).combos;
-@@ -3291,7 +3294,10 @@ public class AiController {
+@@ -3295,7 +3298,10 @@ public class AiController {
                          continue; // mtg-sim: waits for the sorcery-speed spells, or keeps a counterspell's mana up
                      }
  
@@ -37,7 +37,7 @@ index 87a5f925..d1d3bfa2 100644
                              && sa.getApi() != ApiType.Counter // AI would suck at trying to deliberately proc a Storm counterspell
                              && player.getZone(ZoneType.Hand).contains(
                                      Predicate.not(CardPredicates.LANDS.or(CardPredicates.hasKeyword("Storm")))
-@@ -3342,7 +3348,10 @@ public class AiController {
+@@ -3346,7 +3352,10 @@ public class AiController {
                      }
                      final AiPlayDecision opinion;
                      try {

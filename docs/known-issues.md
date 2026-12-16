@@ -252,6 +252,12 @@ tap/untap checks limited to the battlefield and command zone, the triple-block s
 benchmark about 11% faster with identical games. Still open: an index of which cards have replacement effects
 or static abilities, so those checks skip the rest, and a cap on block prediction for very wide boards.
 
+Update 2026-12-16: patch 0015 batches runs of 8 or more identical triggers (Scute Swarm, KI-34's worst case:
+128 copies went from 84 s to 6 s) and caches the AI's land checks; the bridge uses Java's parallel garbage
+collector. Patch 0016 skips other players' cards that can't offer the AI anything when it lists what it could
+play (8% less CPU, identical games). Still open: the same fast pass for the player's own cards that can't be
+used at this moment (lands already tapped, cards in graveyard and exile), and the indexes above.
+
 ### KI-35 · Forge AI · storm decks are played as unrelated spells
 Found 2026-12-16 (John: storm decks win less than the rest). In a 9-deck 1v1 round robin the Codie storm
 deck won 33%, last. 49 of its 72 storm spells were the first spell of the turn (no copies), 15 of 52
@@ -281,6 +287,12 @@ Spelltwine) are still never cast.
 Flames when 2+ graveyard spells can be cast again (puzzles `flagged-01`, `flagged-02`). In the archetype benchmark
 Windfall was cast 3 times and Past in Flames twice; one game changed (`archetypes-forge-default-13.json`). Rakdos
 Charm, Spelltwine and Dark Deal are still never cast.
+2026-12-16: the storm plan held storm cards that only help an attack (Empty the Warrens, Haze of Rage,
+Spreading Insurrection: 0 of 27 draws cast) for a second main phase; Forge patch 0021 casts them before combat.
+Patch 0022 (`ai_card_logic`) casts Creative Technique and Surge to Victory (0 of 25 draws cast). Benchmark
+(`archetypes-forge-default-14.json`, before the merge with PR 40): spellslinger 36% → 38%, wizards 38% → 40%,
+storm 33% → 31%, stdev 0.127 → 0.123 (all within noise). Still never cast: Epic Experiment, Clone Legion,
+Decree of Pain, Memory Plunder, Polymorphist's Jest, Spelltwine.
 2026-12-16: the AI also never used a sacrifice outlet to finish a player; Forge patch 0019 does (puzzles
 `lethal-06`, `lethal-07`), with no change in the benchmark's games.
 

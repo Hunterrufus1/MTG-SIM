@@ -1,4 +1,4 @@
-From 60b5f95348c989cf3e18ecb41a91a95911e6b52a Mon Sep 17 00:00:00 2001
+From fbe6f83de74cc512649a2dc4aa82e2cb3a440a89 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 16 Dec 2026 15:36:07 +0000
 Subject: [PATCH] mtg-sim: card logic for Creative Technique and Surge to
@@ -12,10 +12,10 @@ Subject: [PATCH] mtg-sim: card logic for Creative Technique and Surge to
  create mode 100644 forge-ai/src/main/java/forge/ai/CardLogic.java
 
 diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
-index 5a105bc8..de9e8fc4 100644
+index 8c169b5c..8044944b 100644
 --- a/forge-ai/src/main/java/forge/ai/AiController.java
 +++ b/forge-ai/src/main/java/forge/ai/AiController.java
-@@ -3481,6 +3481,9 @@ public class AiController {
+@@ -3485,6 +3485,9 @@ public class AiController {
                                          ? AiPlayDecision.WillPlay
                                  // mtg-sim: Windfall with an empty hand, Past in Flames with spells to cast again
                                  : castsFlaggedSpell(sa) && ComputerUtilCost.canPayCost(sa, player, false)

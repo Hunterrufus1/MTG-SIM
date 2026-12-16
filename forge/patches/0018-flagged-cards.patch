@@ -1,4 +1,4 @@
-From 951ba5e35376a81c51e55fb792506ef17f596352 Mon Sep 17 00:00:00 2001
+From d256fd51d268c99f48882bf8a87620014418ad16 Mon Sep 17 00:00:00 2001
 From: mtg-sim <build@mtg-sim>
 Date: Wed, 16 Dec 2026 08:05:11 +0000
 Subject: [PATCH] mtg-sim: cast flagged creatures, artifacts, enchantments and
@@ -10,10 +10,10 @@ Subject: [PATCH] mtg-sim: cast flagged creatures, artifacts, enchantments and
  2 files changed, 65 insertions(+), 1 deletion(-)
 
 diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
-index d1d3bfa2..6515e359 100644
+index 2bbb9d77..67be1548 100644
 --- a/forge-ai/src/main/java/forge/ai/AiController.java
 +++ b/forge-ai/src/main/java/forge/ai/AiController.java
-@@ -2397,7 +2397,7 @@ public class AiController {
+@@ -2401,7 +2401,7 @@ public class AiController {
                  return true;
              }
              final Card h = spellAbility.getHostCard();
@@ -22,7 +22,7 @@ index d1d3bfa2..6515e359 100644
                      && !("Scapeshift".equals(h.getName()) && RampPlan.valakutAccessible(player) && RampPlan.scapeshiftLethal(player)))
                      || ("Scapeshift".equals(h.getName()) && RampPlan.scapeshiftMustWait(player))
                      || (ComboAssembly.deadOnArrival(player, spellAbility) && vetoed(spellAbility, "dead-on-arrival"))
-@@ -3067,6 +3067,65 @@ public class AiController {
+@@ -3071,6 +3071,65 @@ public class AiController {
                  && !deckPlan(player).combos.isKeyCard(h) && !TutorPlan.hasPlanTarget(player, sa);
      }
  
@@ -88,7 +88,7 @@ index d1d3bfa2..6515e359 100644
      /**
       * A mana rock or mana creature marked AI:RemoveDeck:All (Springleaf Drum): the heuristics never cast it, and
       * without broad discovery nothing else would either, so it is always offered to the rollouts, which decide.
-@@ -3351,6 +3410,9 @@ public class AiController {
+@@ -3355,6 +3414,9 @@ public class AiController {
                          opinion = ruling == ComboPlan.Ruling.PLAY ? AiPlayDecision.WillPlay
                                  // mtg-sim: on the storm turn a ritual is cast whenever there is a spell left to spend it on
                                  : StormPlan.castRitual(storm, sa, player) && ComputerUtilCost.canPayCost(sa, player, false)
