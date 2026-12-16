@@ -141,6 +141,9 @@ public final class BridgeMain {
     static void initForge(String assetsDir) {
         GuiBase.setInterface(new HeadlessGui(assetsDir));
         FModel.initialize(null, null);
+        // Forge's own performance mode: tap, untap and produce-mana replacements are looked for only on the
+        // battlefield and in the command zone, where every such card works from (see docs/forge-notes.md)
+        forge.game.spellability.Spell.setPerformanceMode(true);
         StaticData.instance().setMulliganRule(MulliganDefs.MulliganRule.London);
     }
 

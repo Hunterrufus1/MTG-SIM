@@ -139,6 +139,14 @@ one turn running for minutes means the AI is stuck. The bridge now also stops a 
 run for `max_turn_seconds` (default 180, 0 turns it off), with the error "round R made no progress for
 N s (stuck turn)", and prints the game thread's stack to the bridge log so the stuck spot can be found.
 
+Update 2026-12-16: John's Windows logs from 2026-12-13 (14 engines at once) had 14 games stopped as stuck
+turns. None was a loop: every stack was the AI or the rules engine grinding through a big board (blocks
+predicted against dozens of tokens, counters doubled across a board, tokens made in bulk; see KI-34). The
+limits counted wall-clock time, so with many engines sharing the cores, slow turns crossed 180 s. Both
+limits now count the engine's CPU time (`CpuClock`), with the wall clock as a backstop at three times the
+limit, and the client's watchdog and the stale-run check wait correspondingly longer. Patch 0013 also cuts
+the slowest block search (KI-34). Reopen with the run's decks if "s of CPU time (stuck turn)" draws persist.
+
 ### KI-18 · Replay · what the board view can't show yet
 Found 2026-11-24, Phase 3. The replay board is rebuilt from the event log, which doesn't record
 everything: (1) a card shows its latest name for the whole game, so a clone (Body Double) shows as the
@@ -234,6 +242,15 @@ making tokens (`TokenEffectBase.makeTokenTable`). Only that game fails. Raise `M
 Found 2026-12-13. Forge reports a transforming or modal double-faced card by its front face
 ("Liliana, Heretical Healer"), so card stats list it under that name, not the deck's
 "Front // Back". Commanders are still left out of card stats by either name.
+
+### KI-34 · Forge engine · big token boards make every check slow
+Found 2026-12-16 while profiling. Most rules and AI checks visit every card in play or in the game:
+`checkStaticAbilities` re-applies every continuous effect after each action, and a replacement check asks
+all ~400 cards in a 4-player game for their replacement effects. With dozens of tokens the AI's combat
+prediction multiplies that by attackers × blockers, so one turn can take minutes. Patch 0013 (Forge's
+performance mode for tap/untap checks, the triple-block search worked out once per blocker) made the
+benchmark 16% faster with identical games. Still open: an index of which cards have replacement effects
+or static abilities, so those checks skip the rest, and a cap on block prediction for very wide boards.
 
 ## Fixed
 

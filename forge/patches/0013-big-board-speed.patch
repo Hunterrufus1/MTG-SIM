@@ -1,0 +1,146 @@
+From 4f5c2587b5cac0524800484c7e07ad395724f488 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Wed, 16 Dec 2026 04:20:54 +0000
+Subject: [PATCH] mtg-sim: faster tap/untap replacement scans and triple-block
+ search on big boards
+
+---
+ .../main/java/forge/ai/AiBlockController.java | 47 +++++++++++++------
+ forge-game/src/main/java/forge/game/Game.java | 17 +++++++
+ .../game/replacement/ReplacementHandler.java  | 13 ++++-
+ 3 files changed, 61 insertions(+), 16 deletions(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiBlockController.java b/forge-ai/src/main/java/forge/ai/AiBlockController.java
+index 4dfcdd59..8388e715 100644
+--- a/forge-ai/src/main/java/forge/ai/AiBlockController.java
++++ b/forge-ai/src/main/java/forge/ai/AiBlockController.java
+@@ -503,6 +503,13 @@ public class AiBlockController {
+             }
+ 
+             // consider a triple block if a double block was not found
++            // mtg-sim: what the inner loop asks of each third blocker depends only on the attacker and that blocker
++            // (combat doesn't change until a block is made, which ends the loop), so work it out once per blocker
++            // instead of once per pair. On a board of tokens the pairs ran into the hundreds of thousands.
++            final int netCombatDamage = attacker.getNetCombatDamage();
++            final Map<Card, int[]> thirdValues = new HashMap<>();
++            final Map<Card, Boolean> canBlockAttacker = new HashMap<>();
++            Boolean lifeInDangerNow = null;
+             blockerLoop:
+             for (final Card secondBlocker : usableBlockers) {
+                 AITimeoutTracker.check();
+@@ -517,27 +524,39 @@ public class AiBlockController {
+                 List<Card> usableBlockersAsThird = new ArrayList<>(usableBlockers);
+                 usableBlockersAsThird.remove(secondBlocker);
+ 
++                // the same for every third blocker: worked out once here (it was per pair)
++                final boolean needMore = damageNeeded > currentDamage
++                        || CombatUtil.getMinNumBlockersForAttacker(attacker, ai) > blockGang.size();
++                if (!needMore) {
++                    continue; // no third blocker can pass the first test
++                }
++
+                 // loop over the remaining blockers in search of a good third blocker candidate
+                 for (Card thirdBlocker : usableBlockersAsThird) {
+-                    final int additionalDamage3 = ComputerUtilCombat.dealsDamageAsBlocker(attacker, thirdBlocker);
+-                    final int absorbedDamage3 = ComputerUtilCombat.getEnoughDamageToKill(thirdBlocker, attacker.getNetCombatDamage(), attacker, true);
+-                    final int addedValue3 = ComputerUtilCard.evaluateCreature(secondBlocker);
+-                    final int netCombatDamage = attacker.getNetCombatDamage();
+-
+-                    if ((damageNeeded > currentDamage || CombatUtil.getMinNumBlockersForAttacker(attacker, ai) > blockGang.size())
+-                            && !(damageNeeded > currentDamage + additionalDamage2 + additionalDamage3)
+-                            // The attacker will be killed
+-                            && ((absorbedDamage2 + absorbedDamage > netCombatDamage && absorbedDamage3 + absorbedDamage > netCombatDamage
++                    AITimeoutTracker.check();
++                    final int[] third = thirdValues.computeIfAbsent(thirdBlocker, b -> new int[] {
++                            ComputerUtilCombat.dealsDamageAsBlocker(attacker, b),
++                            ComputerUtilCombat.getEnoughDamageToKill(b, netCombatDamage, attacker, true)});
++                    final int additionalDamage3 = third[0];
++                    final int absorbedDamage3 = third[1];
++                    final int addedValue3 = addedValue2; // Forge's code: evaluateCreature(secondBlocker), kept as it was
++
++                    if (damageNeeded > currentDamage + additionalDamage2 + additionalDamage3) {
++                        continue; // the attacker wouldn't die
++                    }
++                    final boolean worthIt = (absorbedDamage2 + absorbedDamage > netCombatDamage && absorbedDamage3 + absorbedDamage > netCombatDamage
+                             && absorbedDamage3 + absorbedDamage2 > netCombatDamage)
+                             // only one blocker can be killed
+                             || currentValue + addedValue2 + addedValue3 - 50 <= evalAttackerValue
+                             // or attacker is worth more
+-                            || (thirdBlocker.isToken() && absorbedDamage2 + absorbedDamage > netCombatDamage)
++                            || (thirdBlocker.isToken() && absorbedDamage2 + absorbedDamage > netCombatDamage);
+                             // or third blocker is a token and no more than two blockers will die, one of which is the third blocker (token)
+-                            || (lifeInDanger && ComputerUtilCombat.lifeInDanger(ai, combat)))
+-                            // or life is in danger
+-                            && CombatUtil.canBlock(attacker, secondBlocker, combat)
+-                            && CombatUtil.canBlock(attacker, thirdBlocker, combat)) {
++                    if (!worthIt && lifeInDanger && lifeInDangerNow == null) {
++                        lifeInDangerNow = ComputerUtilCombat.lifeInDanger(ai, combat); // or life is in danger
++                    }
++                    if ((worthIt || (lifeInDanger && lifeInDangerNow))
++                            && canBlockAttacker.computeIfAbsent(secondBlocker, b -> CombatUtil.canBlock(attacker, b, combat))
++                            && canBlockAttacker.computeIfAbsent(thirdBlocker, b -> CombatUtil.canBlock(attacker, b, combat))) {
+                         // this is needed for attackers that can't be blocked by more than 1
+                         currentAttackers.remove(attacker);
+                         combat.addBlocker(attacker, thirdBlocker);
+diff --git a/forge-game/src/main/java/forge/game/Game.java b/forge-game/src/main/java/forge/game/Game.java
+index 90e80e71..dd20e6db 100644
+--- a/forge-game/src/main/java/forge/game/Game.java
++++ b/forge-game/src/main/java/forge/game/Game.java
+@@ -890,6 +890,23 @@ public class Game {
+         }
+         visitor.visitAll(getStackZone().getCards());
+     }
++    /**
++     * mtg-sim: the cards a tap, untap or produce-mana replacement can come from in performance mode: the battlefield,
++     * the command zone and tokens about to enter. Same order as forEachCardInGame, minus the other zones.
++     */
++    public void forEachCardInPlayOrCommand(Visitor<Card> visitor) {
++        for (final Player player : getPlayers()) {
++            if (!visitor.visitAll(player.getZone(ZoneType.Battlefield).getCards(false))) {
++                return;
++            }
++            if (!visitor.visitAll(player.getZone(ZoneType.Command).getCards())) {
++                return;
++            }
++            if (!visitor.visitAll(player.getInboundTokens())) {
++                return;
++            }
++        }
++    }
+     public CardCollectionView getCardsInGame() {
+         final PlayerCollection players = getPlayers();
+         final int playerCount = players.size();
+diff --git a/forge-game/src/main/java/forge/game/replacement/ReplacementHandler.java b/forge-game/src/main/java/forge/game/replacement/ReplacementHandler.java
+index 6a4a4ef3..e23f7b91 100644
+--- a/forge-game/src/main/java/forge/game/replacement/ReplacementHandler.java
++++ b/forge-game/src/main/java/forge/game/replacement/ReplacementHandler.java
+@@ -111,7 +111,7 @@ public class ReplacementHandler {
+         final List<ReplacementEffect> possibleReplacers = Lists.newArrayList();
+ 
+         // Round up Static replacement effects
+-        game.forEachCardInGame(crd -> {
++        final Visitor<Card> collect = crd -> {
+             Card c = preList == null ? crd : preList.get(crd);
+ 
+             // only when not prelist
+@@ -171,7 +171,16 @@ public class ReplacementHandler {
+                 }
+             }
+             return true;
+-        }, affectedCard != null && affectedCard.isInZone(ZoneType.Sideboard));
++        };
++        // mtg-sim: in performance mode tap/untap/produce-mana replacements only count from the battlefield or the
++        // command zone (the check inside the visitor), so visit just those instead of every library and hand card.
++        // canTap/canUntap run this per mana source and per creature evaluation, so it is a hot path.
++        if (Spell.isPerformanceMode() && preList == null
++                && (event == ReplacementType.Tap || event == ReplacementType.Untap || event == ReplacementType.ProduceMana)) {
++            game.forEachCardInPlayOrCommand(collect);
++        } else {
++            game.forEachCardInGame(collect, affectedCard != null && affectedCard.isInZone(ZoneType.Sideboard));
++        }
+ 
+         if (affectedLKI != null) {
+             // need to set the Host Card there so it is not connected to LKI anymore?
+-- 
+2.43.0
+
