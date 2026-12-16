@@ -247,7 +247,7 @@ zone stayed there while it was on the stack. In 24 four-player games of the samp
 in a command zone for 550 steps and the commanders showed twice in 24. The bridge now marks effects
 (`"effect": true`, emblems excepted), `playlog.is_effect` also catches them in older logs (anything
 created straight into the command zone that isn't an emblem), and a commander's command-zone stand-in
-takes its real id before it moves (`test_effects_stay_out_of_the_command_zone_and_a_cast_commander_leaves_it`).
+takes its real id before it moves (PR #35, `test_effects_stay_out_of_the_command_zone_and_a_cast_commander_leaves_it`).
 
 ### KI-F23 · Release · a release tagged with a capital V got no downloads
 Found 2026-12-14 by John: release `V0.1` had only GitHub's source zips. The "App downloads" workflow
