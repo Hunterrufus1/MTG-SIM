@@ -44,6 +44,7 @@ export const THEMES: { id: string; label: string; text: string }[] = [
   { id: "stax", label: "Stax", text: "locks opponents out of casting and attacking" },
   { id: "discard", label: "Discard", text: "makes opponents discard" },
   { id: "lifegain", label: "Lifegain", text: "gains life and gets paid for it" },
+  { id: "blink", label: "Blink", text: "exiles its own creatures and returns them for their enter triggers" },
 ];
 
 export const TAGS: { id: string; label: string; text: string }[] = [
@@ -51,6 +52,7 @@ export const TAGS: { id: string; label: string; text: string }[] = [
   { id: "key", label: "Key card", text: "worth more, never discarded by choice" },
   { id: "keep", label: "Keep", text: "never discarded by choice" },
   { id: "sacrifice_first", label: "Sacrifice first", text: "the first thing to sacrifice" },
+  { id: "blink", label: "Blink this", text: "the first thing the deck's blink spells pick" },
 ];
 
 export function themeLabel(id: string): string {

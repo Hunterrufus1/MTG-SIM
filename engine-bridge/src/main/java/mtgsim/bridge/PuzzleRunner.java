@@ -48,6 +48,10 @@ public final class PuzzleRunner {
         public long seed = 1;
         public List<String> aiProfile = new ArrayList<>();
         public RulesConfig rules = new RulesConfig();
+        /** Play under Commander rules (a commander put into exile or a graveyard may go to the command zone). */
+        public boolean commander = false;
+        /** Each seat's deck hints (themes and card tags); a seat past the end, or null, has none. */
+        public List<DeckHints> hints = new ArrayList<>();
     }
 
     public ObjectNode run(Request req, Consumer<ObjectNode> events) throws Exception {
@@ -79,7 +83,13 @@ public final class PuzzleRunner {
     private ObjectNode play(Request req, Consumer<ObjectNode> events) throws Exception {
         MyRandom.setRandom(new Random(req.seed));
         GameRules rules = new GameRules(GameType.Puzzle);
-        rules.setAppliedVariants(EnumSet.of(GameType.Puzzle));
+        rules.setAppliedVariants(req.commander ? EnumSet.of(GameType.Puzzle, GameType.Commander)
+                : EnumSet.of(GameType.Puzzle));
+        for (DeckHints h : req.hints) {
+            if (h != null) {
+                h.validate();
+            }
+        }
         rules.setGamesPerMatch(1);
         rules.setCommanderDamageToLose(req.rules.commanderDamage);
 
@@ -122,6 +132,18 @@ public final class PuzzleRunner {
         EventLogger logger = new EventLogger(game, noCap, seatByPlayerId, events);
         game.subscribeToEvents(logger);
 
+        Map<Player, DeckHints> hintsOf = new HashMap<>();
+        for (Player p : game.getRegisteredPlayers()) {
+            int seat = seatByPlayerId.get(p.getId());
+            if (seat < req.hints.size() && req.hints.get(seat) != null) {
+                hintsOf.put(p, req.hints.get(seat));
+            }
+        }
+        if (!hintsOf.isEmpty()) {
+            // puts the hints back on a card after each zone change; the puzzle's own cards get them once it is set up
+            game.subscribeToEvents(new GameRunner.HintsAtStart(hintsOf));
+        }
+
         GameState state = new GameState();
         state.parse(req.state);
 
@@ -129,6 +151,7 @@ public final class PuzzleRunner {
         // Forge treats threads named "Game..." as its game thread and runs state changes inline on them.
         Thread runner = new Thread(() -> match.startGame(game, () -> {
             state.applyToGame(game);
+            hintsOf.forEach((p, h) -> h.apply(p));
             logger.setTurnStartLimit(req.turns);
         }), "Game mtgsim puzzle");
         runner.setDaemon(true);

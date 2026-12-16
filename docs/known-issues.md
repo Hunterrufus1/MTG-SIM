@@ -144,7 +144,7 @@ turns. None was a loop: every stack was the AI or the rules engine grinding thro
 predicted against dozens of tokens, counters doubled across a board, tokens made in bulk; see KI-34). The
 limits counted wall-clock time, so with many engines sharing the cores, slow turns crossed 180 s. Both
 limits now count the engine's CPU time (`CpuClock`), with the wall clock as a backstop at three times the
-limit, and the client's watchdog and the stale-run check wait correspondingly longer. Patch 0013 also cuts
+limit, and the client's watchdog and the stale-run check wait correspondingly longer. Patch 0014 also cuts
 the slowest block search (KI-34). Reopen with the run's decks if "s of CPU time (stuck turn)" draws persist.
 
 ### KI-18 · Replay · what the board view can't show yet
@@ -247,12 +247,31 @@ Found 2026-12-13. Forge reports a transforming or modal double-faced card by its
 Found 2026-12-16 while profiling. Most rules and AI checks visit every card in play or in the game:
 `checkStaticAbilities` re-applies every continuous effect after each action, and a replacement check asks
 all ~400 cards in a 4-player game for their replacement effects. With dozens of tokens the AI's combat
-prediction multiplies that by attackers × blockers, so one turn can take minutes. Patch 0013 (
+prediction multiplies that by attackers × blockers, so one turn can take minutes. Patch 0014 (
 tap/untap checks limited to the battlefield and command zone, the triple-block search worked out once per blocker) made the
 benchmark about 11% faster with identical games. Still open: an index of which cards have replacement effects
 or static abilities, so those checks skip the rest, and a cap on block prediction for very wide boards.
 
 ## Fixed
+
+### KI-F27 · Forge AI · blink spells picked by card value alone, and a deck couldn't say what to blink
+Found and fixed 2026-12-16 (reported by John: "a big issue with the blink archetype"). Forge's blink AI
+(`ChangeZoneAi.isPreferredTarget`) only blinks the AI's own cards that Forge sees an enters trigger on,
+and of those it takes the creature it values most (Cloudshift with Mulldrifter and Wood Elves out always
+took Mulldrifter), whatever the deck is built around. There is now a **Blink this** card tag (`BlinkMe`,
+`forge/patches/0013-blink.patch`): a tagged card is blinked first, and is a blink target even when Forge
+sees no enters trigger on it. There is also a **Blink** theme, which casts blink spells and creatures with
+an enters trigger sooner (PR #37, `BlinkTest.blinkTagPicksTheTarget`).
+
+### KI-F26 · Forge AI · a blinked commander went to the command zone instead of coming back
+Found and fixed 2026-12-16 (reported by John). A blink that returns the card later (Otherworldly
+Journey, Flickerwisp: "at the beginning of the next end step") leaves the commander in exile until then,
+and CR 903.9a lets its owner move it to the command zone when state-based actions are checked. Forge's
+AI answered yes to every such question (`SpellAbilityAi.confirmAction`'s default), so the commander went
+to the command zone and had to be recast with tax. The AI now says no when a delayed trigger will put the
+card onto the battlefield (`PlayerControllerAi.willReturnFromExile`, patch 0013). Blinks that return at
+once (Cloudshift, Ephemerate) were never affected: the card is back before state-based actions are
+checked (PR #37, `BlinkTest.commanderBlinkedUntilTheEndStepComesBack`).
 
 ### KI-F25 · Replay · effects and cast commanders showed as cards in the command zone
 Found and fixed 2026-12-16 (reported by John: cards seemed to move to the command zone). Not an engine

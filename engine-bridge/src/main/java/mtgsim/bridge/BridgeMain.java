@@ -142,7 +142,7 @@ public final class BridgeMain {
         GuiBase.setInterface(new HeadlessGui(assetsDir));
         FModel.initialize(null, null);
         // tap, untap and produce-mana replacements are looked for only on the battlefield and in the command
-        // zone, where every such card works from (patch 0013, see docs/forge-notes.md)
+        // zone, where every such card works from (patch 0014, see docs/forge-notes.md)
         forge.game.replacement.ReplacementHandler.setTapScansInPlayOnly(true);
         StaticData.instance().setMulliganRule(MulliganDefs.MulliganRule.London);
     }
