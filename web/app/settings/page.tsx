@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api, type AppStatus } from "@/lib/api";
-import { useAppStatus } from "@/components/appstatus";
+import { UpdateNote, useAppStatus } from "@/components/appstatus";
 import { Button, Card, ErrorNote, Field, PageTitle } from "@/components/ui";
 
 export default function SettingsPage() {
@@ -21,6 +21,26 @@ export default function SettingsPage() {
       await api("/app/settings", { method: "PUT", json: { engines: n } });
       await refresh();
       setSaved(true);
+    } catch (e) {
+      setError(e);
+    }
+  }
+
+  async function setAutoUpdate(on: boolean) {
+    setError(null);
+    try {
+      await api("/app/settings", { method: "PUT", json: { auto_update: on } });
+      await refresh();
+    } catch (e) {
+      setError(e);
+    }
+  }
+
+  async function checkForUpdate() {
+    setError(null);
+    try {
+      await api("/app/update/check", { method: "POST" });
+      await refresh();
     } catch (e) {
       setError(e);
     }
@@ -112,6 +132,11 @@ export default function SettingsPage() {
         </Button>
       </Card>
 
+      <Card className="space-y-3">
+        <h2 className="text-lg font-semibold">Updates</h2>
+        <UpdatesCard s={s} onAuto={setAutoUpdate} onCheck={checkForUpdate} refresh={refresh} />
+      </Card>
+
       <Card className="space-y-2">
         <h2 className="text-lg font-semibold">Your data</h2>
         <p className="text-sm text-ink-2">
@@ -135,5 +160,70 @@ export default function SettingsPage() {
         )}
       </Card>
     </div>
+  );
+}
+
+function UpdatesCard({
+  s,
+  onAuto,
+  onCheck,
+  refresh,
+}: {
+  s: AppStatus;
+  onAuto: (on: boolean) => void;
+  onCheck: () => void;
+  refresh: () => Promise<unknown>;
+}) {
+  const u = s.update;
+  if (!u || !u.enabled) {
+    return (
+      <p className="text-sm text-ink-2">
+        This copy of mtg-sim ({s.version}) doesn&apos;t look for updates. New versions are on{" "}
+        <a
+          href={`https://github.com/${s.repo}/releases`}
+          target="_blank"
+          rel="noreferrer"
+          className="text-accent underline"
+        >
+          GitHub
+        </a>
+        .
+      </p>
+    );
+  }
+  const installable = u.kind !== null;
+  return (
+    <>
+      <p className="text-sm text-ink-2">
+        {installable
+          ? "mtg-sim checks GitHub for a new version when it starts and every few hours. With automatic updates on, it downloads the new version in the background and installs it when you close the app. Your decks and runs carry over."
+          : "mtg-sim checks GitHub for a new version when it starts and every few hours. This copy wasn't installed with the installer or the AppImage, so it can't install updates itself; it tells you when one is out."}
+      </p>
+      {installable && (
+        <label className="flex min-h-[44px] items-center gap-3 text-sm">
+          <input
+            type="checkbox"
+            className="h-5 w-5"
+            checked={s.auto_update}
+            onChange={(e) => onAuto(e.target.checked)}
+          />
+          Update automatically
+        </label>
+      )}
+      <p className="text-sm" aria-live="polite">
+        {u.available ? (
+          <UpdateNote update={u} playing={s.playing_run !== null} refresh={refresh} />
+        ) : u.state === "checking" ? (
+          "Checking…"
+        ) : u.checked_at ? (
+          `You have the newest version (${s.version}).`
+        ) : (
+          `You have version ${s.version}. Not checked yet (the app needs an internet connection to check).`
+        )}
+      </p>
+      <Button variant="secondary" onClick={onCheck} disabled={u.state === "checking" || u.state === "downloading"}>
+        Check for updates
+      </Button>
+    </>
   );
 }

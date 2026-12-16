@@ -93,6 +93,7 @@ jobs:
     env:
       MTGSIM_HOME: ${{ github.workspace }}/smoke-home
       MTGSIM_BRIDGES: "2"
+      MTGSIM_UPDATES: "0"  # the app under test mustn't update itself from the published release
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -195,6 +196,20 @@ jobs:
           sleep 5
           cat app.log || true
           cat "$MTGSIM_HOME/logs/app.log" || true
+      - name: Update in place (Windows), the way the app updates itself, and check the app starts again
+        if: runner.os == 'Windows'
+        run: |
+          installed="$(cygpath "$LOCALAPPDATA")/Programs/MTG Sim"
+          setup="$(cygpath -w "$(ls dist/MTG-Sim-Setup-*.exe)")"
+          # run_installer: /SILENT /CLOSEAPPLICATIONS ... /relaunch=1, outside the app's job object
+          "$installed/python/python.exe" -c "import os, sys; from pathlib import Path; from app.updates import run_installer; run_installer(Path(sys.argv[1]), True, os.environ)" "$setup"
+          up=""
+          for i in $(seq 1 120); do curl -sf http://127.0.0.1:8765/api/health && up=1 && break; sleep 2; done
+          test -n "$up"
+          curl -sf http://127.0.0.1:8765/api/app/status | grep -q '"version"'
+          test -f "$installed/python/pythonw.exe"
+          curl -s -X POST http://127.0.0.1:8765/api/app/quit || true
+          sleep 5
       - uses: actions/upload-artifact@v4
         with:
           name: app-${{ runner.os }}

@@ -3,6 +3,9 @@
 ; Installs for the current user only (no administrator prompt) into %LOCALAPPDATA%\Programs\MTG Sim,
 ; with Start menu and optional desktop shortcuts and an uninstaller. Decks and runs live in
 ; %LOCALAPPDATA%\mtg-sim and are kept on uninstall and upgrade.
+; The app updates itself by running a newer installer over itself (backend/app/updates.py):
+;   MTG-Sim-Setup-<new>.exe /SILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /CLOSEAPPLICATIONS [/relaunch=1]
+; /relaunch=1 starts the app again when the install is done ("Restart now" in the app).
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -61,3 +64,11 @@ Name: "{userdesktop}\MTG Sim"; Filename: "{app}\python\pythonw.exe"; Parameters:
 
 [Run]
 Filename: "{app}\python\pythonw.exe"; Parameters: "-m app.bundle"; WorkingDir: "{app}"; Description: "Start MTG Sim now"; Flags: nowait postinstall skipifsilent
+; after an update from inside the app, start the new version
+Filename: "{app}\python\pythonw.exe"; Parameters: "-m app.bundle"; WorkingDir: "{app}"; Flags: nowait; Check: Relaunch
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
