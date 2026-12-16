@@ -1,0 +1,48 @@
+From 3c9a0c6afcc59b314fe2bd7e4d815b4305b23934 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Wed, 16 Dec 2026 22:24:26 +0000
+Subject: [PATCH] mtg-sim: a player who controls MTGSIM_TOKEN_CAP permanents
+ gets no more tokens
+
+---
+ forge-game/src/main/java/forge/game/Game.java              | 7 +++++++
+ .../java/forge/game/ability/effects/TokenEffectBase.java   | 5 +++++
+ 2 files changed, 12 insertions(+)
+
+diff --git a/forge-game/src/main/java/forge/game/Game.java b/forge-game/src/main/java/forge/game/Game.java
+index f02339cf..4eab3dd1 100644
+--- a/forge-game/src/main/java/forge/game/Game.java
++++ b/forge-game/src/main/java/forge/game/Game.java
+@@ -111,6 +111,13 @@ public class Game {
+      * Only when every player is an AI. 0 turns it off.
+      */
+     public int MTGSIM_TRIGGER_BATCH = 0;
++    /**
++     * mtg-sim: a player who controls this many permanents gets no more tokens (a simulation limit, not a rule: Scute
++     * Swarm and other token doublers grow without bound and every new token re-applies every static ability, so a
++     * game past a few hundred copies can't finish a turn). 0 turns it off. MTGSIM_TOKENS_CAPPED counts tokens not made.
++     */
++    public int MTGSIM_TOKEN_CAP = 0;
++    public int MTGSIM_TOKENS_CAPPED = 0;
+     // Whether Monte Carlo may use its maximum strength settings (bigger budgets, more lines and samples). Set by the
+     // Match when it runs on a desktop; mobile ports keep the conservative profile values. Never inherited by copies.
+     public boolean AI_FLAT_MONTE_CARLO_MAX = false;
+diff --git a/forge-game/src/main/java/forge/game/ability/effects/TokenEffectBase.java b/forge-game/src/main/java/forge/game/ability/effects/TokenEffectBase.java
+index 6c4f2165..35a99828 100644
+--- a/forge-game/src/main/java/forge/game/ability/effects/TokenEffectBase.java
++++ b/forge-game/src/main/java/forge/game/ability/effects/TokenEffectBase.java
+@@ -115,6 +115,11 @@ public abstract class TokenEffectBase extends SpellAbilityEffect {
+             int cellAmount = c.getValue();
+ 
+             for (int i = 0; i < cellAmount; i++) {
++                if (game.MTGSIM_TOKEN_CAP > 0
++                        && controller.getZone(ZoneType.Battlefield).size() >= game.MTGSIM_TOKEN_CAP) {
++                    game.MTGSIM_TOKENS_CAPPED += cellAmount - i;
++                    break;
++                }
+                 Card tok = new CardCopyService(prototype).copyCard(true);
+                 // disconnect from prototype
+                 tok.getStates().forEach(cs -> tok.getState(cs).resetOriginalHost(prototype));
+-- 
+2.43.0
+

@@ -826,4 +826,28 @@ class EngineTest {
         long predictions = forge.ai.AiAttackController.NOT_NEEDED_PREDICTIONS.get() - before;
         assertTrue(predictions > 0 && predictions <= 2 * 17, predictions + " crack-back predictions");
     }
+
+    @Test
+    void tokenCapStopsScuteSwarmAtTheLimit() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // 8 Scute Swarms and 6 lands; the land drop makes 8 copies. With token_cap 20 the player stops at 20
+        // permanents (8 + 7 lands + 5 copies); 0 turns the cap off.
+        String scutes = String.join(";", java.util.Collections.nCopies(8, "Scute Swarm"));
+        for (int cap : new int[] {0, 20}) {
+            PuzzleRunner.Request req = new PuzzleRunner.Request();
+            req.puzzleId = "tokencap";
+            req.rules.tokenCap = cap;
+            req.state = List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=40",
+                    "p0battlefield=" + scutes + ";Forest;Forest;Forest;Forest;Forest;Forest", "p0hand=Forest",
+                    "p0library=Forest;Forest;Forest;Forest;Forest;Forest",
+                    "p1battlefield=Island", "p1library=Island;Island;Island;Island;Island;Island");
+            List<ObjectNode> events = new ArrayList<>();
+            new PuzzleRunner().run(req, events::add);
+            long copies = events.stream().filter(e -> e.path("type").asText().equals("zone_change")
+                    && e.path("card").path("card").asText().equals("Scute Swarm")
+                    && e.path("to").asText().equals("Battlefield")).count();
+            // the puzzle puts the first 8 onto the battlefield too
+            assertEquals(cap == 0 ? 16 : 13, copies, "token_cap " + cap);
+        }
+    }
 }
