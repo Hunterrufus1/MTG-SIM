@@ -812,7 +812,8 @@ class EngineTest {
         assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
         // 40 Grizzly Bears against three Ogre Taskmasters (4/3, can't block) with the AI on 10 life. Deciding which
         // bears can attack used to predict the opponent's crack-back once per bear (minutes on 100-token boards); past
-        // 16 creatures it now releases them in groups. The AI still attacks with most bears and keeps blockers back.
+        // 16 creatures it now releases them in one group per opponent, halving a group that is too many. The AI
+        // still attacks with most bears and keeps blockers back.
         String bears = String.join(";", java.util.Collections.nCopies(40, "Grizzly Bears"));
         long before = forge.ai.AiAttackController.NOT_NEEDED_PREDICTIONS.get();
         List<ObjectNode> events = puzzle("activeplayer=p0", "activephase=MAIN1", "p0life=10", "p1life=200",
@@ -824,7 +825,7 @@ class EngineTest {
         int attackers = attack.path("attackers").size();
         assertTrue(attackers >= 30 && attackers <= 39, "attacked with " + attackers + " of 40 bears");
         long predictions = forge.ai.AiAttackController.NOT_NEEDED_PREDICTIONS.get() - before;
-        assertTrue(predictions > 0 && predictions <= 2 * 17, predictions + " crack-back predictions");
+        assertTrue(predictions > 0 && predictions <= 2 * 8, predictions + " crack-back predictions");
     }
 
     @Test
@@ -833,10 +834,14 @@ class EngineTest {
         // 8 Scute Swarms and 6 lands; the land drop makes 8 copies. With token_cap 20 the player stops at 20
         // permanents (8 + 7 lands + 5 copies); 0 turns the cap off.
         String scutes = String.join(";", java.util.Collections.nCopies(8, "Scute Swarm"));
-        for (int cap : new int[] {0, 20}) {
+        // The 8 landfall triggers resolve as one batch; applying static abilities once for the batch
+        // (batch_statics_once) makes the same copies.
+        for (int run = 0; run < 3; run++) {
+            int cap = run == 2 ? 20 : 0;
             PuzzleRunner.Request req = new PuzzleRunner.Request();
             req.puzzleId = "tokencap";
             req.rules.tokenCap = cap;
+            req.rules.batchStaticsOnce = run != 1;
             req.state = List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=40",
                     "p0battlefield=" + scutes + ";Forest;Forest;Forest;Forest;Forest;Forest", "p0hand=Forest",
                     "p0library=Forest;Forest;Forest;Forest;Forest;Forest",
@@ -847,7 +852,7 @@ class EngineTest {
                     && e.path("card").path("card").asText().equals("Scute Swarm")
                     && e.path("to").asText().equals("Battlefield")).count();
             // the puzzle puts the first 8 onto the battlefield too
-            assertEquals(cap == 0 ? 16 : 13, copies, "token_cap " + cap);
+            assertEquals(cap == 0 ? 16 : 13, copies, "run " + run);
         }
     }
 }

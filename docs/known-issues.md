@@ -262,12 +262,11 @@ Update 2026-12-16: this is why John's pod (Abdel Adrian blink, Runo, Zagorka tok
 with 24% draws. Played locally, 4 of 16 games were timeout draws (wins about 90 s, draws 300 to 500 s): two were the
 AI's attack decision on 200+ permanent boards, two were Scute Swarm at 400 to 750 copies, where every new copy
 re-applies every static ability (`checkStaticAbilities` from `GameAction.changeZone`) and the next landfall doubles
-them again. Patch 0025 caps the attack decision at about 16 crack-back predictions, and patch 0026 stops a player
-getting tokens at 300 permanents (rule `token_cap`; forge-notes). Replayed, all four stuck games but one now end with
-a winner; the pod went from 25% to 19% draws with patch 0025 alone. Still open: one attack decision on a 245-permanent
-board still takes close to 180 s (each crack-back prediction on such a board takes seconds, and
-`AiAttackController.choosePreferredDefenderPlayer` makes one per opponent), and `GameActionUtil.getAlternativeCosts`
-runs `checkStaticAbilities` twice for each card in hand on such boards.
+them again. Patch 0025 decides attacks on wide boards in one group of creatures per opponent, and patch 0026 stops a
+player getting tokens at 300 permanents (rule `token_cap`) and applies static abilities once per batch of triggers
+(forge-notes). The same 16 games of the pod with both: 0 draws (was 4), 144 s a game. Still open:
+`GameActionUtil.getAlternativeCosts` runs `checkStaticAbilities` twice for each card in hand on such boards, and every
+crack-back prediction on a 200-permanent board takes seconds.
 
 ### KI-35 · Forge AI · storm decks are played as unrelated spells
 Found 2026-12-16 (John: storm decks win less than the rest). In a 9-deck 1v1 round robin the Codie storm

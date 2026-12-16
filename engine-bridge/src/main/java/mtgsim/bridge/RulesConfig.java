@@ -146,6 +146,14 @@ public final class RulesConfig {
     @JsonProperty("token_cap")
     public int tokenCap = 300;
 
+    /**
+     * While a run of batched triggers (ai_trigger_batch) resolves, apply static abilities once at the end of the run
+     * instead of after every trigger and every token. Tokens made in the run get static effects (anthems, granted
+     * abilities) only when the run ends.
+     */
+    @JsonProperty("batch_statics_once")
+    public boolean batchStaticsOnce = true;
+
     public void validate() {
         if (startingLife < 1) {
             throw new IllegalArgumentException("starting_life must be at least 1");

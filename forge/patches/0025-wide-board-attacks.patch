@@ -1,22 +1,22 @@
-From 30f27feaec1f486a9af020c02aee12bde1e08427 Mon Sep 17 00:00:00 2001
+From 585dc05f996af9c4e78fffe031255e2b151fda4b Mon Sep 17 00:00:00 2001
 From: mtg-sim <build@mtg-sim>
-Date: Wed, 16 Dec 2026 22:02:21 +0000
-Subject: [PATCH] mtg-sim: wide boards decide which creatures can attack in at
- most 16 crack-back predictions
+Date: Wed, 16 Dec 2026 22:55:59 +0000
+Subject: [PATCH 1/2] mtg-sim: wide boards decide which creatures can attack in
+ one group per opponent
 
 ---
- .../java/forge/ai/AiAttackController.java     | 63 ++++++++++++++-----
- 1 file changed, 46 insertions(+), 17 deletions(-)
+ .../java/forge/ai/AiAttackController.java     | 72 ++++++++++++++-----
+ 1 file changed, 55 insertions(+), 17 deletions(-)
 
 diff --git a/forge-ai/src/main/java/forge/ai/AiAttackController.java b/forge-ai/src/main/java/forge/ai/AiAttackController.java
-index 05ed7b83..b8c38f74 100644
+index 05ed7b83..edd50089 100644
 --- a/forge-ai/src/main/java/forge/ai/AiAttackController.java
 +++ b/forge-ai/src/main/java/forge/ai/AiAttackController.java
 @@ -69,6 +69,11 @@ import java.util.concurrent.atomic.AtomicInteger;
   * @version $Id$
   */
  public class AiAttackController {
-+    /** mtg-sim: most attack predictions notNeededAsBlockers makes; past this, possible attackers are released in groups. */
++    /** mtg-sim: past this many possible attackers, notNeededAsBlockers releases them in one group per opponent. */
 +    static final int WIDE_BOARD_STEPS = 16;
 +    /** mtg-sim: crack-back predictions notNeededAsBlockers has made, for tests. */
 +    public static final java.util.concurrent.atomic.AtomicLong NOT_NEEDED_PREDICTIONS = new java.util.concurrent.atomic.AtomicLong();
@@ -24,7 +24,7 @@ index 05ed7b83..b8c38f74 100644
  
      // possible attackers and blockers
      private List<Card> attackers;
-@@ -474,35 +479,59 @@ public class AiAttackController {
+@@ -474,35 +479,68 @@ public class AiAttackController {
              // try to use strongest as attacker first
              CardLists.sortByPowerDesc(blockers);
  
@@ -41,7 +41,10 @@ index 05ed7b83..b8c38f74 100644
 +            final List<Card> candidates = new ArrayList<>(blockers);
 +            candidates.removeAll(vigilantes);
 +            final List<List<Card>> groups = new ArrayList<>();
-+            final int groupSize = Math.max(1, (candidates.size() + WIDE_BOARD_STEPS - 1) / WIDE_BOARD_STEPS);
++            // a wide board takes one group per opponent (John: "three checks of 100" with three opponents)
++            final int steps = candidates.size() > WIDE_BOARD_STEPS
++                    ? Math.max(1, ai.getOpponents().size()) : WIDE_BOARD_STEPS;
++            final int groupSize = Math.max(1, (candidates.size() + steps - 1) / steps);
 +            for (int i = 0; i < candidates.size(); i += groupSize) {
 +                groups.add(candidates.subList(i, Math.min(candidates.size(), i + groupSize)));
 +            }
@@ -54,16 +57,22 @@ index 05ed7b83..b8c38f74 100644
                  if (currentBaselineLife == Integer.MIN_VALUE) {
 -                    notNeededAsBlockers.remove(c);
 +                    notNeededAsBlockers.removeAll(group);
-+                    // a group that is too many: release its creatures one at a time until one more would be too many
++                    // a group that is too many: halve it until the largest part (strongest first) that is safe is found
 +                    if (group.size() > 1) {
-+                        for (Card c : group) {
-+                            notNeededAsBlockers.add(c);
++                        int lo = 0, hi = group.size() - 1; // safe count in [lo, hi]
++                        while (lo < hi) {
++                            final int mid = (lo + hi + 1) / 2;
++                            notNeededAsBlockers.addAll(group.subList(0, mid));
 +                            NOT_NEEDED_PREDICTIONS.incrementAndGet();
-+                            if (ComputerUtil.predictNextCombatsRemainingLife(ai, playAggro, pilotsNonAggroDeck, 0, notNeededAsBlockers) == Integer.MIN_VALUE) {
-+                                notNeededAsBlockers.remove(c);
-+                                break;
++                            final boolean safe = ComputerUtil.predictNextCombatsRemainingLife(ai, playAggro, pilotsNonAggroDeck, 0, notNeededAsBlockers) != Integer.MIN_VALUE;
++                            notNeededAsBlockers.removeAll(group.subList(0, mid));
++                            if (safe) {
++                                lo = mid;
++                            } else {
++                                hi = mid - 1;
 +                            }
 +                        }
++                        notNeededAsBlockers.addAll(group.subList(0, lo));
 +                    }
                      break;
                  }

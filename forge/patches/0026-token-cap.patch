@@ -1,19 +1,21 @@
-From 3c9a0c6afcc59b314fe2bd7e4d815b4305b23934 Mon Sep 17 00:00:00 2001
+From 5fa3ba0e307a930eee71f3281a2f35107dbc7383 Mon Sep 17 00:00:00 2001
 From: mtg-sim <build@mtg-sim>
-Date: Wed, 16 Dec 2026 22:24:26 +0000
-Subject: [PATCH] mtg-sim: a player who controls MTGSIM_TOKEN_CAP permanents
- gets no more tokens
+Date: Wed, 16 Dec 2026 22:56:00 +0000
+Subject: [PATCH 2/2] mtg-sim: token cap, and batched triggers apply static
+ abilities once per run
 
 ---
- forge-game/src/main/java/forge/game/Game.java              | 7 +++++++
- .../java/forge/game/ability/effects/TokenEffectBase.java   | 5 +++++
- 2 files changed, 12 insertions(+)
+ forge-game/src/main/java/forge/game/Game.java    | 12 ++++++++++++
+ .../src/main/java/forge/game/GameAction.java     |  5 +++++
+ .../game/ability/effects/TokenEffectBase.java    |  5 +++++
+ .../main/java/forge/game/phase/PhaseHandler.java | 16 ++++++++++++++++
+ 4 files changed, 38 insertions(+)
 
 diff --git a/forge-game/src/main/java/forge/game/Game.java b/forge-game/src/main/java/forge/game/Game.java
-index f02339cf..4eab3dd1 100644
+index f02339cf..798bbc56 100644
 --- a/forge-game/src/main/java/forge/game/Game.java
 +++ b/forge-game/src/main/java/forge/game/Game.java
-@@ -111,6 +111,13 @@ public class Game {
+@@ -111,6 +111,18 @@ public class Game {
       * Only when every player is an AI. 0 turns it off.
       */
      public int MTGSIM_TRIGGER_BATCH = 0;
@@ -23,10 +25,31 @@ index f02339cf..4eab3dd1 100644
 +     * game past a few hundred copies can't finish a turn). 0 turns it off. MTGSIM_TOKENS_CAPPED counts tokens not made.
 +     */
 +    public int MTGSIM_TOKEN_CAP = 0;
++    /**
++     * mtg-sim: while a run of batched triggers resolves (MTGSIM_TRIGGER_BATCH), static abilities are applied once
++     * at the end of the run instead of after every trigger and every token that enters.
++     */
++    public boolean MTGSIM_BATCH_STATICS_ONCE = false;
 +    public int MTGSIM_TOKENS_CAPPED = 0;
      // Whether Monte Carlo may use its maximum strength settings (bigger budgets, more lines and samples). Set by the
      // Match when it runs on a desktop; mobile ports keep the conservative profile values. Never inherited by copies.
      public boolean AI_FLAT_MONTE_CARLO_MAX = false;
+diff --git a/forge-game/src/main/java/forge/game/GameAction.java b/forge-game/src/main/java/forge/game/GameAction.java
+index 8e33eaf3..2ff94988 100644
+--- a/forge-game/src/main/java/forge/game/GameAction.java
++++ b/forge-game/src/main/java/forge/game/GameAction.java
+@@ -1066,6 +1066,11 @@ public class GameAction {
+         holdCheckingStaticAbilities = mode;
+     }
+ 
++    /** mtg-sim: hold every static ability check until released (see PhaseHandler.resolveTriggerBatch). */
++    public void mtgsimHoldStaticAbilities(boolean mode) {
++        setHoldCheckingStaticAbilities(mode);
++    }
++
+     private boolean isCheckingStaticAbilitiesOnHold() {
+         return holdCheckingStaticAbilities;
+     }
 diff --git a/forge-game/src/main/java/forge/game/ability/effects/TokenEffectBase.java b/forge-game/src/main/java/forge/game/ability/effects/TokenEffectBase.java
 index 6c4f2165..35a99828 100644
 --- a/forge-game/src/main/java/forge/game/ability/effects/TokenEffectBase.java
@@ -43,6 +66,33 @@ index 6c4f2165..35a99828 100644
                  Card tok = new CardCopyService(prototype).copyCard(true);
                  // disconnect from prototype
                  tok.getStates().forEach(cs -> tok.getState(cs).resetOriginalHost(prototype));
+diff --git a/forge-game/src/main/java/forge/game/phase/PhaseHandler.java b/forge-game/src/main/java/forge/game/phase/PhaseHandler.java
+index 60f388a6..7c28f67d 100644
+--- a/forge-game/src/main/java/forge/game/phase/PhaseHandler.java
++++ b/forge-game/src/main/java/forge/game/phase/PhaseHandler.java
+@@ -1359,6 +1359,22 @@ public class PhaseHandler implements IHasForgeLog {
+      * stack as usual, and a new trigger on top (or anything else) ends the run.
+      */
+     private void resolveTriggerBatch(final SpellAbilityStackInstance first) {
++        if (!game.MTGSIM_BATCH_STATICS_ONCE) {
++            resolveTriggerRun(first);
++            return;
++        }
++        // Each token entering and each state-based check re-applies every static ability to every card, which on a
++        // board of hundreds of Scute Swarms is nearly all of the time. Apply them once, after the run.
++        game.getAction().mtgsimHoldStaticAbilities(true);
++        try {
++            resolveTriggerRun(first);
++        } finally {
++            game.getAction().mtgsimHoldStaticAbilities(false);
++            game.getAction().checkStaticAbilities();
++        }
++    }
++
++    private void resolveTriggerRun(final SpellAbilityStackInstance first) {
+         while (!game.isGameOver()) {
+             if (checkStateBasedEffects()) {
+                 return;
 -- 
 2.43.0
 
