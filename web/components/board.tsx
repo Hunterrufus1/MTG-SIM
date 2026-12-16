@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { DECK_COLORS } from "@/components/games";
+import { stackPermanents, type Look } from "@/lib/stacks";
 
 /** One card in the replay's card table. Face-down cards have no name unless hands are shown. */
 export type CardInfo = {
@@ -155,11 +156,11 @@ function cardName(ctx: Ctx, ref: number) {
   return c?.name ?? "Face-down card";
 }
 
-function Chip({ ctx, refId, showPt, owners }: { ctx: Ctx; refId: number; showPt?: boolean; owners?: Owners }) {
+/** Everything a chip shows about one permanent, which is also what decides if two permanents stack. */
+function view(ctx: Ctx, refId: number, showPt?: boolean, owners?: Owners) {
   const c = ctx.cards[String(refId)];
   // a permanent controlled by someone other than its owner (stolen, or cast from their exile)
-  const ownedBy =
-    owners && c?.owner != null && c.owner !== owners.seat ? (owners.names[c.owner] ?? "another player") : null;
+  const stolenFrom = owners && c?.owner != null && c.owner !== owners.seat ? c.owner : null;
   const tapped = ctx.tapped.has(refId);
   const attacking = ctx.attacking.has(refId);
   const power = ctx.power[String(refId)];
@@ -170,8 +171,40 @@ function Chip({ ctx, refId, showPt, owners }: { ctx: Ctx; refId: number; showPt?
     ? (current ??
       (power != null && c?.pt ? `${power}/${c.pt.split("/")[1]}` : (c?.pt ?? (power != null ? `${power}/?` : ""))))
     : "";
+  const counters = Object.fromEntries(Object.entries(ctx.counters[String(refId)] ?? {}).filter(([, n]) => n > 0));
+  const look: Look = {
+    name: c?.name ?? null,
+    token: Boolean(c?.token),
+    commander: Boolean(c?.commander),
+    stolenFrom,
+    tapped,
+    attacking,
+    pt,
+    counters,
+  };
+  return { c, look };
+}
+
+function Chip({
+  ctx,
+  refId,
+  count = 1,
+  showPt,
+  owners,
+}: {
+  ctx: Ctx;
+  refId: number;
+  /** How many permanents that look the same this chip stands for. */
+  count?: number;
+  showPt?: boolean;
+  owners?: Owners;
+}) {
+  const { c, look } = view(ctx, refId, showPt, owners);
+  const { tapped, attacking, pt } = look;
+  const ownedBy = look.stolenFrom != null ? (owners?.names[look.stolenFrom] ?? "another player") : null;
+  const current = ctx.pt[String(refId)];
   const changed = Boolean(current && c?.pt && current !== c.pt);
-  const counters = Object.entries(ctx.counters[String(refId)] ?? {}).filter(([, n]) => n > 0);
+  const counters = Object.entries(look.counters);
   const counterText = counters.map(([kind, n]) => `${n} ${kind} counter${n === 1 ? "" : "s"}`);
   const states = [
     attacking && "attacking",
@@ -182,9 +215,10 @@ function Chip({ ctx, refId, showPt, owners }: { ctx: Ctx; refId: number; showPt?
     changed && `printed ${c?.pt}`,
     ...counterText,
   ].filter(Boolean);
+  const name = count > 1 ? `${count} × ${cardName(ctx, refId)}` : cardName(ctx, refId);
   return (
     <li
-      title={states.length ? `${cardName(ctx, refId)} (${states.join(", ")})` : cardName(ctx, refId)}
+      title={states.length ? `${name} (${states.join(", ")}${count > 1 ? " each" : ""})` : name}
       className={`${chipLook} ${
         attacking ? "border-accent" : "border-line"
       } ${tapped ? "bg-surface-2 text-ink-2" : "bg-surface"} ${c?.name == null ? "italic text-muted" : ""}`}
@@ -224,6 +258,11 @@ function Chip({ ctx, refId, showPt, owners }: { ctx: Ctx; refId: number; showPt?
           {pt}
         </span>
       )}
+      {count > 1 && (
+        <span className="tabular shrink-0 font-semibold text-ink" aria-label={`${count} of them`}>
+          ×{count}
+        </span>
+      )}
     </li>
   );
 }
@@ -237,12 +276,15 @@ function Group({
   ctx,
   showPt,
   owners,
+  stack,
 }: {
   label: string;
   refs: number[];
   ctx: Ctx;
   showPt?: boolean;
   owners?: Owners;
+  /** Show permanents that look the same as one chip with a count ("Scute Swarm 1/1 ×64"). */
+  stack?: boolean;
 }) {
   if (!refs.length) return null;
   return (
@@ -251,8 +293,11 @@ function Group({
         {label} <span className="tabular">({refs.length})</span>
       </h4>
       <ul className="flex flex-wrap gap-1">
-        {refs.map((r) => (
-          <Chip key={r} ctx={ctx} refId={r} showPt={showPt} owners={owners} />
+        {(stack
+          ? stackPermanents(refs, (r) => view(ctx, r, showPt, owners).look)
+          : refs.map((r) => ({ ref: r, refs: [r] }))
+        ).map((s) => (
+          <Chip key={s.ref} ctx={ctx} refId={s.ref} count={s.refs.length} showPt={showPt} owners={owners} />
         ))}
       </ul>
     </div>
@@ -369,8 +414,8 @@ function SeatPanel({
         </p>
       )}
       <Group label="Command zone" refs={zones.cz} ctx={ctx} />
-      <Group label="Creatures" refs={creatures} ctx={ctx} showPt owners={owners} />
-      <Group label="Other permanents" refs={other} ctx={ctx} owners={owners} />
+      <Group label="Creatures" refs={creatures} ctx={ctx} showPt owners={owners} stack />
+      <Group label="Other permanents" refs={other} ctx={ctx} owners={owners} stack />
       <Lands refs={lands} ctx={ctx} />
       {Array.isArray(hand) && <Group label="Hand" refs={hand} ctx={ctx} />}
       <details className="text-xs">
