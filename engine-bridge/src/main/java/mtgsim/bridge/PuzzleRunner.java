@@ -139,6 +139,8 @@ public final class PuzzleRunner {
         game.setNoGUIUser();
         game.AI_TIMEOUT = req.rules.aiTimeoutSeconds;
         game.MTGSIM_TRIGGER_BATCH = req.rules.aiTriggerBatch;
+        game.MTGSIM_TOKEN_CAP = req.rules.tokenCap;
+        game.MTGSIM_BATCH_STATICS_ONCE = req.rules.batchStaticsOnce;
         game.AI_FLAT_MONTE_CARLO = req.rules.aiFlatMc;
 
         Map<Integer, Integer> seatByPlayerId = new HashMap<>();
