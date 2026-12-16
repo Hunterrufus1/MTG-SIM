@@ -67,7 +67,7 @@ export default function SettingsPage() {
   }
 
   const options = Array.from({ length: Math.max(s.max_engines, s.engines) }, (_, i) => i + 1).filter(
-    (n) => n <= Math.max(s.cpus, s.engines) || n === s.suggested_engines,
+    (n) => n <= Math.max(s.threads, s.engines) || n === s.suggested_engines,
   );
   const memoryNeed = s.engines * 2;
   return (
@@ -79,7 +79,9 @@ export default function SettingsPage() {
         <h2 className="text-lg font-semibold">Games at once</h2>
         <p className="text-sm text-ink-2">
           Each game runs in its own copy of the Forge engine, which uses about 1.5 to 2 GB of memory. More at once
-          finishes runs sooner, up to one per processor core. This computer has {s.cpus} cores
+          finishes runs sooner, up to one per processor core. Past that every game slows down and the whole run takes
+          longer. This computer has {s.cpus} cores
+          {s.threads > s.cpus ? ` (${s.threads} threads)` : ""}
           {s.memory_gb ? ` and ${s.memory_gb} GB of memory` : ""}, so we suggest {s.suggested_engines}.
         </p>
         {s.engines_fixed ? (

@@ -252,7 +252,7 @@ tap/untap checks limited to the battlefield and command zone, the triple-block s
 benchmark about 11% faster with identical games. Still open: an index of which cards have replacement effects
 or static abilities, so those checks skip the rest, and a cap on block prediction for very wide boards.
 
-Update 2026-12-16: patch 0015 batches runs of 8 or more identical triggers (Scute Swarm, KI-34's worst case:
+Update 2026-12-16: patch 0015 batches runs of identical triggers (8 or more; 4 or more since John asked, 2026-12-16) (Scute Swarm, KI-34's worst case:
 128 copies went from 84 s to 6 s) and caches the AI's land checks; the bridge uses Java's parallel garbage
 collector. Patch 0016 skips other players' cards that can't offer the AI anything when it lists what it could
 play (8% less CPU, identical games). Still open: the same fast pass for the player's own cards that can't be

@@ -22,6 +22,7 @@ export type AppStatus = {
   suggested_engines: number;
   max_engines: number;
   cpus: number;
+  threads: number;
   memory_gb: number | null;
   data_folder: string;
   playing_run: number | null;

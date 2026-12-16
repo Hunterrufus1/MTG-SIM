@@ -219,7 +219,7 @@ class SpeedChangesTest {
         // 24 landfall triggers: each makes a copy, so the board doubles whether or not they are batched
         assertEquals(48, scutesAfterLandfall(24, 8));
         assertEquals(48, scutesAfterLandfall(24, 0));
-        assertEquals(8, new RulesConfig().aiTriggerBatch);
+        assertEquals(4, new RulesConfig().aiTriggerBatch);
     }
 
     /** For each card in a puzzle board: whether p0's ability list skips it, and how many abilities it really offers p0. */
