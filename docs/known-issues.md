@@ -328,6 +328,13 @@ Next: get the copied details from the tester on the next build and fix the cause
 
 ## Fixed
 
+### KI-F28 · Tests · idleTurnUnderTheBackstopIsNotStopped can fail on CI
+Found and fixed 2026-12-16 on PR 44: one of two engine jobs on the same commit failed with "round 7 made no progress
+for 2 s of CPU time (stuck turn)"; the other passed. The test sleeps 4 s in round 2 under a 2 s per-turn CPU
+limit to check that waiting isn't counted, but it asserted that the game never timed out at all, so an
+ordinary later turn that really used 2 s of CPU on a slow runner failed it. Fixed on PR 44: the test now
+fails only if the game was stopped at the slept turn (round 2 or earlier).
+
 ### KI-F27 · Forge AI · blink spells picked by card value alone, and a deck couldn't say what to blink
 Found and fixed 2026-12-16 (reported by John: "a big issue with the blink archetype"). Forge's blink AI
 (`ChangeZoneAi.isPreferredTarget`) only blinks the AI's own cards that Forge sees an enters trigger on,
