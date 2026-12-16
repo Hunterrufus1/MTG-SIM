@@ -209,6 +209,19 @@ def test_local_app_serves_pages_and_api(local: TestClient) -> None:
     assert local.put("/api/app/settings", json={"engines": 0}).status_code == 422
 
 
+def test_pages_are_revalidated_and_hashed_scripts_cached(tmp_path: Path, local: TestClient) -> None:
+    # KI-41: after an update, a cached old page asked for script files the new version had removed
+    web = tmp_path / "web"
+    (web / "_next" / "static" / "chunks").mkdir(parents=True)
+    (web / "_next" / "static" / "chunks" / "app-1a2b.js").write_text("js")
+    (web / "runs" / "index.txt").write_text("rsc")
+    assert local.get("/").headers["cache-control"] == "no-cache"
+    assert local.get("/runs/").headers["cache-control"] == "no-cache"
+    assert local.get("/runs/index.txt").headers["cache-control"] == "no-cache"
+    assert "immutable" in local.get("/_next/static/chunks/app-1a2b.js").headers["cache-control"]
+    assert "cache-control" not in local.get("/api/health").headers
+
+
 def test_local_app_refuses_other_sites(local: TestClient) -> None:
     # DNS rebinding: a page on evil.test whose name points at 127.0.0.1
     assert local.get("/api/decks", headers={"host": "evil.test:8765"}).status_code == 403

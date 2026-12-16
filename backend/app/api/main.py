@@ -96,6 +96,15 @@ def make_updater(cfg: Settings) -> Updater:
     )
 
 
+def page_cache_control(path: str) -> str:
+    """Pages and their data files are checked with the server on every load (an update swaps them for new
+    ones, and a cached old page asks for script files the new version no longer has); the scripts and styles
+    under /_next/static/ have the build's hash in their names, so they never change."""
+    if path.startswith("/_next/static/"):
+        return "public, max-age=31536000, immutable"
+    return "no-cache"
+
+
 def create_local_app(cfg: Settings | None = None, start_background: bool = True) -> FastAPI:
     """The downloaded app: one process serving the web pages and the API on this computer only."""
     from contextlib import asynccontextmanager
@@ -144,6 +153,8 @@ def create_local_app(cfg: Settings | None = None, start_background: bool = True)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["X-Frame-Options"] = "DENY"
+        if not request.url.path.startswith("/api") and "cache-control" not in response.headers:
+            response.headers["Cache-Control"] = page_cache_control(request.url.path)
         return response
 
     outer.add_middleware(BaseHTTPMiddleware, dispatch=guard)
