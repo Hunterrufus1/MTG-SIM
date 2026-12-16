@@ -313,17 +313,24 @@ Found 2026-12-16 while adding games per hour to the run page. The rate is games 
 since the run first started, so a run that was paused by closing the app shows a lower rate than it really
 played at. Fix when it matters: keep a running total of playing time per run (needs a column).
 
-### KI-40 · Forge AI · abilities sized by a discarded or exiled card, or by a sacrifice with other effects
-Found 2026-12-16 while fixing KI-F28. Forge patch 0023 handles abilities sized by a sacrificed permanent whose effect
-is life loss, damage, life gain, cards drawn (and discarded) or +1/+1 counters. Still skipped or left to Forge's own
-AI: costs that discard a card (Pyromancy, Land's Edge, Stormscale Anarch), that exile a card from a graveyard (Dread
-Defiler, Necropolis), and sacrifice abilities with other effects: mana (Food Chain, Priest of Yawgmoth, Soldevi
-Adnate), pump or animate (Falkenrath Aristocrat's counters for a Human, Slumbering Tora), dig and mill (Eye of
-Yawgmoth, Altar of Dementia), damage to everything (Bloodfire Infusion). Mana abilities need their own rule (the
-mana must have a use). Fix: the same preview for `Discarded$` and `Exiled$` costs, then the other effects one at a
-time.
+### KI-40 · Forge AI · paid-cost abilities with mana, pump, dig or other effects
+Found 2026-12-16 while fixing KI-F28; discard and graveyard-exile costs fixed in KI-F29. Still left to Forge's own AI:
+sacrifice or exile abilities whose effect makes mana (Food Chain, Priest of Yawgmoth, Soldevi Adnate), pumps or
+animates (Falkenrath Aristocrat's counters for a Human, Slumbering Tora), digs or mills (Eye of Yawgmoth, Altar of
+Dementia), puts counters other than +1/+1 (Necropolis, which Forge's AI already uses), deals damage to everything
+(Bloodfire Infusion), or exiles from the top of the library (Phyrexian Devourer). Mana abilities need their own rule
+(the mana must have a use). None is in the sample or benchmark decks.
 
-## Fixed
+### KI-F29 · Forge AI · abilities sized by a discarded card or a card exiled from the graveyard
+Found 2026-12-16 (KI-40). Pyromancy (damage equal to a random discard's mana value), Stormscale Anarch, Land's Edge and
+Dread Defiler (life loss equal to the power of a creature card exiled from the graveyard) read their amount as 0 before
+the cost was paid, the same as KI-F28. Forge patch 0024 extends `PaidCostPreview` (same rule, `ai_paid_cost_abilities`)
+to a cost that discards one chosen or random card or exiles one card from the AI's graveyard: a card in hand is worth
+60 (a land 15 once 6 lands are in play), one in the graveyard 10; for a random discard the trade with the median card of
+the hand must gain. The AI then pays with the card it weighed (`AiCostDecision`). In the test position Land's Edge and
+Stormscale Anarch now activate. Tests `EngineTest.pyromancyThrowsTheBigCardAtTheBestCreature`,
+`dreadDefilerExilesTheBiggestCreatureForTheKill` (both fail with the rule off), `landsEdgeDiscardsASpareLandForTheKill`.
+Archetype benchmark: the same 168 results (`archetypes-forge-default-18.json`; AI_VERSION forge-default-18).
 
 ### KI-F28 · Forge AI · Jarad, Golgari Lich Lord never used its drain
 Found 2026-12-16 by a tester of John's. Jarad's drain is "equal to the sacrificed creature's power" (`Sacrificed$CardPower`),
