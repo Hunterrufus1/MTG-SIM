@@ -760,4 +760,50 @@ class EngineTest {
                 "p1battlefield=Forest;Hill Giant", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"), events::add);
         assertTrue(sacrificed(events, "Hill Giant"), "Bosh didn't kill Hill Giant with the Ingot");
     }
+
+    @Test
+    void pyromancyThrowsTheBigCardAtTheBestCreature() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Pyromancy's damage is the mana value of a random discard, 0 until the cost is paid, so Forge's AI never
+        // activated it. With two 7-drops in hand the median discard deals 7 and kills Serra Angel.
+        for (boolean on : new boolean[] {false, true}) {
+            List<ObjectNode> events = new ArrayList<>();
+            new PuzzleRunner().run(paidCostPuzzle(2, on, "activeplayer=p0", "activephase=MAIN2", "p0life=40", "p1life=40",
+                    "p0battlefield=Pyromancy;Mountain;Mountain;Mountain",
+                    "p0hand=Akroma, Angel of Wrath;Akroma, Angel of Wrath",
+                    "p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain",
+                    "p1battlefield=Plains;Serra Angel", "p1library=Plains;Plains;Plains;Plains;Plains;Plains"), events::add);
+            assertEquals(on, sacrificed(events, "Serra Angel"), "rule " + on);
+        }
+    }
+
+    @Test
+    void dreadDefilerExilesTheBiggestCreatureForTheKill() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Dread Defiler's drain is the power of the creature card it exiles from the graveyard: Craw Wurm's 6 finishes
+        // an opponent on 6, Grizzly Bears' 2 would not.
+        for (boolean on : new boolean[] {false, true}) {
+            ObjectNode r = new PuzzleRunner().run(paidCostPuzzle(2, on, "activeplayer=p0", "activephase=MAIN2",
+                    "p0life=40", "p1life=6",
+                    "p0battlefield=Dread Defiler;Wastes;Wastes;Wastes;Wastes",
+                    "p0graveyard=Grizzly Bears;Craw Wurm",
+                    "p0library=Wastes;Wastes;Wastes;Wastes;Wastes;Wastes",
+                    "p1battlefield=Forest;Wall of Wood", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"), e -> { });
+            assertEquals(on, r.get("players").get(1).get("lost").asBoolean(), "rule " + on + ": " + r);
+        }
+    }
+
+    @Test
+    void landsEdgeDiscardsASpareLandForTheKill() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Land's Edge: discard a land, 2 damage to target player. After the land drop two lands are left in hand, and
+        // they finish an opponent on 4.
+        ObjectNode r = new PuzzleRunner().run(paidCostPuzzle(2, true, "activeplayer=p0", "activephase=MAIN2",
+                "p0life=40", "p1life=4",
+                "p0battlefield=Land's Edge;Mountain;Mountain;Mountain;Mountain;Mountain;Mountain",
+                "p0hand=Mountain;Mountain;Mountain",
+                "p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain",
+                "p1battlefield=Forest;Wall of Wood", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"), e -> { });
+        assertTrue(r.get("players").get(1).get("lost").asBoolean(), r.toString());
+    }
 }

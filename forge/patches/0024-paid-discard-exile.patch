@@ -1,0 +1,242 @@
+From fd8effc28f7ff373c8aa7a0b53094b56e9485d57 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Wed, 16 Dec 2026 19:22:58 +0000
+Subject: [PATCH] mtg-sim: abilities sized by the card a cost discards or
+ exiles from the graveyard
+
+---
+ .../main/java/forge/ai/AiCostDecision.java    |  14 +++
+ .../main/java/forge/ai/PaidCostPreview.java   | 106 ++++++++++++++++--
+ 2 files changed, 109 insertions(+), 11 deletions(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiCostDecision.java b/forge-ai/src/main/java/forge/ai/AiCostDecision.java
+index a1a744e1..0791aecd 100644
+--- a/forge-ai/src/main/java/forge/ai/AiCostDecision.java
++++ b/forge-ai/src/main/java/forge/ai/AiCostDecision.java
+@@ -153,6 +153,15 @@ public class AiCostDecision extends CostDecisionMakerBase {
+             }
+             return PaymentDecision.card(differentNames);
+         }
++        // mtg-sim: a discard the effect counts (Land's Edge, Mercurial Chemister): the card whose trade gains most
++        if (PaidCostPreview.handles(player, ability, cost)) {
++            final Card fodder = PaidCostPreview.chooseFodder(player, ability, PaidCostPreview.choices(player, ability));
++            if (fodder == null) {
++                return null;
++            }
++            discarded.add(fodder);
++            return PaymentDecision.card(fodder);
++        }
+         final AiController aic = ((PlayerControllerAi)player.getController()).getAi();
+ 
+         CardCollection result = aic.getCardsToDiscard(c, type.split(";"), ability, discarded);
+@@ -237,6 +246,11 @@ public class AiCostDecision extends CostDecisionMakerBase {
+             // TODO Determine exile from same zone for AI
+             return null;
+         } else {
++            // mtg-sim: an exile the effect counts (Dread Defiler): the card whose trade gains most
++            if (PaidCostPreview.handles(player, ability, cost)) {
++                final Card fodder = PaidCostPreview.chooseFodder(player, ability, PaidCostPreview.choices(player, ability));
++                return fodder == null ? null : PaymentDecision.card(fodder);
++            }
+             CardCollectionView chosen = ComputerUtil.chooseExileFrom(player, cost, source, c, ability, isEffect());
+             return null == chosen ? null : PaymentDecision.card(chosen);
+         }
+diff --git a/forge-ai/src/main/java/forge/ai/PaidCostPreview.java b/forge-ai/src/main/java/forge/ai/PaidCostPreview.java
+index 31543118..45984fcb 100644
+--- a/forge-ai/src/main/java/forge/ai/PaidCostPreview.java
++++ b/forge-ai/src/main/java/forge/ai/PaidCostPreview.java
+@@ -13,7 +13,10 @@ import forge.game.card.CardCollection;
+ import forge.game.card.CardCollectionView;
+ import forge.game.card.CardLists;
+ import forge.game.card.CardPredicates;
++import forge.game.cost.CostDiscard;
++import forge.game.cost.CostExile;
+ import forge.game.cost.CostPart;
++import forge.game.cost.CostPartWithList;
+ import forge.game.cost.CostSacrifice;
+ import forge.game.phase.PhaseHandler;
+ import forge.game.phase.PhaseType;
+@@ -24,7 +27,9 @@ import forge.game.zone.ZoneType;
+ /**
+  * mtg-sim: activated abilities whose effect is sized by the creature (or other permanent) the cost sacrifices, such as
+  * Jarad, Golgari Lich Lord ("each opponent loses life equal to the sacrificed creature's power"), Brion Stoutarm, Bosh,
+- * Iron Golem, Greater Good, or a creature that sacrifices itself for damage equal to its power (Flame Elemental). Forge's AI never activated them: the amount reads 0 until the cost
++ * Iron Golem, Greater Good, or a creature that sacrifices itself for damage equal to its power (Flame Elemental), and
++ * likewise abilities sized by the card a cost discards (Pyromancy, Land's Edge, Mercurial Chemister) or exiles from the
++ * graveyard (Dread Defiler). Forge's AI never activated them: the amount reads 0 until the cost
+  * is paid, and the AI only pays a sacrifice cost when the card script names a preference ({@code AIPreference:SacCost})
+  * or a creature is marked {@code SacMe}, which these cards don't.
+  * <p>
+@@ -64,8 +69,11 @@ public final class PaidCostPreview {
+         }
+     }
+ 
+-    /** The cost part that sacrifices one permanent (another one, or the source itself), or null. */
+-    static CostSacrifice sacrificeCost(final SpellAbility sa) {
++    /**
++     * The cost part that pays with one card the effect counts: a sacrifice (of another permanent, or the source itself),
++     * a discard of a chosen or random card from the hand, or an exile from the AI's graveyard. Null if none.
++     */
++    static CostPartWithList paidCost(final SpellAbility sa) {
+         if (sa == null || sa.getPayCosts() == null) {
+             return null;
+         }
+@@ -73,18 +81,52 @@ public final class PaidCostPreview {
+             if (part instanceof CostSacrifice sac && (sac.payCostFromSource() || "1".equals(sac.getAmount()))) {
+                 return sac;
+             }
++            if (part instanceof CostDiscard d && !d.payCostFromSource() && "1".equals(d.getAmount())
++                    && !"Hand".equals(d.getType()) && !"LastDrawn".equals(d.getType())
++                    && !d.getType().contains("WithSameName")) {
++                return d;
++            }
++            if (part instanceof CostExile e && !e.payCostFromSource() && "1".equals(e.getAmount())
++                    && e.getFrom().size() == 1 && e.getFrom().get(0) == ZoneType.Graveyard && e.zoneRestriction != 0
++                    && !e.getType().contains("FromTopGrave")) {
++                return e;
++            }
+         }
+         return null;
+     }
+ 
++    /** Kept for patch 0019/0012 callers: the sacrifice cost part, or null. */
++    static CostSacrifice sacrificeCost(final SpellAbility sa) {
++        return paidCost(sa) instanceof CostSacrifice sac ? sac : null;
++    }
++
++    static boolean randomDiscard(final CostPartWithList part) {
++        return part instanceof CostDiscard && "Random".equals(part.getType());
++    }
++
++    /** True when the cost discards or exiles, so the cost decision must ask {@link #chooseFodder}. */
++    public static boolean handles(final Player ai, final SpellAbility sa, final CostPartWithList part) {
++        final CostPartWithList own = paidCost(sa);
++        // the payment may work on a copy of the cost, so compare the parts rather than the objects
++        return enabled(ai) && part != null && own != null && own.getClass() == part.getClass()
++                && own.getType().equals(part.getType()) && dependsOnPaidCard(sa) && supported(sa);
++    }
++
+     /** True when some part of the ability counts the sacrificed card ("Sacrificed$CardPower" and the like). */
+     public static boolean dependsOnSacrifice(final SpellAbility sa) {
+-        if (sa == null || sa.isSpell() || sa.isManaAbility() || sa.getApi() == ApiType.Token || sacrificeCost(sa) == null) {
++        return sacrificeCost(sa) != null && dependsOnPaidCard(sa);
++    }
++
++    /** True when some part of the ability counts the card its cost pays with ("Discarded$CardManaCost" and the like). */
++    public static boolean dependsOnPaidCard(final SpellAbility sa) {
++        final CostPartWithList part = paidCost(sa);
++        if (sa.isSpell() || sa.isManaAbility() || sa.getApi() == ApiType.Token || part == null) {
+             return false;
+         }
++        final String key = part.getHashForLKIList() + "$";
+         for (SpellAbility a = sa; a != null; a = a.getSubAbility()) {
+             for (final String value : a.getMapParams().values()) {
+-                if (a.hasSVar(value) && a.getSVar(value).startsWith("Sacrificed$")) {
++                if (a.hasSVar(value) && a.getSVar(value).startsWith(key)) {
+                     return true;
+                 }
+             }
+@@ -100,6 +142,9 @@ public final class PaidCostPreview {
+                     && api != ApiType.Discard && api != ApiType.PutCounter) {
+                 return false;
+             }
++            if (api == ApiType.PutCounter && !"P1P1".equals(a.getParam("CounterType"))) {
++                return false; // other counters (Necropolis' +0/+1) are left to Forge's own AI
++            }
+             if (a.usesTargeting() && a.getTargetRestrictions().getMinTargets(a.getHostCard(), a) > 1) {
+                 return false;
+             }
+@@ -109,10 +154,10 @@ public final class PaidCostPreview {
+ 
+     /** The decision for an ability this class handles, or null to leave it to Forge's own AI. */
+     public static AiPlayDecision decide(final Player ai, final SpellAbility sa) {
+-        if (!enabled(ai) || !dependsOnSacrifice(sa) || !supported(sa)) {
++        if (!enabled(ai) || !dependsOnPaidCard(sa) || !supported(sa)) {
+             return null;
+         }
+-        final Trade trade = bestTrade(ai, sa, choices(ai, sa));
++        final Trade trade = randomDiscard(paidCost(sa)) ? medianTrade(ai, sa) : bestTrade(ai, sa, choices(ai, sa));
+         if (trade == null) {
+             return AiPlayDecision.CantPlayAi;
+         }
+@@ -149,7 +194,17 @@ public final class PaidCostPreview {
+     }
+ 
+     static CardCollection choices(final Player ai, final SpellAbility sa) {
+-        final CostSacrifice sac = sacrificeCost(sa);
++        final CostPartWithList part = paidCost(sa);
++        if (part instanceof CostDiscard) {
++            final CardCollection hand = new CardCollection(ai.getCardsIn(ZoneType.Hand));
++            return randomDiscard(part) ? hand
++                    : CardLists.getValidCards(hand, part.getType().split(";"), ai, sa.getHostCard(), sa);
++        }
++        if (part instanceof CostExile) {
++            return CardLists.filter(CardLists.getValidCards(ai.getCardsIn(ZoneType.Graveyard), part.getType().split(";"),
++                    ai, sa.getHostCard(), sa), CardPredicates.canExiledBy(sa, false));
++        }
++        final CostSacrifice sac = (CostSacrifice) part;
+         if (sac.payCostFromSource()) {
+             final CardCollection self = new CardCollection();
+             if (sa.getHostCard().isInPlay() && sa.getHostCard().canBeSacrificedBy(sa, false)) {
+@@ -168,6 +223,16 @@ public final class PaidCostPreview {
+ 
+     /** What keeping the permanent is worth: nothing when it is about to die or marked SacMe. */
+     static int keepValue(final Player ai, final Card c) {
++        if (c.isInZone(ZoneType.Graveyard)) {
++            return 10; // a card in the graveyard: worth little unless something brings it back
++        }
++        if (c.isInZone(ZoneType.Hand)) {
++            if (c.hasSVar("DiscardMe")) {
++                return 0;
++            }
++            // a land in hand is worth little once the AI has its lands; any other card is a card
++            return c.isLand() && ai.getLandsInPlay().size() >= 6 ? 15 : CARD;
++        }
+         if (c.hasSVar("SacMe") || threatened(ai, c)) {
+             return 0;
+         }
+@@ -180,11 +245,30 @@ public final class PaidCostPreview {
+         return 50 + 15 * c.getCMC();
+     }
+ 
++    /**
++     * A random discard (Pyromancy, Stormscale Anarch): the AI can't pick the card, so it judges the trade with the
++     * median card of its hand and activates only when that trade gains.
++     */
++    static Trade medianTrade(final Player ai, final SpellAbility sa) {
++        final java.util.List<Trade> trades = new java.util.ArrayList<>();
++        for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
++            final Map<SpellAbility, GameObject> targets = new HashMap<>();
++            trades.add(new Trade(c, effectValue(ai, sa, c, targets) - keepValue(ai, c), targets));
++        }
++        if (trades.isEmpty()) {
++            return null;
++        }
++        trades.sort(java.util.Comparator.comparingInt(t -> t.gain));
++        final Trade median = trades.get((trades.size() - 1) / 2);
++        return median.gain > 0 ? median : null;
++    }
++
+     static Trade bestTrade(final Player ai, final SpellAbility sa, final CardCollectionView choices) {
+-        if (!dependsOnSacrifice(sa) || !supported(sa)) {
++        if (!dependsOnPaidCard(sa) || !supported(sa)) {
+             return null;
+         }
+-        final boolean self = sacrificeCost(sa).payCostFromSource();
++        final CostPartWithList part = paidCost(sa);
++        final boolean self = part.payCostFromSource();
+         Trade best = null;
+         for (final Card c : choices) {
+             if (c.isCommander() || (c == sa.getHostCard()) != self) {
+@@ -205,7 +289,7 @@ public final class PaidCostPreview {
+             final Map<SpellAbility, GameObject> targets) {
+         final SpellAbility root = sa.getRootAbility();
+         final TreeBasedTable<String, Boolean, CardCollection> saved = TreeBasedTable.create(root.getPaidHash());
+-        root.addCostToHashList(fodder, "Sacrificed", true);
++        root.addCostToHashList(fodder, paidCost(sa).getHashForLKIList(), true);
+         try {
+             int value = 0;
+             for (SpellAbility a = sa; a != null; a = a.getSubAbility()) {
+-- 
+2.43.0
+
