@@ -111,6 +111,12 @@ function RunPage({ id }: { id: string }) {
         </p>
       )}
 
+      {!ACTIVE.has(run.status) && run.games_per_hour ? (
+        <p className="text-sm text-ink-2 tabular">
+          Played {Math.round(run.games_per_hour).toLocaleString()} games per hour. To compare settings such as games at
+          once, compare this number rather than the seconds per game.
+        </p>
+      ) : null}
       {ACTIVE.has(run.status) && (
         <Card className="space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
@@ -135,6 +141,12 @@ function RunPage({ id }: { id: string }) {
           >
             <div className="h-full bg-accent transition-all" style={{ width: `${100 * progress}%` }} />
           </div>
+          {run.status === "running" && run.games_per_hour ? (
+            <p className="text-sm tabular">
+              {Math.round(run.games_per_hour).toLocaleString()} games per hour
+              {done < run.game_count && ` · about ${timeLeft((run.game_count - done) / run.games_per_hour)} left`}
+            </p>
+          ) : null}
           <p className="text-sm text-ink-2">
             You can leave this page; the run keeps playing while the app is open.
             {run.notify ? " You'll get a notification when it finishes." : ""} If you close the app, the run picks up
@@ -205,4 +217,13 @@ export default function Page() {
       <Inner />
     </Suspense>
   );
+}
+
+/** "40 min" or "2 h 15 min" for a number of hours. */
+function timeLeft(hours: number): string {
+  const minutes = Math.max(1, Math.round(hours * 60));
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
 }

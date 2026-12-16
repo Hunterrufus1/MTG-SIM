@@ -308,6 +308,11 @@ of 3 games"); the other passed, and it passes locally. Look-ahead rollouts are c
 slow runner the three short games can come out the same with the rule off and on. A re-run passed. Fix:
 more seeds or longer games, or compare the look-ahead's scores instead of the plays.
 
+### KI-39 · App · games per hour counts time the app was closed
+Found 2026-12-16 while adding games per hour to the run page. The rate is games finished divided by the time
+since the run first started, so a run that was paused by closing the app shows a lower rate than it really
+played at. Fix when it matters: keep a running total of playing time per run (needs a column).
+
 ## Fixed
 
 ### KI-F27 · Forge AI · blink spells picked by card value alone, and a deck couldn't say what to blink

@@ -121,6 +121,8 @@ export type Run = {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+  /** Games finished per hour since the run started; null until a game is done and a minute has passed. */
+  games_per_hour?: number | null;
   queue_position?: number;
 };
 
