@@ -128,6 +128,9 @@ public final class PuzzleRunner {
             if (req.rules.aiSacrificeFinish) {
                 profile = GameRunner.derivedProfile(profile, "sacfinish", forge.ai.AiProps.SACRIFICE_FINISH, "true");
             }
+            if (req.rules.aiPaidCostAbilities) {
+                profile = GameRunner.derivedProfile(profile, "paidcost", forge.ai.AiProps.PAID_COST_ABILITIES, "true");
+            }
             rp.setPlayer(GamePlayerUtil.createAiPlayer("P" + seat, seat, profile));
             players.add(rp);
         }
