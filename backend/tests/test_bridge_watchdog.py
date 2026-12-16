@@ -21,12 +21,14 @@ def fake_java(tmp_path: Path, body: str) -> BridgeConfig:
 
 
 def test_deadline_follows_max_seconds() -> None:
-    assert game_deadline({}) == 600 + bridge_mod.WATCHDOG_GRACE_S
-    assert game_deadline({"rules": {"max_seconds": 60}}) == 60 + bridge_mod.WATCHDOG_GRACE_S
+    # max_seconds is CPU time in the bridge; its wall-clock backstop is 3 times that
+    assert game_deadline({}) == 3 * 600 + bridge_mod.WATCHDOG_GRACE_S
+    assert game_deadline({"rules": {"max_seconds": 60}}) == 3 * 60 + bridge_mod.WATCHDOG_GRACE_S
 
 
 def test_hung_bridge_is_killed_and_restarted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(bridge_mod, "WATCHDOG_GRACE_S", 0)
+    monkeypatch.setattr(bridge_mod, "WALL_BACKSTOP", 1)
     marker = tmp_path / "hung-once"
     # the first JVM reads the game and never answers (shell builtins only, so killing it closes stdout);
     # the one started after it plays normally

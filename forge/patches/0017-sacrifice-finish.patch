@@ -1,4 +1,4 @@
-From dd4627e35af6321d9630824fd1edbdfe4830b7be Mon Sep 17 00:00:00 2001
+From e87375a23185f020cff2017ced1412914deb9111 Mon Sep 17 00:00:00 2001
 From: mtg-sim <build@mtg-sim>
 Date: Wed, 16 Dec 2026 08:32:33 +0000
 Subject: [PATCH] mtg-sim: sacrifice outlets finish an opponent

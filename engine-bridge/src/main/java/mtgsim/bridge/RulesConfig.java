@@ -27,12 +27,12 @@ public final class RulesConfig {
     @JsonProperty("turn_cap")
     public int turnCap = 25;
 
-    /** Wall-clock limit per game, a guard against engine hangs. The game ends as a draw. */
+    /** CPU-time limit per game (wall clock: 3 times this), a guard against engine hangs. The game ends as a draw. */
     @JsonProperty("max_seconds")
     public int maxSeconds = 600;
 
     /**
-     * Wall-clock limit per turn: a game whose current turn has run this long is stuck (an AI loop or a
+     * CPU-time limit per turn (wall clock: 3 times this): a game whose current turn has run this long is stuck (an AI loop or a
      * Forge hang) and ends as a draw, instead of waiting out max_seconds. 0 turns it off.
      */
     @JsonProperty("max_turn_seconds")

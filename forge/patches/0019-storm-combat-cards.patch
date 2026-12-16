@@ -1,4 +1,4 @@
-From 6c120563bdd14cd217e978836f74c2530118bc6d Mon Sep 17 00:00:00 2001
+From caacb9ca6b79d10cb5f744f1983d5165b456686a Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 16 Dec 2026 15:36:07 +0000
 Subject: [PATCH] mtg-sim: storm cards that pay off in combat go before the

@@ -1,4 +1,4 @@
-From 66c79318c9b8c4b3a97a0b4ec68f664bc8357f46 Mon Sep 17 00:00:00 2001
+From 951ba5e35376a81c51e55fb792506ef17f596352 Mon Sep 17 00:00:00 2001
 From: mtg-sim <build@mtg-sim>
 Date: Wed, 16 Dec 2026 08:05:11 +0000
 Subject: [PATCH] mtg-sim: cast flagged creatures, artifacts, enchantments and

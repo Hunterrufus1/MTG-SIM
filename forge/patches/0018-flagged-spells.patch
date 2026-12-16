@@ -1,4 +1,4 @@
-From 3a70dbd8292f89bad67cc9532ae47abdc9f4c607 Mon Sep 17 00:00:00 2001
+From 0af6210d2dbb1c7aeae936d1347b9aed93918238 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 16 Dec 2026 08:54:16 +0000
 Subject: [PATCH] mtg-sim: cast Windfall and Past in Flames when they pay off

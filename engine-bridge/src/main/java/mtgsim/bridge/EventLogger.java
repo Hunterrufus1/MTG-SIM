@@ -66,6 +66,7 @@ public final class EventLogger {
     private String endReason = null;
     // when the current turn began, read by the runner's stall check on another thread
     private volatile long turnStartNanos = System.nanoTime();
+    private volatile long turnStartCpuNanos = CpuClock.nanos();
     // card id -> seat controlling it on the battlefield, to spot control changes (Forge moves a stolen
     // permanent between battlefields without a GameEventCardChangeZone)
     private final Map<Integer, Integer> battlefieldSeat = new HashMap<>();
@@ -122,6 +123,11 @@ public final class EventLogger {
     /** Seconds since the current turn began (or since the logger was made, before the first turn). */
     public double secondsIntoTurn() {
         return (System.nanoTime() - turnStartNanos) / 1e9;
+    }
+
+    /** CPU seconds the engine has used since the current turn began (see CpuClock). */
+    public double cpuSecondsIntoTurn() {
+        return (CpuClock.nanos() - turnStartCpuNanos) / 1e9;
     }
 
     public int round() {
@@ -200,6 +206,7 @@ public final class EventLogger {
                 emitOpeningHands();
             }
             turnStartNanos = System.nanoTime();
+            turnStartCpuNanos = CpuClock.nanos();
             ObjectNode n = base("turn_start");
             n.put("seat", seat);
             n.put("forge_turn", e.turnNumber());
