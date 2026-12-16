@@ -235,6 +235,23 @@ Found 2026-12-13. Forge reports a transforming or modal double-faced card by its
 ("Liliana, Heretical Healer"), so card stats list it under that name, not the deck's
 "Front // Back". Commanders are still left out of card stats by either name.
 
+### KI-35 · Forge AI · storm decks are played as unrelated spells
+Found 2026-12-16 (John: storm decks win less than the rest). In a 9-deck 1v1 round robin the Codie storm
+deck won 33%, last. 49 of its 88 storm spells were the first spell of the turn (no copies), 15 of 52
+rituals were the last spell of the turn (mana lost), and Faithless Looting, Windfall, Dark Deal and
+Reforge the Soul sat in hand for 137 castable turns (Forge marks the first three `AI:RemoveDeck:All`;
+Wheel of Fortune and Reforge the Soul need 2 or fewer other cards in hand). Forge reads the deck as ramp:
+its storm plan needs 8+ rituals and one-mana cantrips, its storm kill check says no with more than one
+opponent, and the storm theme in deck hints isn't passed to Forge. Swapping the unplayable cards, storm
+hints and `MIN_COUNT_FOR_STORM_SPELLS=4` each left it at 19 to 27% over 48 games (27% unchanged). Needs a
+Commander storm planner; plan in the "Evening out AI win rates across archetypes" doc.
+
+### KI-36 · Forge AI · non-combat archetypes win much less
+Found 2026-12-16, same round robin (6 games a pair, 222 games): 214 of 220 wins were combat damage, and
+the decks built to win another way finished last (storm 33%, blink 35%, wizards 35%, reanimator 40%;
+elves 83%). The low decks also hold the most cards Forge marks as AI-unplayable (wizards 11, blink 6,
+storm 6) and leave the most castable spells in hand.
+
 ## Fixed
 
 ### KI-F25 · Replay · effects and cast commanders showed as cards in the command zone
