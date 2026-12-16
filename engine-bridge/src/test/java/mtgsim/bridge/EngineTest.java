@@ -444,6 +444,27 @@ class EngineTest {
         return events;
     }
 
+    @Test
+    void stormPlanGoesOffAndAimsAtThePlayer() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // data/puzzles/storm-02-go-off: cheap spells and rituals first, then Grapeshot's six copies at the opponent on 5.
+        // Without the storm plan the AI casts Grapeshot early and aims it at creatures.
+        for (boolean plan : new boolean[] {false, true}) {
+            PuzzleRunner.Request req = new PuzzleRunner.Request();
+            req.puzzleId = "storm";
+            req.rules.aiStormPlan = plan;
+            req.state = List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=5",
+                    "p0battlefield=Mountain;Mountain;Mountain",
+                    "p0hand=Grapeshot;Rite of Flame;Pyretic Ritual;Lava Dart;Gitaxian Probe;Faithless Looting",
+                    "p0library=Seething Song;Desperate Ritual;Manamorphose;Opt;Mountain;Mountain;Mountain;Mountain",
+                    "p1battlefield=Forest;Llanowar Elves;Grizzly Bears;Craw Wurm",
+                    "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+            ObjectNode r = new PuzzleRunner().run(req, e -> { });
+            boolean killed = r.get("players").get(1).get("lost").asBoolean();
+            assertEquals(plan, killed, "storm plan " + plan + ": " + r);
+        }
+    }
+
     static ObjectNode lastStats(List<ObjectNode> events, String card) {
         ObjectNode last = null;
         for (ObjectNode e : events) {

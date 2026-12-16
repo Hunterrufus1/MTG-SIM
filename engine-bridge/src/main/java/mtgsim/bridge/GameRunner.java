@@ -178,6 +178,11 @@ public final class GameRunner {
             if (req.rules.aiPodLookahead) {
                 profile = derivedProfile(profile, "pod", AiProps.POD_LOOKAHEAD, "true");
             }
+            if (spec.hints != null && spec.hints.themes.contains("storm")) {
+                profile = derivedProfile(profile, "storm", AiProps.STORM_PLAN, "always"); // the owner says it is storm
+            } else if (req.rules.aiStormPlan) {
+                profile = derivedProfile(profile, "storm", AiProps.STORM_PLAN, "auto");
+            }
             String forced = spec.forcedArchetype();
             if (forced != null) {
                 profile = forcedProfile(profile, forced);

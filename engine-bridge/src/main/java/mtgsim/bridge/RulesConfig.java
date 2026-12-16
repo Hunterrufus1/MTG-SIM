@@ -85,6 +85,13 @@ public final class RulesConfig {
     @JsonProperty("ai_pod_lookahead")
     public boolean aiPodLookahead = true;
 
+    /**
+     * A Commander storm turn (Forge patch 0015): a deck with storm cards and rituals keeps them for one big turn, and
+     * storm damage goes at a player once it adds up. A deck with the storm theme always plays this way.
+     */
+    @JsonProperty("ai_storm_plan")
+    public boolean aiStormPlan = true;
+
     @JsonProperty("ai_timeout_s")
     public int aiTimeoutSeconds = 60;
 

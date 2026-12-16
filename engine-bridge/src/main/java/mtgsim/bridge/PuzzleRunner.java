@@ -103,6 +103,9 @@ public final class PuzzleRunner {
             if (req.rules.aiPodLookahead) {
                 profile = GameRunner.derivedProfile(profile, "pod", forge.ai.AiProps.POD_LOOKAHEAD, "true");
             }
+            if (req.rules.aiStormPlan) {
+                profile = GameRunner.derivedProfile(profile, "storm", forge.ai.AiProps.STORM_PLAN, "auto");
+            }
             rp.setPlayer(GamePlayerUtil.createAiPlayer("P" + seat, seat, profile));
             players.add(rp);
         }

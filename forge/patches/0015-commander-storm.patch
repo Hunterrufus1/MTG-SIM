@@ -1,0 +1,442 @@
+From 1318654d3dc57614204a30dddfe42a8bd4710b27 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Wed, 16 Dec 2026 07:19:36 +0000
+Subject: [PATCH] mtg-sim: a storm turn for Commander decks
+
+---
+ .../src/main/java/forge/ai/AiController.java  |  13 +-
+ forge-ai/src/main/java/forge/ai/AiProps.java  |   2 +
+ .../src/main/java/forge/ai/StormPlan.java     | 354 ++++++++++++++++++
+ .../java/forge/ai/ability/DamageAiBase.java   |   4 +
+ 4 files changed, 371 insertions(+), 2 deletions(-)
+ create mode 100644 forge-ai/src/main/java/forge/ai/StormPlan.java
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
+index 87a5f925..d1d3bfa2 100644
+--- a/forge-ai/src/main/java/forge/ai/AiController.java
++++ b/forge-ai/src/main/java/forge/ai/AiController.java
+@@ -3264,6 +3264,9 @@ public class AiController {
+         // mtg-sim: sorcery-speed spells before instant-speed interaction on the AI's own turn (see SpellTiming)
+         final SpellTiming.Turn timing = SpellTiming.enabled(player) ? SpellTiming.read(player) : null;
+         SpellTiming.order(timing, all);
++        // mtg-sim: a Commander storm deck keeps its storm cards and rituals for one big turn (see StormPlan)
++        final StormPlan.Turn storm = StormPlan.enabled(player) ? StormPlan.read(player) : null;
++        StormPlan.order(storm, all);
+ 
+         // read on this thread, before the evaluation thread starts: the plan is fixed for the whole game
+         final ComboPlan combos = deckPlan(player).combos;
+@@ -3291,7 +3294,10 @@ public class AiController {
+                         continue; // mtg-sim: waits for the sorcery-speed spells, or keeps a counterspell's mana up
+                     }
+ 
+-                    if (sa.getHostCard().hasKeyword(Keyword.STORM)
++                    if (StormPlan.hold(storm, sa, player, !approvedPlays.isEmpty())) {
++                        continue; // mtg-sim: kept for the storm turn
++                    }
++                    if (storm == null && sa.getHostCard().hasKeyword(Keyword.STORM)
+                             && sa.getApi() != ApiType.Counter // AI would suck at trying to deliberately proc a Storm counterspell
+                             && player.getZone(ZoneType.Hand).contains(
+                                     Predicate.not(CardPredicates.LANDS.or(CardPredicates.hasKeyword("Storm")))
+@@ -3342,7 +3348,10 @@ public class AiController {
+                     }
+                     final AiPlayDecision opinion;
+                     try {
+-                        opinion = ruling == ComboPlan.Ruling.PLAY ? AiPlayDecision.WillPlay : canPlayAndPayFor(sa);
++                        opinion = ruling == ComboPlan.Ruling.PLAY ? AiPlayDecision.WillPlay
++                                // mtg-sim: on the storm turn a ritual is cast whenever there is a spell left to spend it on
++                                : StormPlan.castRitual(storm, sa, player) && ComputerUtilCost.canPayCost(sa, player, false)
++                                        ? AiPlayDecision.WillPlay : canPlayAndPayFor(sa);
+                     } finally {
+                         // reset LastStateBattlefield - also when the deadline fired inside canPlayAndPayFor
+                         sa.clearLastState();
+diff --git a/forge-ai/src/main/java/forge/ai/AiProps.java b/forge-ai/src/main/java/forge/ai/AiProps.java
+index dc1b90d8..2412148b 100644
+--- a/forge-ai/src/main/java/forge/ai/AiProps.java
++++ b/forge-ai/src/main/java/forge/ai/AiProps.java
+@@ -193,6 +193,8 @@ public enum AiProps {
+     SPELL_TIMING("false"),
+     /** mtg-sim: look-ahead for a pod: opponents' boards and hands weigh as their average, tribal is not aggro. */
+     POD_LOOKAHEAD("false"),
++    /** mtg-sim: off, auto (decks with storm cards and rituals) or always: keep storm cards for one big turn (see {@link StormPlan}). */
++    STORM_PLAN("off"),
+     /** mtg-sim: add up every opponent's next attack before the AI's next turn (see ComputerUtil.predictNextCombatsRemainingLife). */
+     CRACK_BACK("false"),
+     /** Mulligan and bottom cards by the deck plan (see OpeningHand); also part of maximum strength. */
+diff --git a/forge-ai/src/main/java/forge/ai/StormPlan.java b/forge-ai/src/main/java/forge/ai/StormPlan.java
+new file mode 100644
+index 00000000..eb08e9fe
+--- /dev/null
++++ b/forge-ai/src/main/java/forge/ai/StormPlan.java
+@@ -0,0 +1,354 @@
++package forge.ai;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.Comparator;
++import java.util.List;
++import java.util.Locale;
++import java.util.Map;
++import java.util.WeakHashMap;
++
++import forge.game.Game;
++import forge.game.ability.AbilityUtils;
++import forge.game.ability.ApiType;
++import forge.game.card.Card;
++import forge.game.keyword.Keyword;
++import forge.game.phase.PhaseHandler;
++import forge.game.phase.PhaseType;
++import forge.game.player.Player;
++import forge.game.spellability.SpellAbility;
++import forge.game.zone.ZoneType;
++
++/**
++ * mtg-sim: a storm turn for Commander decks. Forge's own storm logic is built for 60 card Legacy decks (it needs 8
++ * rituals and one-mana cantrips, or 3 tutors and 8 fast mana) and its kill check always says no with more than one
++ * opponent, so a Commander storm deck was played as a pile of unrelated spells: storm cards cast first in the turn
++ * with no copies, rituals spent on whatever they paid for. With {@link AiProps#STORM_PLAN} on, a deck with a storm
++ * card and enough rituals, cheap cantrips and spell engines (or any deck when the setting is {@code always}):
++ * <ul>
++ * <li>on an ordinary turn keeps its storm cards, and its rituals while a storm card is in hand;</li>
++ * <li>goes off when the mana it has plus what its rituals add would cast {@link #GOAL} spells before the storm card,
++ * or enough for the storm card to kill an opponent: cheapest spells first, rituals whenever they add mana, the storm
++ * card last, once nothing else is left to cast;</li>
++ * <li>casts a storm card anyway once the storm count reaches {@link #GOAL}, when it kills, or in the second main phase
++ * when nothing else will be cast and the card has waited {@link #STALE_TURNS} turns or has two copies to make.</li>
++ * </ul>
++ * Storm damage (Grapeshot) goes at a player once the copies add up to a good share of that player's life
++ * ({@link #aimsAtPlayer}).
++ */
++public final class StormPlan {
++    private StormPlan() {
++    }
++
++    /** Spells cast before the storm card that make a turn worth going off. */
++    static final int GOAL = 4;
++    /** Rituals, cheap cantrips and spell engines a deck needs, besides a storm card, to be played as storm. */
++    static final int MIN_ENABLERS = 6;
++    /** Own turns a storm card waits for a better turn before it is cast for what it does. */
++    static final int STALE_TURNS = 3;
++    /** Storm damage goes at a player when the copies take at least this share of the player's life (1 in N). */
++    static final int FACE_SHARE = 3;
++
++    /**
++     * Per game (Game keeps identity equality): whether each player id is a storm deck, and the turn each storm card id
++     * was first seen in hand. Players and cards compare by id, which repeats from game to game in the same engine.
++     */
++    private static final Map<Game, Map<Integer, Boolean>> DECKS = Collections.synchronizedMap(new WeakHashMap<>());
++    private static final Map<Game, Map<Integer, Integer>> FIRST_SEEN = Collections.synchronizedMap(new WeakHashMap<>());
++
++    private static <V> Map<Integer, V> of(final Map<Game, Map<Integer, V>> byGame, final Game game) {
++        return byGame.computeIfAbsent(game, g -> new java.util.concurrent.ConcurrentHashMap<>());
++    }
++
++    public static boolean enabled(final Player ai) {
++        final String mode = AiProfileUtil.getProperty(ai, AiProps.STORM_PLAN);
++        if ("always".equalsIgnoreCase(mode)) {
++            return true;
++        }
++        if (!"auto".equalsIgnoreCase(mode) && !"true".equalsIgnoreCase(mode)) {
++            return false;
++        }
++        return of(DECKS, ai.getGame()).computeIfAbsent(ai.getId(), id -> isStormDeck(ai));
++    }
++
++    /** A storm card and at least {@link #MIN_ENABLERS} rituals, cheap cantrips and spell engines among the player's cards. */
++    static boolean isStormDeck(final Player ai) {
++        int storm = 0;
++        int enablers = 0;
++        for (final Card c : ai.getGame().getCardsInGame()) {
++            if (c.getOwner() != ai || c.isToken()) {
++                continue;
++            }
++            if (isStormCard(c)) {
++                storm++;
++            } else if (isRitual(c) || isCantrip(c) || isEngine(c)) {
++                enablers++;
++            }
++        }
++        return storm >= 1 && enablers >= MIN_ENABLERS;
++    }
++
++    /** A spell with storm that does something by itself (not a counterspell like Flusterstorm). */
++    public static boolean isStormCard(final Card c) {
++        return c != null && !c.isLand() && c.hasKeyword(Keyword.STORM) && !hasApi(c, ApiType.Counter);
++    }
++
++    /** An instant or sorcery that adds mana: Dark Ritual, Seething Song, Manamorphose. */
++    public static boolean isRitual(final Card c) {
++        return c != null && (c.isInstant() || c.isSorcery()) && c.getCMC() <= 3 && hasApi(c, ApiType.Mana);
++    }
++
++    /** An instant or sorcery of mana value 2 or less that draws or looks for a card. */
++    static boolean isCantrip(final Card c) {
++        return c != null && (c.isInstant() || c.isSorcery()) && c.getCMC() <= 2
++                && (hasApi(c, ApiType.Draw) || hasApi(c, ApiType.Dig) || hasApi(c, ApiType.Scry));
++    }
++
++    /** A permanent that pays off or cheapens instants and sorceries: Storm-Kiln Artist, Birgi, Baral. */
++    static boolean isEngine(final Card c) {
++        if (c == null || !c.isPermanent() || c.getOracleText() == null) {
++            return false;
++        }
++        final String t = c.getOracleText().toLowerCase(Locale.ROOT);
++        return t.contains("whenever you cast an instant or sorcery") || t.contains("whenever you cast or copy")
++                || t.contains("instant and sorcery spells you cast cost") || t.contains("whenever you cast a noncreature");
++    }
++
++    private static boolean hasApi(final Card c, final ApiType api) {
++        for (final SpellAbility sa : c.getSpellAbilities()) {
++            for (SpellAbility a = sa; a != null; a = a.getSubAbility()) {
++                if (a.getApi() == api) {
++                    return true;
++                }
++            }
++        }
++        return false;
++    }
++
++    /** Mana a ritual adds, less its cost (Rite of Flame: 1, Seething Song: 2); 0 when it is not a ritual. */
++    static int ritualGain(final Card c, final Player ai) {
++        if (!isRitual(c)) {
++            return 0;
++        }
++        int added = 0;
++        for (final SpellAbility sa : c.getSpellAbilities()) {
++            if (!sa.isSpell()) {
++                continue;
++            }
++            for (SpellAbility a = sa; a != null; a = a.getSubAbility()) {
++                if (a.getApi() != ApiType.Mana || !a.hasParam("Produced")) {
++                    continue;
++                }
++                int amount;
++                try {
++                    amount = a.hasParam("Amount") ? AbilityUtils.calculateAmount(c, a.getParam("Amount"), a) : 1;
++                } catch (final RuntimeException e) {
++                    amount = 0;
++                }
++                final String produced = a.getParam("Produced");
++                added += amount * (produced.startsWith("Combo") ? 1 : produced.split(" ").length);
++            }
++            break;
++        }
++        return Math.max(0, added - c.getCMC());
++    }
++
++    /** How the AI's turn looks for storm, worked out once for the list of plays. */
++    public static final class Turn {
++        final boolean ownMain;
++        final boolean main2;
++        final int count;
++        final boolean stormInHand;
++        final boolean goingOff;
++
++        Turn(final boolean ownMain, final boolean main2, final int count, final boolean stormInHand,
++                final boolean goingOff) {
++            this.ownMain = ownMain;
++            this.main2 = main2;
++            this.count = count;
++            this.stormInHand = stormInHand;
++            this.goingOff = goingOff;
++        }
++
++        public boolean goingOff() {
++            return goingOff;
++        }
++    }
++
++    /** The storm count: every spell cast this turn, by anybody. */
++    static int stormCount(final Game game) {
++        return game.getStack().getSpellsCastThisTurn().size();
++    }
++
++    public static Turn read(final Player ai) {
++        final Game game = ai.getGame();
++        final PhaseHandler ph = game.getPhaseHandler();
++        final boolean ownMain = ph.isPlayerTurn(ai) && ph.getPhase() != null && ph.getPhase().isMain()
++                && game.getStack().isEmpty();
++        final int count = stormCount(game);
++        Card storm = null;
++        final List<Card> spells = new ArrayList<>();
++        for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
++            if (c.isLand()) {
++                continue;
++            }
++            if (isStormCard(c)) {
++                of(FIRST_SEEN, game).putIfAbsent(c.getId(), ph.getTurn());
++                if (storm == null || c.getCMC() < storm.getCMC()) {
++                    storm = c;
++                }
++            } else {
++                spells.add(c);
++            }
++        }
++        boolean goingOff = false;
++        if (ownMain && storm != null) {
++            final int mana = ComputerUtilMana.getAvailableManaEstimate(ai, false) + ai.getManaPool().totalMana();
++            final int reach = reach(ai, spells, mana - storm.getCMC());
++            goingOff = count + reach >= GOAL || kills(ai, storm, count + reach);
++        }
++        return new Turn(ownMain, ph.is(PhaseType.MAIN2), count, storm != null, goingOff);
++    }
++
++    /**
++     * How many of the spells could be cast with this much mana (the storm card's cost already set aside): rituals
++     * whenever they add mana, then the cheapest spell, again and again. Colours and targets are ignored.
++     */
++    static int reach(final Player ai, final List<Card> spells, final int mana) {
++        final List<Card> left = new ArrayList<>(spells);
++        left.sort(Comparator.comparingInt(Card::getCMC));
++        int avail = mana;
++        int cast = 0;
++        boolean progress = true;
++        while (progress && !left.isEmpty()) {
++            progress = false;
++            for (int i = 0; i < left.size(); i++) {
++                final Card c = left.get(i);
++                final int gain = ritualGain(c, ai);
++                if (gain > 0 && c.getCMC() <= avail) {
++                    avail += gain;
++                    cast++;
++                    left.remove(i);
++                    progress = true;
++                    break;
++                }
++            }
++            if (progress) {
++                continue;
++            }
++            final Card cheapest = left.get(0);
++            if (cheapest.getCMC() <= avail) {
++                avail -= cheapest.getCMC();
++                cast++;
++                left.remove(0);
++                progress = true;
++            }
++        }
++        return cast;
++    }
++
++    /** Life one copy of the storm card takes (Grapeshot 1, Tendrils of Agony 2), 0 when it does not take life. */
++    static int perCopy(final Card storm) {
++        for (final SpellAbility sa : storm.getSpellAbilities()) {
++            for (SpellAbility a = sa; a != null; a = a.getSubAbility()) {
++                final String amount = a.getApi() == ApiType.LoseLife ? a.getParam("LifeAmount")
++                        : a.getApi() == ApiType.DealDamage ? a.getParam("NumDmg") : null;
++                if (amount != null) {
++                    try {
++                        return Integer.parseInt(amount.trim());
++                    } catch (final NumberFormatException e) {
++                        return 0;
++                    }
++                }
++            }
++        }
++        return 0;
++    }
++
++    /** Whether the storm card, cast after this many spells, takes the last life of some opponent. */
++    static boolean kills(final Player ai, final Card storm, final int before) {
++        final int per = perCopy(storm);
++        if (per <= 0) {
++            return false;
++        }
++        final long total = (long) per * (before + 1);
++        for (final Player opp : ai.getOpponents()) {
++            if (opp.canLoseLife() && opp.getLife() > 0 && total >= opp.getLife()) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    /** On a storm turn: cheapest spells first, the storm cards last. Otherwise the order stays. */
++    public static void order(final Turn turn, final List<SpellAbility> all) {
++        if (turn == null || !turn.stormInHand) {
++            return;
++        }
++        // stable: the storm cards go to the end, and on a storm turn the rest goes cheapest first
++        all.sort(Comparator.comparingInt((SpellAbility sa) -> isStormCard(sa.getHostCard()) ? 1 : 0)
++                .thenComparingInt(sa -> turn.goingOff && sa.getHostCard() != null ? sa.getHostCard().getCMC() : 0));
++    }
++
++    /**
++     * Whether to skip the play for now. {@code approvedSoFar} is whether some other play was already approved at this
++     * priority: the storm cards come last, so when nothing else was, they are what is left.
++     */
++    public static boolean hold(final Turn turn, final SpellAbility sa, final Player ai, final boolean approvedSoFar) {
++        if (turn == null || sa == null || sa.getHostCard() == null || !sa.isSpell()) {
++            return false;
++        }
++        final Card c = sa.getHostCard();
++        if (isStormCard(c)) {
++            if (turn.count >= GOAL || kills(ai, c, turn.count)) {
++                return false;
++            }
++            if (approvedSoFar || !turn.ownMain) {
++                return true;
++            }
++            if (turn.goingOff) {
++                return false; // nothing else is left to cast: the storm card ends the turn
++            }
++            final Integer seen = of(FIRST_SEEN, ai.getGame()).get(c.getId());
++            final int players = Math.max(1, ai.getGame().getPlayers().size());
++            final int waited = seen == null ? 0 : (ai.getGame().getPhaseHandler().getTurn() - seen) / players;
++            return !(turn.main2 && (turn.count >= 2 || waited >= STALE_TURNS));
++        }
++        if (isRitual(c) && turn.stormInHand && !turn.goingOff) {
++            return true; // the ritual is for the storm turn
++        }
++        return false;
++    }
++
++    /** On a storm turn a ritual that adds mana is cast whenever another spell is left to spend it on. */
++    public static boolean castRitual(final Turn turn, final SpellAbility sa, final Player ai) {
++        if (turn == null || !turn.goingOff || sa == null || !sa.isSpell() || ritualGain(sa.getHostCard(), ai) <= 0) {
++            return false;
++        }
++        for (final Card h : ai.getCardsIn(ZoneType.Hand)) {
++            if (h != sa.getHostCard() && !h.isLand()) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    /**
++     * Whether storm damage should go at this player: the spell and its copies take at least 1/{@link #FACE_SHARE} of
++     * the player's life, or all of it.
++     */
++    public static boolean aimsAtPlayer(final SpellAbility sa, final Player enemy) {
++        if (sa == null || enemy == null || sa.getHostCard() == null || !sa.getHostCard().hasKeyword(Keyword.STORM)) {
++            return false;
++        }
++        final Card host = sa.getHostCard();
++        final int per = perCopy(host);
++        if (per <= 0 || enemy.getLife() <= 0) {
++            return false;
++        }
++        // the spell is already among the spells cast when a copy is aimed; the original is aimed as it is cast
++        final int instances = stormCount(host.getGame()) + (sa.isCopied() ? 0 : 1);
++        final long total = (long) per * Math.max(1, instances);
++        return total >= enemy.getLife() || total * FACE_SHARE >= enemy.getLife();
++    }
++}
+diff --git a/forge-ai/src/main/java/forge/ai/ability/DamageAiBase.java b/forge-ai/src/main/java/forge/ai/ability/DamageAiBase.java
+index 1f6919f5..9dfeb6a6 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/DamageAiBase.java
++++ b/forge-ai/src/main/java/forge/ai/ability/DamageAiBase.java
+@@ -118,6 +118,10 @@ public abstract class DamageAiBase extends SpellAbilityAi {
+             return false;
+         }
+ 
++        if (forge.ai.StormPlan.aimsAtPlayer(sa, enemy)) {
++            return true; // mtg-sim: storm copies that add up to a good share of a life total go at the player
++        }
++
+         if (!noPrevention) {
+             restDamage = ComputerUtilCombat.predictDamageTo(enemy, restDamage, hostcard, false);
+         } else {
+-- 
+2.43.0
+

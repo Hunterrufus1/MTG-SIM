@@ -247,12 +247,21 @@ hints and `MIN_COUNT_FOR_STORM_SPELLS=4` each left it at 19 to 27% over 48 games
 Commander storm planner. A second storm deck (lightn2, Ral, Monsoon Mage: cheap cantrips and engines)
 won 31% of 108 games: fewer storm cards went first (3 of 74), but Grapeshot copies went at tokens and
 Past in Flames and Mizzix's Mastery (both `AI:RemoveDeck:All`) stayed in hand. Plan in the "Evening out AI win rates across archetypes" doc.
+2026-12-16: Forge patch 0015 (Commander storm turn, `ai_storm_plan`) keeps storm cards and rituals for a turn that
+goes off and aims Grapeshot copies at a player (puzzles `storm-01`, `storm-02`). Benchmark: spellslinger 29% → 38%,
+storm 36% → 38% (within noise). Still open: loot and wheels (`AI:RemoveDeck:All`), Past in Flames, Codie's free casts.
 
 ### KI-36 · Forge AI · non-combat archetypes win much less
 Found 2026-12-16, same round robin (6 games a pair, 222 games): 214 of 220 wins were combat damage, and
 the decks built to win another way finished last (storm 33%, blink 35%, wizards 35%, reanimator 40%;
 elves 83%). The low decks also hold the most cards Forge marks as AI-unplayable (wizards 11, blink 6,
 storm 6) and leave the most castable spells in hand.
+
+### KI-37 · Puzzles · cards left in hand end in the graveyard
+Found 2026-12-16. At the end of a puzzle the cards a player kept in hand are in its graveyard (Gray Ogre and
+Lava Axe with 3 lands: the AI cast the Ogre and kept the Axe, which ended in the graveyard), so a hold-up
+puzzle can't check that a card was kept. Not looked into yet; check what moves the hand when the turn limit
+ends the puzzle.
 
 ## Fixed
 
