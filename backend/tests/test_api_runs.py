@@ -313,3 +313,21 @@ def test_delete_run_and_deck_with_runs(env: Env) -> None:
     assert not folder.exists()
     with env.sessions() as db:
         assert db.scalar(select(func.count()).select_from(Game).where(Game.run_id == run["id"])) == 0
+
+
+def test_games_per_hour_counts_finished_games_over_the_run_so_far() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from app.api.runs import games_per_hour
+    from app.models import Run
+
+    start = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
+    run = Run(started_at=start, games_done=50)
+    assert games_per_hour(run, now=start + timedelta(minutes=30)) == 100.0
+    run.finished_at = start + timedelta(hours=2)
+    assert games_per_hour(run, now=start + timedelta(hours=5)) == 25.0  # a finished run stops at its end
+    run.started_at = start.replace(tzinfo=None)  # SQLite hands back naive UTC times
+    assert games_per_hour(run) == 25.0
+    assert games_per_hour(Run(started_at=start, games_done=0), now=start + timedelta(hours=1)) is None
+    assert games_per_hour(Run(started_at=start, games_done=3), now=start + timedelta(seconds=30)) is None
+    assert games_per_hour(Run(started_at=None, games_done=3)) is None

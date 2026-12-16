@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from app.engine import bridge as bridge_mod
-from app.engine.bridge import Bridge, BridgeConfig, BridgeError, game_deadline
+from app.engine.bridge import DEFAULT_JAVA_OPTS, Bridge, BridgeConfig, BridgeError, game_deadline
 
 READY = 'echo \'{"type":"ready","engine_version":"fake"}\''
 RESULT = 'echo \'{"type":"result","end_reason":"win"}\''
@@ -73,6 +73,7 @@ def test_default_java_opts_use_the_parallel_collector(monkeypatch: pytest.Monkey
     monkeypatch.setenv("MTGSIM_BRIDGE_JAR", "x.jar")
     monkeypatch.setenv("MTGSIM_FORGE_ASSETS", "assets")
     monkeypatch.delenv("MTGSIM_JAVA_OPTS", raising=False)
-    assert BridgeConfig.from_env().java_opts == ("-Xmx3g", "-XX:+UseParallelGC")
+    assert BridgeConfig.from_env().java_opts == DEFAULT_JAVA_OPTS
+    assert "-XX:+UseParallelGC" in DEFAULT_JAVA_OPTS and "-XX:ParallelGCThreads=1" in DEFAULT_JAVA_OPTS
     monkeypatch.setenv("MTGSIM_JAVA_OPTS", "-Xmx4g")
     assert BridgeConfig.from_env().java_opts == ("-Xmx4g",)

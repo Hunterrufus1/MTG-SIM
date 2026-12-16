@@ -29,9 +29,10 @@ class BridgeError(RuntimeError):
 
 
 # Java's throughput collector: a game is one busy thread with short-lived garbage, and the parallel
-# collector used 8% less CPU than the default G1 on the benchmark pod (docs/forge-notes.md).
-# MTGSIM_JAVA_OPTS replaces these.
-DEFAULT_JAVA_OPTS = ("-Xmx3g", "-XX:+UseParallelGC")
+# collector used 8% less CPU than the default G1 on the benchmark pod (docs/forge-notes.md). One GC thread
+# and two JIT compiler threads per engine: by default every engine starts one of each per core, so a dozen
+# engines fight over the CPU (12% faster runs with these, games unchanged). MTGSIM_JAVA_OPTS replaces these.
+DEFAULT_JAVA_OPTS = ("-Xmx3g", "-XX:+UseParallelGC", "-XX:ParallelGCThreads=1", "-XX:CICompilerCount=2")
 
 
 @dataclass(frozen=True)

@@ -31,6 +31,64 @@ def cpu_count() -> int:
     return max(1, os.cpu_count() or 1)
 
 
+@lru_cache(maxsize=1)
+def physical_cores() -> int:
+    """CPU cores, not counting hyper-threads. Falls back to cpu_count() when they can't be read.
+
+    Two Forge games on the two threads of one core run little faster than one, and a busy CPU slows every
+    game, so the suggested number of games at once follows cores, not threads."""
+    logical = cpu_count()
+    try:
+        cores = _windows_cores() if sys.platform == "win32" else _linux_cores()
+    except (OSError, ValueError, AttributeError):
+        cores = None
+    if not cores:
+        return logical
+    return max(1, min(logical, cores))
+
+
+def _linux_cores() -> int | None:
+    """Distinct (package, core) pairs among the CPUs this process may use."""
+    getaff = getattr(os, "sched_getaffinity", None)
+    allowed = getaff(0) if getaff is not None else None
+    pairs: set[tuple[str, str]] = set()
+    base = Path("/sys/devices/system/cpu")
+    for topo in base.glob("cpu[0-9]*/topology"):
+        cpu = int(topo.parent.name[3:])
+        if allowed is not None and cpu not in allowed:
+            continue
+        pkg = (topo / "physical_package_id").read_text().strip()
+        core = (topo / "core_id").read_text().strip()
+        pairs.add((pkg, core))
+    return len(pairs) or None
+
+
+def _windows_cores() -> int | None:
+    """Processor-core records from GetLogicalProcessorInformationEx (one per physical core)."""
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+    relation_processor_core = 0
+    size = ctypes.c_ulong(0)
+    kernel32.GetLogicalProcessorInformationEx(relation_processor_core, None, ctypes.byref(size))
+    if size.value == 0:
+        return None
+    buf = ctypes.create_string_buffer(size.value)
+    if not kernel32.GetLogicalProcessorInformationEx(relation_processor_core, buf, ctypes.byref(size)):
+        return None
+    count, offset = 0, 0
+    while offset < size.value:
+        # each record starts with Relationship (DWORD) and Size (DWORD)
+        relationship = int.from_bytes(buf.raw[offset : offset + 4], "little")
+        record = int.from_bytes(buf.raw[offset + 4 : offset + 8], "little")
+        if record == 0:
+            break
+        if relationship == relation_processor_core:
+            count += 1
+        offset += record
+    return count or None
+
+
 def total_memory_gb() -> float | None:
     """The machine's physical memory, or None if it can't be read."""
     try:
@@ -63,8 +121,9 @@ def total_memory_gb() -> float | None:
 
 
 def suggested_engines(cpus: int | None = None, memory_gb: float | None = None) -> int:
-    """How many games to play at once: one per CPU core, as many as the memory holds, at least one."""
-    cpus = cpu_count() if cpus is None else cpus
+    """How many games to play at once: one per CPU core (not per hyper-thread), as many as the memory holds,
+    at least one. More games than cores makes the whole run slower, not just each game."""
+    cpus = physical_cores() if cpus is None else cpus
     memory_gb = total_memory_gb() if memory_gb is None else memory_gb
     n = cpus
     if memory_gb is not None:

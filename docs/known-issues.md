@@ -252,7 +252,7 @@ tap/untap checks limited to the battlefield and command zone, the triple-block s
 benchmark about 11% faster with identical games. Still open: an index of which cards have replacement effects
 or static abilities, so those checks skip the rest, and a cap on block prediction for very wide boards.
 
-Update 2026-12-16: patch 0015 batches runs of 8 or more identical triggers (Scute Swarm, KI-34's worst case:
+Update 2026-12-16: patch 0015 batches runs of identical triggers (8 or more; 4 or more since John asked, 2026-12-16) (Scute Swarm, KI-34's worst case:
 128 copies went from 84 s to 6 s) and caches the AI's land checks; the bridge uses Java's parallel garbage
 collector. Patch 0016 skips other players' cards that can't offer the AI anything when it lists what it could
 play (8% less CPU, identical games). Still open: the same fast pass for the player's own cards that can't be
@@ -307,6 +307,11 @@ Found 2026-12-16 on PR 39: one of two engine jobs on the same commit failed ("th
 of 3 games"); the other passed, and it passes locally. Look-ahead rollouts are cut by a time budget, so on a
 slow runner the three short games can come out the same with the rule off and on. A re-run passed. Fix:
 more seeds or longer games, or compare the look-ahead's scores instead of the plays.
+
+### KI-39 · App · games per hour counts time the app was closed
+Found 2026-12-16 while adding games per hour to the run page. The rate is games finished divided by the time
+since the run first started, so a run that was paused by closing the app shows a lower rate than it really
+played at. Fix when it matters: keep a running total of playing time per run (needs a column).
 
 ## Fixed
 

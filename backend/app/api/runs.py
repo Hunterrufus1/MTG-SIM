@@ -75,6 +75,21 @@ def run_hints(hints: dict[str, Any] | None) -> dict[str, Any] | None:
     return h if h["themes"] or h["cards"] else None
 
 
+def games_per_hour(run: Run, now: datetime | None = None) -> float | None:
+    """Games finished per hour since the run started (to its end, or now while it plays): the number to
+    compare settings such as games at once by, as one game's time grows with more playing together. None
+    until a game has finished and a minute has passed."""
+    if run.started_at is None or run.games_done <= 0:
+        return None
+    start = run.started_at if run.started_at.tzinfo else run.started_at.replace(tzinfo=UTC)
+    end = run.finished_at or now or utcnow()
+    end = end if end.tzinfo else end.replace(tzinfo=UTC)
+    seconds = (end - start).total_seconds()
+    if seconds < 60:
+        return None
+    return round(run.games_done * 3600 / seconds, 1)
+
+
 def run_out(run: Run) -> dict[str, Any]:
     return {
         "id": run.id,
@@ -106,6 +121,7 @@ def run_out(run: Run) -> dict[str, Any]:
         "created_at": run.created_at.isoformat(),
         "started_at": run.started_at.isoformat() if run.started_at else None,
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+        "games_per_hour": games_per_hour(run),
     }
 
 

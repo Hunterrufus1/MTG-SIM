@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from app import __version__
 from app.api.deps import Cfg
-from app.config import cpu_count, suggested_engines, total_memory_gb
+from app.config import cpu_count, physical_cores, suggested_engines, total_memory_gb
 from app.prefs import MAX_ENGINES, auto_update, engine_count, save
 from app.updates import Updater
 
@@ -55,7 +55,8 @@ def status(request: Request, cfg: Cfg) -> dict[str, Any]:
         is not None,  # MTGSIM_BRIDGES is set, so the Settings page can't change it
         "suggested_engines": suggested_engines(),
         "max_engines": MAX_ENGINES,
-        "cpus": cpu_count(),
+        "cpus": physical_cores(),
+        "threads": cpu_count(),
         "memory_gb": round(mem, 1) if mem is not None else None,
         "data_folder": str(cfg.home),
         "playing_run": runner.current if runner is not None else None,

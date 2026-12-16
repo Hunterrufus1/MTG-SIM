@@ -129,7 +129,7 @@ public final class RulesConfig {
      * every AI what it would cast, which on a big board is most of a turn's time. 0 turns it off.
      */
     @JsonProperty("ai_trigger_batch")
-    public int aiTriggerBatch = 8;
+    public int aiTriggerBatch = 4;
 
     public void validate() {
         if (startingLife < 1) {

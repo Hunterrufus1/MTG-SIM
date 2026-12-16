@@ -29,6 +29,27 @@ def test_suggested_engines_fit_cores_and_memory() -> None:
     assert config.suggested_engines(cpus=2, memory_gb=None) == 2
 
 
+def test_suggested_engines_count_cores_not_threads(monkeypatch: pytest.MonkeyPatch) -> None:
+    config.physical_cores.cache_clear()
+    monkeypatch.setattr(config, "cpu_count", lambda: 16)
+    monkeypatch.setattr(config, "_linux_cores", lambda: 8)
+    monkeypatch.setattr(config, "_windows_cores", lambda: 8)
+    try:
+        assert config.physical_cores() == 8
+        assert config.suggested_engines(memory_gb=64) == 8
+        monkeypatch.setattr(config, "_linux_cores", lambda: None)
+        monkeypatch.setattr(config, "_windows_cores", lambda: None)
+        config.physical_cores.cache_clear()
+        assert config.physical_cores() == 16  # unreadable: falls back to threads
+    finally:
+        config.physical_cores.cache_clear()
+
+
+def test_physical_cores_reads_this_machine() -> None:
+    config.physical_cores.cache_clear()
+    assert 1 <= config.physical_cores() <= config.cpu_count()
+
+
 def test_data_folder_follows_the_platform(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(config.sys, "platform", "linux")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
