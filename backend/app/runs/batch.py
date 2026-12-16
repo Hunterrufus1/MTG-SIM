@@ -28,7 +28,7 @@ from app.stats.blunders import GameBlunders, detect
 from app.stats.cards import CardUsage, card_usage
 
 # Bump on every AI change (profile, patch, bridge decision code). Reports compare same-version runs.
-AI_VERSION = "forge-default-8"
+AI_VERSION = "forge-default-9"
 
 # how often a running batch checks whether its run was cancelled
 STOP_POLL_S = 2.0
