@@ -67,3 +67,12 @@ def test_abort_kills_the_game_in_progress_at_once(tmp_path: Path) -> None:
     # the abort is spent: the next game gets a fresh JVM and plays normally
     assert b.run_game({"rules": {"max_seconds": 600}})["end_reason"] == "win"
     b.close()
+
+
+def test_default_java_opts_use_the_parallel_collector(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MTGSIM_BRIDGE_JAR", "x.jar")
+    monkeypatch.setenv("MTGSIM_FORGE_ASSETS", "assets")
+    monkeypatch.delenv("MTGSIM_JAVA_OPTS", raising=False)
+    assert BridgeConfig.from_env().java_opts == ("-Xmx3g", "-XX:+UseParallelGC")
+    monkeypatch.setenv("MTGSIM_JAVA_OPTS", "-Xmx4g")
+    assert BridgeConfig.from_env().java_opts == ("-Xmx4g",)
