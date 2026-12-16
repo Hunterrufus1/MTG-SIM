@@ -1,4 +1,4 @@
-From 4f5c2587b5cac0524800484c7e07ad395724f488 Mon Sep 17 00:00:00 2001
+From 1aeb6802b18a008105946b1baf092f324839c50a Mon Sep 17 00:00:00 2001
 From: mtg-sim <build@mtg-sim>
 Date: Wed, 16 Dec 2026 04:20:54 +0000
 Subject: [PATCH] mtg-sim: faster tap/untap replacement scans and triple-block
@@ -7,8 +7,8 @@ Subject: [PATCH] mtg-sim: faster tap/untap replacement scans and triple-block
 ---
  .../main/java/forge/ai/AiBlockController.java | 47 +++++++++++++------
  forge-game/src/main/java/forge/game/Game.java | 17 +++++++
- .../game/replacement/ReplacementHandler.java  | 13 ++++-
- 3 files changed, 61 insertions(+), 16 deletions(-)
+ .../game/replacement/ReplacementHandler.java  | 30 ++++++++++--
+ 3 files changed, 77 insertions(+), 17 deletions(-)
 
 diff --git a/forge-ai/src/main/java/forge/ai/AiBlockController.java b/forge-ai/src/main/java/forge/ai/AiBlockController.java
 index 4dfcdd59..8388e715 100644
@@ -111,7 +111,7 @@ index 90e80e71..dd20e6db 100644
          final PlayerCollection players = getPlayers();
          final int playerCount = players.size();
 diff --git a/forge-game/src/main/java/forge/game/replacement/ReplacementHandler.java b/forge-game/src/main/java/forge/game/replacement/ReplacementHandler.java
-index 6a4a4ef3..e23f7b91 100644
+index 6a4a4ef3..03002d47 100644
 --- a/forge-game/src/main/java/forge/game/replacement/ReplacementHandler.java
 +++ b/forge-game/src/main/java/forge/game/replacement/ReplacementHandler.java
 @@ -111,7 +111,7 @@ public class ReplacementHandler {
@@ -123,16 +123,25 @@ index 6a4a4ef3..e23f7b91 100644
              Card c = preList == null ? crd : preList.get(crd);
  
              // only when not prelist
+@@ -132,7 +132,7 @@ public class ReplacementHandler {
+             // canTap/canUntap run a cantHappenCheck per mana source per AI cost check, and
+             // groupSourcesByManaColor runs a ProduceMana check per mana ability on top of that
+             // (performance mode only, in case a custom card wants one active from elsewhere)
+-            if (Spell.isPerformanceMode()
++            if (tapScansInPlayOnly()
+                     && (event == ReplacementType.Tap || event == ReplacementType.Untap
+                     || event == ReplacementType.ProduceMana)
+                     && cardZone != null
 @@ -171,7 +171,16 @@ public class ReplacementHandler {
                  }
              }
              return true;
 -        }, affectedCard != null && affectedCard.isInZone(ZoneType.Sideboard));
 +        };
-+        // mtg-sim: in performance mode tap/untap/produce-mana replacements only count from the battlefield or the
++        // mtg-sim: with tapScansInPlayOnly tap/untap/produce-mana replacements only count from the battlefield or the
 +        // command zone (the check inside the visitor), so visit just those instead of every library and hand card.
 +        // canTap/canUntap run this per mana source and per creature evaluation, so it is a hot path.
-+        if (Spell.isPerformanceMode() && preList == null
++        if (tapScansInPlayOnly() && preList == null
 +                && (event == ReplacementType.Tap || event == ReplacementType.Untap || event == ReplacementType.ProduceMana)) {
 +            game.forEachCardInPlayOrCommand(collect);
 +        } else {
@@ -141,6 +150,28 @@ index 6a4a4ef3..e23f7b91 100644
  
          if (affectedLKI != null) {
              // need to set the Host Card there so it is not connected to LKI anymore?
+@@ -218,6 +227,21 @@ public class ReplacementHandler {
+         return true;
+     }
+ 
++    /**
++     * mtg-sim: Forge's performance mode limits tap, untap and produce-mana replacement checks to the battlefield and
++     * the command zone, but it also skips the controller change when a spell is cast from another player's zone
++     * (Spell.canPlayFromHost). This switch turns on the first part alone.
++     */
++    private static boolean tapScansInPlayOnly = false;
++
++    public static void setTapScansInPlayOnly(final boolean value) {
++        tapScansInPlayOnly = value;
++    }
++
++    public static boolean tapScansInPlayOnly() {
++        return tapScansInPlayOnly || Spell.isPerformanceMode();
++    }
++
+     public boolean cantHappenCheck(final ReplacementType event, final Map<AbilityKey, Object> runParams) {
+         return !getReplacementList(event, runParams, ReplacementLayer.CantHappen).isEmpty();
+     }
 -- 
 2.43.0
 

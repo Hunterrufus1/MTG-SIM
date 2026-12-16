@@ -247,9 +247,9 @@ Found 2026-12-13. Forge reports a transforming or modal double-faced card by its
 Found 2026-12-16 while profiling. Most rules and AI checks visit every card in play or in the game:
 `checkStaticAbilities` re-applies every continuous effect after each action, and a replacement check asks
 all ~400 cards in a 4-player game for their replacement effects. With dozens of tokens the AI's combat
-prediction multiplies that by attackers × blockers, so one turn can take minutes. Patch 0013 (Forge's
-performance mode for tap/untap checks, the triple-block search worked out once per blocker) made the
-benchmark 16% faster with identical games. Still open: an index of which cards have replacement effects
+prediction multiplies that by attackers × blockers, so one turn can take minutes. Patch 0013 (
+tap/untap checks limited to the battlefield and command zone, the triple-block search worked out once per blocker) made the
+benchmark about 11% faster with identical games. Still open: an index of which cards have replacement effects
 or static abilities, so those checks skip the rest, and a cap on block prediction for very wide boards.
 
 ## Fixed
