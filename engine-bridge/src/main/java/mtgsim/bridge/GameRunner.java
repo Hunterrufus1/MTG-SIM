@@ -189,6 +189,9 @@ public final class GameRunner {
             if (req.rules.aiFlaggedSpells) {
                 profile = derivedProfile(profile, "flaggedspells", AiProps.FLAGGED_SPELLS, "true");
             }
+            if (req.rules.aiCardLogic) {
+                profile = derivedProfile(profile, "cardlogic", AiProps.CARD_LOGIC, "true");
+            }
             if (req.rules.aiSacrificeFinish) {
                 profile = derivedProfile(profile, "sacfinish", AiProps.SACRIFICE_FINISH, "true");
             }

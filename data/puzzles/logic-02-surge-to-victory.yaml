@@ -1,0 +1,19 @@
+id: logic-02-surge-to-victory
+category: lethal
+description: The opponent is at 7 with no blockers. Surge to Victory exiles Lava Axe from the graveyard, so two Raging Goblins get +5/+0 for 12, and each copy of Lava Axe adds 5.
+players: 2
+seat: 0
+turns: 0
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain;Raging Goblin;Raging Goblin
+  p0hand=Surge to Victory
+  p0graveyard=Lava Axe;Shock
+  p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain
+  p1life=7
+  p1battlefield=Forest
+  p1library=Forest;Forest;Forest;Forest;Forest;Forest
+accept:
+  - eliminated: [1]

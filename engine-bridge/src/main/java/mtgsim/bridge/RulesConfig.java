@@ -107,6 +107,13 @@ public final class RulesConfig {
     public boolean aiFlaggedSpells = true;
 
     /**
+     * Spells whose own Forge AI never says yes, cast by rules of their own: Creative Technique, Surge to Victory
+     * (Forge patch 0020).
+     */
+    @JsonProperty("ai_card_logic")
+    public boolean aiCardLogic = true;
+
+    /**
      * Sacrifice creatures to an outlet (Goblin Bombardment, Viscera Seer with Zulaport Cutthroat) when the damage and
      * death drains kill an opponent (Forge patch 0017).
      */

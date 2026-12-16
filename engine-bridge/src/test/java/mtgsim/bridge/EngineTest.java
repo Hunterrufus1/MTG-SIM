@@ -465,6 +465,48 @@ class EngineTest {
         }
     }
 
+    @Test
+    void stormCardForCombatIsCastBeforeTheAttack() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // data/puzzles/storm-03-haze-before-combat: Haze of Rage gives three Goblins +1/+0 for 6 at an opponent on 6.
+        // The storm plan used to hold it for a second main phase, where Forge's pump AI turns it down.
+        PuzzleRunner.Request req = new PuzzleRunner.Request();
+        req.puzzleId = "storm";
+        req.state = List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=6",
+                "p0battlefield=Mountain;Mountain;Mountain;Mountain;Raging Goblin;Raging Goblin;Raging Goblin",
+                "p0hand=Haze of Rage",
+                "p0library=Rite of Flame;Pyretic Ritual;Desperate Ritual;Seething Song;Opt;Gitaxian Probe;Manamorphose;Grapeshot",
+                "p1battlefield=Forest", "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+        ObjectNode r = new PuzzleRunner().run(req, e -> { });
+        assertTrue(r.get("players").get(1).get("lost").asBoolean(), r.toString());
+    }
+
+    @Test
+    void castsCreativeTechniqueAndSurgeToVictory() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // data/puzzles/logic-01 and logic-02: their own AI (Shuffle, Change Zone) never casts them
+        List<List<String>> puzzles = List.of(
+                List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=3",
+                        "p0battlefield=Mountain;Mountain;Mountain;Mountain;Mountain", "p0hand=Creative Technique",
+                        "p0library=Mountain;Mountain;Lava Spike;Mountain;Mountain;Mountain",
+                        "p1battlefield=Forest", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"),
+                List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=7",
+                        "p0battlefield=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain;Raging Goblin;Raging Goblin",
+                        "p0hand=Surge to Victory", "p0graveyard=Lava Axe;Shock",
+                        "p0library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain",
+                        "p1battlefield=Forest", "p1library=Forest;Forest;Forest;Forest;Forest;Forest"));
+        for (List<String> state : puzzles) {
+            for (boolean on : new boolean[] {false, true}) {
+                PuzzleRunner.Request req = new PuzzleRunner.Request();
+                req.puzzleId = "logic";
+                req.rules.aiCardLogic = on;
+                req.state = state;
+                ObjectNode r = new PuzzleRunner().run(req, e -> { });
+                assertEquals(on, r.get("players").get(1).get("lost").asBoolean(), "card logic " + on + ": " + r);
+            }
+        }
+    }
+
     static boolean casts(boolean flagged, String card, String hand, String battlefield) throws Exception {
         PuzzleRunner.Request req = new PuzzleRunner.Request();
         req.puzzleId = "flagged";

@@ -1,0 +1,54 @@
+From 6c120563bdd14cd217e978836f74c2530118bc6d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 15:36:07 +0000
+Subject: [PATCH] mtg-sim: storm cards that pay off in combat go before the
+ attack
+
+---
+ forge-ai/src/main/java/forge/ai/StormPlan.java | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/StormPlan.java b/forge-ai/src/main/java/forge/ai/StormPlan.java
+index eb08e9fe..6570078f 100644
+--- a/forge-ai/src/main/java/forge/ai/StormPlan.java
++++ b/forge-ai/src/main/java/forge/ai/StormPlan.java
+@@ -31,7 +31,8 @@ import forge.game.zone.ZoneType;
+  * or enough for the storm card to kill an opponent: cheapest spells first, rituals whenever they add mana, the storm
+  * card last, once nothing else is left to cast;</li>
+  * <li>casts a storm card anyway once the storm count reaches {@link #GOAL}, when it kills, or in the second main phase
+- * when nothing else will be cast and the card has waited {@link #STALE_TURNS} turns or has two copies to make.</li>
++ * when nothing else will be cast and the card has waited {@link #STALE_TURNS} turns or has two copies to make; a
++ * storm card that pays off in combat ({@link #worksInCombat}) instead goes last in the first main phase.</li>
+  * </ul>
+  * Storm damage (Grapeshot) goes at a player once the copies add up to a good share of that player's life
+  * ({@link #aimsAtPlayer}).
+@@ -114,6 +115,16 @@ public final class StormPlan {
+                 || t.contains("instant and sorcery spells you cast cost") || t.contains("whenever you cast a noncreature");
+     }
+ 
++    /**
++     * A storm card that pays off through the attack (Empty the Warrens, Haze of Rage, Spreading Insurrection): it is
++     * cast last in the first main phase, when nothing else is, instead of waiting for the second, where its own AI
++     * turns it down.
++     */
++    static boolean worksInCombat(final Card c) {
++        return hasApi(c, ApiType.Token) || hasApi(c, ApiType.PumpAll) || hasApi(c, ApiType.Pump)
++                || hasApi(c, ApiType.GainControl);
++    }
++
+     private static boolean hasApi(final Card c, final ApiType api) {
+         for (final SpellAbility sa : c.getSpellAbilities()) {
+             for (SpellAbility a = sa; a != null; a = a.getSubAbility()) {
+@@ -309,6 +320,9 @@ public final class StormPlan {
+             if (turn.goingOff) {
+                 return false; // nothing else is left to cast: the storm card ends the turn
+             }
++            if (worksInCombat(c) && !turn.main2) {
++                return false; // last in the first main phase: its own AI judges it before the attack
++            }
+             final Integer seen = of(FIRST_SEEN, ai.getGame()).get(c.getId());
+             final int players = Math.max(1, ai.getGame().getPlayers().size());
+             final int waited = seen == null ? 0 : (ai.getGame().getPhaseHandler().getTurn() - seen) / players;
+-- 
+2.43.0
+

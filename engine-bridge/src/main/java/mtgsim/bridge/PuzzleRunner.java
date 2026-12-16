@@ -112,6 +112,9 @@ public final class PuzzleRunner {
             if (req.rules.aiFlaggedSpells) {
                 profile = GameRunner.derivedProfile(profile, "flaggedspells", forge.ai.AiProps.FLAGGED_SPELLS, "true");
             }
+            if (req.rules.aiCardLogic) {
+                profile = GameRunner.derivedProfile(profile, "cardlogic", forge.ai.AiProps.CARD_LOGIC, "true");
+            }
             if (req.rules.aiSacrificeFinish) {
                 profile = GameRunner.derivedProfile(profile, "sacfinish", forge.ai.AiProps.SACRIFICE_FINISH, "true");
             }
