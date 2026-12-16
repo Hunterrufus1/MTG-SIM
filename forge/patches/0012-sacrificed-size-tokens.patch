@@ -1,0 +1,150 @@
+From b0c7d058f97ef79a5c6926791c7860d43e9aae42 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 00:10:18 +0000
+Subject: [PATCH] mtg-sim: AI sacrifices for tokens sized by the sacrificed
+ creature (Geralf, Visionary Stitcher)
+
+---
+ .../src/main/java/forge/ai/ComputerUtil.java  |  5 +
+ .../main/java/forge/ai/ability/TokenAi.java   | 95 +++++++++++++++++++
+ 2 files changed, 100 insertions(+)
+
+diff --git a/forge-ai/src/main/java/forge/ai/ComputerUtil.java b/forge-ai/src/main/java/forge/ai/ComputerUtil.java
+index 09c48b6d..4f99ab85 100644
+--- a/forge-ai/src/main/java/forge/ai/ComputerUtil.java
++++ b/forge-ai/src/main/java/forge/ai/ComputerUtil.java
+@@ -370,6 +370,11 @@ public class ComputerUtil {
+             }
+         }
+         if (pref.contains("SacCost")) {
++            // mtg-sim: a token sized by the sacrificed creature (Geralf, Visionary Stitcher): give up the creature
++            // that gains the most, and nothing when no trade gains anything
++            if (TokenAi.sacrificedStat(sa) != null) {
++                return TokenAi.sacrificeForToken(ai, sa, typeList);
++            }
+             // search for permanents with SacMe. priority 1 is the lowest, priority 5 the highest
+             for (int ip = 0; ip < 6; ip++) {
+                 final int priority = 6 - ip;
+diff --git a/forge-ai/src/main/java/forge/ai/ability/TokenAi.java b/forge-ai/src/main/java/forge/ai/ability/TokenAi.java
+index 93cbcdee..e0924628 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/TokenAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/TokenAi.java
+@@ -19,6 +19,7 @@ import forge.game.cost.CostDraw;
+ import forge.game.cost.CostPart;
+ import forge.game.cost.CostPutCounter;
+ import forge.game.cost.CostRemoveCounter;
++import forge.game.cost.CostSacrifice;
+ import forge.game.keyword.Keyword;
+ import forge.game.phase.PhaseHandler;
+ import forge.game.phase.PhaseType;
+@@ -96,6 +97,11 @@ public class TokenAi extends SpellAbilityAi {
+             if (sa.getSVar("X").equals("Count$xPaid")) {
+                 x = ComputerUtilCost.setMaxXValue(sa, ai, sa.isTrigger());
+             }
++            if (x <= 0 && sacrificedStat(sa) != null) {
++                // mtg-sim: X is the sacrificed creature's toughness or power, 0 until the cost is paid (Geralf,
++                // Visionary Stitcher). Count it from the creature the AI would give up.
++                x = sacrificedX(sa, sacrificeForToken(ai, sa, sacrificeChoices(ai, sa)));
++            }
+             if (x <= 0) {
+                 if ("RandomPT".equals(sa.getParam("AILogic"))) {
+                     // e.g. Necropolis of Azar - we're guaranteed at least 1 toughness from the ability
+@@ -253,6 +259,95 @@ public class TokenAi extends SpellAbilityAi {
+         return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+     }
+ 
++    /**
++     * mtg-sim: the stat a token's size or number comes from when it is that of the creature the cost sacrifices
++     * ("Sacrificed$CardToughness" for Geralf, Visionary Stitcher, "Sacrificed$CardPower" for Ooze Garden and
++     * Ghoulcaller Gisa), or null.
++     */
++    public static String sacrificedStat(final SpellAbility sa) {
++        if (sa == null || sa.getApi() != ApiType.Token || !sa.hasParam("TokenScript")) {
++            return null;
++        }
++        for (final String param : new String[] {"TokenAmount", "TokenPower", "TokenToughness"}) {
++            final String var = sa.getParam(param);
++            if (var == null || !sa.hasSVar(var)) {
++                continue;
++            }
++            final String expr = sa.getSVar(var);
++            if (expr.equals("Sacrificed$CardToughness") || expr.equals("Sacrificed$CardPower")) {
++                return expr.substring("Sacrificed$Card".length());
++            }
++        }
++        return null;
++    }
++
++    private static int sacrificedX(final SpellAbility sa, final Card fodder) {
++        if (fodder == null) {
++            return 0;
++        }
++        return "Toughness".equals(sacrificedStat(sa)) ? fodder.getNetToughness() : fodder.getNetPower();
++    }
++
++    private static CardCollection sacrificeChoices(final Player ai, final SpellAbility sa) {
++        final CardCollection choices = new CardCollection();
++        if (sa.getPayCosts() == null) {
++            return choices;
++        }
++        for (final CostPart part : sa.getPayCosts().getCostParts()) {
++            if (part instanceof CostSacrifice sac && !sac.payCostFromSource()) {
++                choices.addAll(CardLists.filter(CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield),
++                        sac.getType().split(";"), ai, sa.getHostCard(), sa), CardPredicates.canBeSacrificedBy(sa, false)));
++            }
++        }
++        return choices;
++    }
++
++    /**
++     * mtg-sim: the creature to sacrifice for a token as big as (or as many as) its toughness or power: the one whose
++     * tokens are worth the most more than it is, or null when no trade gains anything. Forge's sacrifice choice has no
++     * preference for these abilities, so the AI never activated them (Geralf, Visionary Stitcher), and its fallback
++     * gives up the worst creature, whatever token that makes. Commanders are kept: they come back only with tax.
++     */
++    public static Card sacrificeForToken(final Player ai, final SpellAbility sa, final CardCollectionView choices) {
++        if (sacrificedStat(sa) == null) {
++            return null;
++        }
++        final boolean xAmount = "X".equals(sa.getParam("TokenAmount"));
++        final boolean xPower = "X".equals(sa.getParam("TokenPower"));
++        final boolean xToughness = "X".equals(sa.getParam("TokenToughness"));
++        Card best = null;
++        int bestGain = 0;
++        for (final Card c : choices) {
++            if (!c.isCreature() || c.isCommander()) {
++                continue;
++            }
++            final int x = sacrificedX(sa, c);
++            if (x <= 0) {
++                continue;
++            }
++            final Card token = spawnToken(ai, sa);
++            if (!token.isCreature()) {
++                return null; // not a creature token: nothing here to weigh it against
++            }
++            if (xPower) {
++                token.setBasePower(x);
++            }
++            if (xToughness) {
++                token.setBaseToughness(x);
++            }
++            if (token.getNetToughness() <= 0) {
++                continue;
++            }
++            final int gain = (xAmount ? x : 1) * ComputerUtilCard.evaluateCreature(token)
++                    - ComputerUtilCard.evaluateCreature(c);
++            if (gain > bestGain) { // ties keep the earlier card: choices come in battlefield order, so play is repeatable
++                best = c;
++                bestGain = gain;
++            }
++        }
++        return best;
++    }
++
+     /**
+      * Checks if the token(s) can save a creature from a sacrifice effect
+      */
+-- 
+2.43.0
+

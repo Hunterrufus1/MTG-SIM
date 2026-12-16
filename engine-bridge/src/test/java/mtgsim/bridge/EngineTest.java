@@ -508,4 +508,35 @@ class EngineTest {
                 && e.path("to").asText().equals("Battlefield"));
         assertTrue(cast, "the AI didn't cast Jyoti from the command zone");
     }
+    @Test
+    void geralfSacrificesForAZombie() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Geralf's token is as big as the sacrificed creature's toughness, which reads 0 until the cost is paid, and
+        // Geralf has no sacrifice preference, so Forge's AI never activated it. A 0/8 wall should become an 8/8 flier.
+        List<ObjectNode> events = puzzle("activeplayer=p1", "activephase=MAIN2", "p0life=40", "p1life=40",
+                "p0battlefield=Geralf, Visionary Stitcher;Wall of Stone;Island;Island",
+                "p0library=Island;Island;Island;Island;Island;Island",
+                "p1battlefield=Forest;Forest", "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+        boolean sacrificed = events.stream().anyMatch(e -> e.path("type").asText().equals("zone_change")
+                && e.path("card").path("card").asText().equals("Wall of Stone")
+                && e.path("to").asText().equals("Graveyard"));
+        assertTrue(sacrificed, "the AI didn't sacrifice Wall of Stone to Geralf");
+        ObjectNode zombie = lastStats(events, "Zombie Token");
+        assertTrue(zombie != null, "no Zombie token was made");
+        assertEquals(8, zombie.get("toughness").asInt());
+    }
+
+    @Test
+    void geralfKeepsABetterCreature() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Trading Serra Angel (4/4 flier, vigilance) for a 4/4 Zombie is a loss, so the AI keeps it.
+        List<ObjectNode> events = puzzle("activeplayer=p1", "activephase=MAIN2", "p0life=40", "p1life=40",
+                "p0battlefield=Geralf, Visionary Stitcher;Serra Angel;Island;Island",
+                "p0library=Island;Island;Island;Island;Island;Island",
+                "p1battlefield=Forest;Forest", "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+        boolean sacrificed = events.stream().anyMatch(e -> e.path("type").asText().equals("zone_change")
+                && e.path("card").path("card").asText().equals("Serra Angel")
+                && e.path("to").asText().equals("Graveyard"));
+        assertTrue(!sacrificed, "the AI sacrificed Serra Angel for a smaller Zombie");
+    }
 }

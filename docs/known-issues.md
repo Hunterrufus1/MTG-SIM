@@ -237,7 +237,7 @@ Found 2026-12-13. Forge reports a transforming or modal double-faced card by its
 
 ## Fixed
 
-### KI-F24 · Replay · effects and cast commanders showed as cards in the command zone
+### KI-F25 · Replay · effects and cast commanders showed as cards in the command zone
 Found and fixed 2026-12-16 (reported by John: cards seemed to move to the command zone). Not an engine
 bug; only the replay and live boards were wrong, in two ways. Forge keeps its effects (a regeneration
 shield, Intet's "may play", The Monarch) as objects in the command zone, and the board only hid those
@@ -248,6 +248,20 @@ in a command zone for 550 steps and the commanders showed twice in 24. The bridg
 (`"effect": true`, emblems excepted), `playlog.is_effect` also catches them in older logs (anything
 created straight into the command zone that isn't an emblem), and a commander's command-zone stand-in
 takes its real id before it moves (PR #35, `test_effects_stay_out_of_the_command_zone_and_a_cast_commander_leaves_it`).
+
+### KI-F24 · Forge AI · Geralf, Visionary Stitcher never used its activated ability
+Found 2026-12-16 by John in the released app. Geralf's token is as big as the sacrificed creature's
+toughness (`Sacrificed$CardToughness`), and two things stopped the AI. `TokenAi` reads X before the cost
+is paid, when it is 0, and refused a token of 0 toughness. And the AI only pays a sacrifice cost for a
+creature when the card has a sacrifice preference (`AIPreference:SacCost`) or the creature is marked
+`SacMe`, and Geralf has neither. Forge patch 0012 picks the creature to give up by what the trade gains:
+the token's value (times X when X is the number of tokens) minus the creature's, keeping commanders, and
+no activation when nothing gains. X is then counted from that creature. The same fix covers Ooze Garden,
+Ghoulcaller Gisa, Korozda Guildmage, Tend the Pests and other tokens sized by a sacrificed creature's
+toughness or power (AI_VERSION forge-default-9). In a test position the AI sacrifices a Wall of Stone
+for an 8/8 Zombie and keeps a Serra Angel (`EngineTest.geralfSacrificesForAZombie`,
+`geralfKeepsABetterCreature`). The AI still makes these tokens on an opponent's turn, as Forge does for
+any token ability without haste.
 
 ### KI-F23 · Release · a release tagged with a capital V got no downloads
 Found 2026-12-14 by John: release `V0.1` had only GitHub's source zips. The "App downloads" workflow
