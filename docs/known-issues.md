@@ -237,6 +237,18 @@ Found 2026-12-13. Forge reports a transforming or modal double-faced card by its
 
 ## Fixed
 
+### KI-F25 · Replay · effects and cast commanders showed as cards in the command zone
+Found and fixed 2026-12-16 (reported by John: cards seemed to move to the command zone). Not an engine
+bug; only the replay and live boards were wrong, in two ways. Forge keeps its effects (a regeneration
+shield, Intet's "may play", The Monarch) as objects in the command zone, and the board only hid those
+named "... 's Effect", so "Rhys the Exiled's Regeneration" or "Intet, the Dreamer's Effect — May Look"
+showed as a card in the command zone for the rest of the game. And a commander cast from the command
+zone stayed there while it was on the stack. In 24 four-player games of the sample pod, 3 effects sat
+in a command zone for 550 steps and the commanders showed twice in 24. The bridge now marks effects
+(`"effect": true`, emblems excepted), `playlog.is_effect` also catches them in older logs (anything
+created straight into the command zone that isn't an emblem), and a commander's command-zone stand-in
+takes its real id before it moves (PR #35, `test_effects_stay_out_of_the_command_zone_and_a_cast_commander_leaves_it`).
+
 ### KI-F24 · Forge AI · Geralf, Visionary Stitcher never used its activated ability
 Found 2026-12-16 by John in the released app. Geralf's token is as big as the sacrificed creature's
 toughness (`Sacrificed$CardToughness`), and two things stopped the AI. `TokenAi` reads X before the cost

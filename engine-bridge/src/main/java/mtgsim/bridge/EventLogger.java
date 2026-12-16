@@ -584,6 +584,10 @@ public final class EventLogger {
         if (c.isCommander()) {
             n.put("commander", true);
         }
+        // Forge's effects (a regeneration shield, "may play" from Intet) sit in the command zone but are no cards
+        if (c.isImmutable() && !c.isEmblem()) {
+            n.put("effect", true);
+        }
         if (c.getCurrentState() != null && c.getCurrentState().isLand()) {
             n.put("land", true);
         }
