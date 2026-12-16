@@ -13,7 +13,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from app.runs.playlog import Event, build_log
+from app.runs.playlog import Event, build_log, is_effect
 
 PUBLIC = ("Battlefield", "Graveyard", "Exile", "Command")
 _PT = re.compile(r"Creature\b.*?(\d+|\*)\s*/\s*(\d+|\*)")
@@ -40,6 +40,9 @@ class _Board:
         # each player's threat score at the start of the turn (public information: board, hand size, life)
         self.threat: dict[str, int] = {}
         self._next_fake = -1_000_000
+        # Forge's effect objects ("Rhys the Exiled's Regeneration", "Intet, the Dreamer's Effect — May
+        # Look", "The Monarch"): rules bookkeeping that Forge keeps in the command zone, not cards
+        self._effects: set[int] = set()
         # Commanders start in the command zone with no event; they get their real id when they first move.
         self._waiting: dict[tuple[int, str], int] = {}
         for seat, names in enumerate(commanders[:seats]):
@@ -62,16 +65,23 @@ class _Board:
                     cards.remove(ref)
                     return
 
+    def _claim(self, c: dict[str, Any]) -> None:
+        """A commander's first event: its stand-in in the command zone takes the card's real id."""
+        seat = c.get("owner")
+        name = str(c.get("card", ""))
+        if c.get("commander") and isinstance(seat, int) and (seat, name) in self._waiting:
+            ref = self._waiting.pop((seat, name))
+            cid = int(c.get("id", 0))
+            for z in self.zones[seat].values():
+                if ref in z:
+                    z[z.index(ref)] = cid
+
     def _know(self, c: dict[str, Any], public: bool) -> int:
         """The card's id, recording its name only when everyone can see it (or hands are shown)."""
         cid = int(c.get("id", 0))
         seat = c.get("owner")
         name = str(c.get("card", ""))
-        if c.get("commander") and isinstance(seat, int) and (seat, name) in self._waiting:
-            ref = self._waiting.pop((seat, name))
-            for z in self.zones[seat].values():
-                if ref in z:
-                    z[z.index(ref)] = cid
+        self._claim(c)
         if public or self.hands:
             info = self.cards.setdefault(cid, {"name": name, "owner": seat})
             info["name"] = name
@@ -110,9 +120,14 @@ class _Board:
     def move(self, c: dict[str, Any], frm: str | None, to: str, seat: Any = None) -> None:
         """Move a card. ``seat`` is the zone's player from the event: on the battlefield, the controller."""
         name = str(c.get("card", ""))
-        if name.endswith("'s Effect"):
-            return
         cid = int(c.get("id", 0))
+        if cid in self._effects:
+            return
+        if is_effect(c, frm, to):
+            self._effects.add(cid)
+            return
+        # claim first, so a commander cast from the command zone leaves it rather than showing in both
+        self._claim(c)
         self._remove(cid)
         if self.cards.get(cid, {}).get("token") and to != "Battlefield":
             return  # a token that leaves the battlefield ceases to exist

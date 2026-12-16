@@ -253,3 +253,29 @@ def test_snapshots_carry_toughness() -> None:
     ]
     last = full_boards(replay(events, NAMES, [[], []])["steps"])[-1]
     assert last["pt"] == {str(bear["id"]): "3/4"}
+
+
+def test_effects_stay_out_of_the_command_zone_and_a_cast_commander_leaves_it() -> None:
+    lathril = card("Lathril", 0, commander=True)
+    regen = card("Rhys the Exiled (372)'s Regeneration", 0)  # an older log: no effect flag
+    may_play = {**card("Intet, the Dreamer's Effect — May Play", 1), "effect": True}
+    emblem = card("Emblem - Ob Nixilis", 1)
+    events = [
+        {"type": "game_start", "turn": 0, "starting_seat": 0, "state": {"life": [40, 40]}},
+        {"type": "turn_start", "turn": 1, "seat": 0, "state": {"life": [40, 40]}},
+        {"type": "zone_change", "turn": 1, "card": lathril, "from": "Command", "to": "Stack"},
+        {"type": "spell_cast", "turn": 1, "source": lathril, "text": "Lathril - Legendary Creature 2 / 3"},
+        {"type": "zone_change", "turn": 1, "card": regen, "to": "Command"},
+        {"type": "zone_change", "turn": 1, "card": may_play, "to": "Command"},
+        {"type": "zone_change", "turn": 1, "card": emblem, "to": "Command"},
+        {"type": "zone_change", "turn": 1, "card": lathril, "from": "Stack", "to": "Battlefield"},
+    ]
+    r = replay(events, NAMES, COMMANDERS)
+    boards = full_boards(r["steps"])
+    # Lathril is never in two places: before the fix it stayed in the command zone while on the stack
+    for b in boards:
+        assert lathril["id"] not in b["seats"][0]["cz"]
+    end = boards[-1]
+    assert names_in(end, r["cards"], 0, "cz") == []
+    assert names_in(end, r["cards"], 1, "cz") == ["Shivan Dragon", "Emblem - Ob Nixilis"]
+    assert "Regeneration" not in json.dumps(r) and "May Play" not in json.dumps(r)

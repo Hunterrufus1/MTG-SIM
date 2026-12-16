@@ -38,6 +38,19 @@ _PUBLIC_MOVES: dict[tuple[str | None, str], str | None] = {
     (None, "Battlefield"): "{card} is created",
 }
 
+
+def is_effect(c: dict[str, Any], frm: str | None, to: str) -> bool:
+    """Whether a moved object is one of Forge's effects rather than a card. The bridge marks them
+    (``effect``); older logs only show them being created in the command zone, where no real card starts
+    (commanders are there from the start, with no event). Emblems are kept: they belong in that zone."""
+    if c.get("effect"):
+        return True
+    name = str(c.get("card", ""))
+    if name.endswith("'s Effect"):
+        return True
+    return frm is None and to == "Command" and not c.get("commander") and not name.startswith("Emblem")
+
+
 _CAUSES = {
     "LifeReachedZero": "life reached 0",
     "CommanderDamage": "21 commander damage",
@@ -197,7 +210,7 @@ def build_log(events: Iterable[Event], names: list[str]) -> dict[str, Any]:
             frm, to = e.get("from"), e.get("to")
             template = _PUBLIC_MOVES.get((str(frm) if frm else None, str(to)))
             card = e.get("card") or {}
-            if template and not str(card.get("card", "")).endswith("'s Effect"):
+            if template and not is_effect(card, str(frm) if frm else None, str(to)):
                 text, seat = template.format(card=_card(card)), card.get("owner")
                 # a permanent can enter under someone else's control (Tinybones, reanimating an
                 # opponent's creature); the event's seat is the controller
