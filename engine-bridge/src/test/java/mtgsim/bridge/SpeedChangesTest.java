@@ -78,21 +78,20 @@ class SpeedChangesTest {
     }
 
     @Test
-    void cpuClockMeasuresWorkNotWaiting() throws Exception {
+    void cpuClockCountsWork() {
+        // Only that work counts: the clock is the whole process's CPU time, so just after start-up the JIT and
+        // the garbage collector add to it too (CI saw 540 ms during a 500 ms sleep). That waiting doesn't count
+        // is checked end to end by idleTurnUnderTheBackstopIsNotStopped.
         assumeTrue(CpuClock.measuresCpu(), "no process CPU time on this JVM");
         long cpu0 = CpuClock.nanos();
-        Thread.sleep(500);
-        long slept = CpuClock.nanos() - cpu0;
-        long cpu1 = CpuClock.nanos();
         long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
         long x = 0;
         while (System.nanoTime() < end) {
             x += System.nanoTime() % 7;
         }
-        long spun = CpuClock.nanos() - cpu1;
+        long spun = CpuClock.nanos() - cpu0;
         assertTrue(x >= 0);
         assertTrue(spun > TimeUnit.MILLISECONDS.toNanos(300), "spinning 500 ms used only " + spun / 1_000_000 + " ms");
-        assertTrue(slept < spun, "sleeping counted as CPU time: " + slept / 1_000_000 + " ms");
     }
 
     @Test
