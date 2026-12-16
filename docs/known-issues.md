@@ -254,8 +254,9 @@ or static abilities, so those checks skip the rest, and a cap on block predictio
 
 Update 2026-12-16: patch 0014 batches runs of 8 or more identical triggers (Scute Swarm, KI-34's worst case:
 128 copies went from 84 s to 6 s) and caches the AI's land checks; the bridge uses Java's parallel garbage
-collector. Still open: a fast pass for players whose only playable cards can't be cast at this moment (the
-ability list is about 17% of the time), and the indexes above.
+collector. Patch 0015 skips other players' cards that can't offer the AI anything when it lists what it could
+play (8% less CPU, identical games). Still open: the same fast pass for the player's own cards that can't be
+used at this moment (lands already tapped, cards in graveyard and exile), and the indexes above.
 
 ## Fixed
 

@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import forge.ai.ComputerUtilAbility;
 import forge.deck.Deck;
 import forge.deck.DeckSection;
 import forge.deck.io.DeckSerializer;
@@ -219,5 +220,87 @@ class SpeedChangesTest {
         assertEquals(48, scutesAfterLandfall(24, 8));
         assertEquals(48, scutesAfterLandfall(24, 0));
         assertEquals(8, new RulesConfig().aiTriggerBatch);
+    }
+
+    /** For each card in a puzzle board: whether p0's ability list skips it, and how many abilities it really offers p0. */
+    static Map<String, String> skipAnswers() throws Exception {
+        GameRules rules = new GameRules(GameType.Puzzle);
+        rules.setAppliedVariants(EnumSet.of(GameType.Puzzle));
+        rules.setGamesPerMatch(1);
+        List<RegisteredPlayer> players = new ArrayList<>();
+        for (int seat = 0; seat < 2; seat++) {
+            RegisteredPlayer rp = new RegisteredPlayer(new Deck());
+            rp.setStartingHand(0);
+            rp.setPlayer(GamePlayerUtil.createAiPlayer("P" + seat, seat, ""));
+            players.add(rp);
+        }
+        Match match = new Match(rules, players, "skip-check");
+        Game game = match.createGame();
+        game.setNoGUIUser();
+        GameState state = new GameState();
+        state.parse(List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=40",
+                "p0battlefield=Forest;Forest;Forest;Mountain;Mountain;Mountain", "p0hand=Lightning Bolt",
+                "p0graveyard=Think Twice",
+                "p1battlefield=Forest;Grizzly Bears;Mind Stone;Lethal Vapors",
+                "p1hand=Valakut Awakening;Bonecrusher Giant", "p1graveyard=Think Twice;Lightning Bolt",
+                "p1exile=Lightning Bolt", "p1library=Forest;Forest"));
+        Map<String, String> answers = new LinkedHashMap<>();
+        Thread t = new Thread(() -> match.startGame(game, () -> {
+            state.applyToGame(game);
+            Player p0 = game.getPlayers().get(0);
+            for (Card c : game.getCardsInGame()) {
+                answers.put(c.getOwner().getName() + " " + c.getZone().getZoneType() + " " + c.getName(),
+                        "skip=" + ComputerUtilAbility.offersNothingTo(c, p0)
+                                + " offers=" + c.getAllPossibleAbilities(p0, false, null).size());
+            }
+            game.setGameOver(GameEndReason.Draw);
+        }), "Game mtgsim skip test");
+        t.setDaemon(true);
+        t.start();
+        t.join(TimeUnit.SECONDS.toMillis(60));
+        return answers;
+    }
+
+    @Test
+    void skippedCardsOfferNothing() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        Map<String, String> answers = skipAnswers();
+        assertFalse(answers.isEmpty());
+        for (Map.Entry<String, String> e : answers.entrySet()) {
+            if (e.getValue().startsWith("skip=true")) {
+                assertEquals("skip=true offers=0", e.getValue(), e.getKey());
+            }
+        }
+        // the other player's ordinary cards are skipped, wherever they are
+        assertEquals("skip=true offers=0", answers.get("P1 Battlefield Forest"));
+        assertEquals("skip=true offers=0", answers.get("P1 Battlefield Grizzly Bears"));
+        assertEquals("skip=true offers=0", answers.get("P1 Hand Bonecrusher Giant"));
+        assertEquals("skip=true offers=0", answers.get("P1 Hand Valakut Awakening"));
+        assertEquals("skip=true offers=0", answers.get("P1 Graveyard Think Twice"));
+        assertEquals("skip=true offers=0", answers.get("P1 Exile Lightning Bolt"));
+        // any player may activate Lethal Vapors, and p0's own cards are always checked
+        assertEquals("skip=false offers=1", answers.get("P1 Battlefield Lethal Vapors"));
+        assertTrue(answers.get("P0 Hand Lightning Bolt").startsWith("skip=false offers="));
+        assertTrue(answers.get("P0 Graveyard Think Twice").startsWith("skip=false offers="));
+    }
+
+    @Test
+    void skippingCardsLeavesGamesUnchanged() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        boolean before = ComputerUtilAbility.verifySkips;
+        long skipped = ComputerUtilAbility.skippedCards;
+        long mismatches = ComputerUtilAbility.skipMismatches;
+        ComputerUtilAbility.verifySkips = true;
+        try {
+            GameRunner.Request req = duel(11);
+            req.rules.turnCap = 6;
+            List<ObjectNode> events = new ArrayList<>();
+            new GameRunner().run(req, events::add);
+            assertFalse(events.isEmpty());
+        } finally {
+            ComputerUtilAbility.verifySkips = before;
+        }
+        assertTrue(ComputerUtilAbility.skippedCards > skipped, "some cards were skipped");
+        assertEquals(mismatches, ComputerUtilAbility.skipMismatches, "every skipped card really offered nothing");
     }
 }
