@@ -14,6 +14,7 @@ import {
   type DeckHints,
 } from "@/lib/archetypes";
 import { Button, Card, ErrorNote, Field, PageTitle } from "@/components/ui";
+import { AiBlindSpots } from "@/components/blindspots";
 
 type Validation = { ok: boolean; errors: string[]; warnings: string[] };
 
@@ -300,6 +301,7 @@ function DeckEditor({ id }: { id: string }) {
         )}
         <HintsEditor deck={deck} onSaved={(hints) => setDeck({ ...deck, hints })} />
       </Card>
+      <AiBlindSpots deckId={deck.id} version={deck.version_id ?? 0} />
       <Card className="space-y-4">
         <h2 className="text-lg font-semibold">Check against rules</h2>
         <div className="grid gap-3 sm:grid-cols-2">

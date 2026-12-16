@@ -59,6 +59,12 @@ export type DeckSummary = {
   hints?: DeckHints;
 };
 
+export type BlindSpots = {
+  unplayable: string[];
+  rarely_cast: { card: string; games_drawn: number; games_cast: number; cast_share: number }[];
+  runs: number;
+};
+
 export type Parsed = {
   name: string;
   commanders: string[];

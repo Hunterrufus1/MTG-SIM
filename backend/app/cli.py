@@ -2,6 +2,7 @@
 
 mtgsim run --decks a.txt b.txt c.txt d.txt --games 100 --rules standard
 mtgsim benchmark [--games 200] [--mc] [--compare data/benchmarks/x.json]
+mtgsim benchmark --archetypes [--games-per-pair 6] [--compare data/benchmarks/archetypes-x.json]
 mtgsim puzzles [--dir data/puzzles]
 mtgsim cards sync [--file oracle-cards.jsonl] [--aliases-file unique-artwork.jsonl]
 mtgsim app [--port 8765] [--window app|browser|none]   # the app on this computer
@@ -209,7 +210,63 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0 if not rep["failed_games"] else 1
 
 
+def cmd_archetype_benchmark(args: argparse.Namespace) -> int:
+    from app.engine.bridge import BridgeConfig, BridgePool
+    from app.runs import archetypes
+    from app.runs.batch import ai_version, run_batch
+
+    names = list(archetypes.DECKS)
+    decks = _load_decks([str(p) for p in archetypes.deck_paths(Path(args.decks_dir))])
+    per_pair = args.games_per_pair or archetypes.GAMES_PER_PAIR
+    seed = args.seed if args.seed != SEED else archetypes.SEED
+    rules = preset("standard", "1v1")
+    version = ai_version(args.mc)
+    out = Path(args.out or f"runs/archetypes-{version}")
+    pairs = archetypes.pairs(len(decks))
+    workers = args.workers or max(1, min(cpu_count(), per_pair))
+    print(
+        f"Archetype benchmark {version}: {len(pairs)} pairs x {per_pair} games, seed {seed}, "
+        f"{workers} worker(s). Output: {out}"
+    )
+    games: list[dict[str, Any]] = []
+    failed = 0
+    wall = 0.0
+    out.mkdir(parents=True, exist_ok=True)
+    with BridgePool(BridgeConfig.from_env(), workers, stderr_dir=out) as pool:
+        for n, (i, j) in enumerate(pairs, 1):
+            res = run_batch(
+                pool,
+                [decks[i], decks[j]],
+                rules,
+                per_pair,
+                archetypes.pair_seed(seed, i, j),
+                out / f"{names[i]}-vs-{names[j]}",
+                ai_flat_mc=args.mc,
+            )
+            wall += res.wall_seconds
+            failed += len(res.records) - len(res.finished)
+            for r in res.finished:
+                play = archetypes.play_stats(archetypes.read_events(r.log_path)) if r.log_path else {}
+                games.append({"decks": (i, j), "result": r.result, "play": play})
+            print(f"  {n}/{len(pairs)} {names[i]} vs {names[j]} done", file=sys.stderr)
+    summary = archetypes.summarize(names, list(archetypes.DECKS.values()), games, version, seed, per_pair)
+    summary["failed_games"] = failed
+    summary["wall_seconds"] = round(wall)
+    summary["workers"] = workers
+    path = Path(args.json or out / "archetypes.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(summary, indent=2) + "\n")
+    print("\n" + "\n".join(archetypes.lines(summary)))
+    print(f"Summary: {path}")
+    if args.compare:
+        old = json.loads(Path(args.compare).read_text())
+        print("\n" + "\n".join(archetypes.compare(old, summary)))
+    return 0 if not failed else 1
+
+
 def cmd_benchmark(args: argparse.Namespace) -> int:
+    if args.archetypes:
+        return cmd_archetype_benchmark(args)
     from app.engine.bridge import BridgeConfig, BridgePool
     from app.runs import benchmark
     from app.runs.batch import ai_version, run_batch
@@ -377,6 +434,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     bench.add_argument("--out", help="run folder (default runs/benchmark-<ai version>)")
     bench.add_argument("--json", help="where to write the summary (default <out>/benchmark.json)")
     bench.add_argument("--compare", help="an earlier summary to compare against")
+    bench.add_argument(
+        "--archetypes",
+        action="store_true",
+        help="1v1 round robin of nine decks of different archetypes instead of the four-player pod",
+    )
+    bench.add_argument("--games-per-pair", type=int, help="archetype benchmark: games per pair (default 6)")
     bench.set_defaults(func=cmd_benchmark)
 
     pz = sub.add_parser("puzzles", help="run the AI puzzle suite")

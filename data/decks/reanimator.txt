@@ -1,0 +1,74 @@
+// Reanimator, Runo Stromkirk (a user deck, for the archetype benchmark)
+Commander
+1 Runo Stromkirk
+
+Deck
+1 Ancient Excavation
+1 Animate Dead
+1 Arcane Signet
+1 Archetype of Imagination
+1 Ashiok, Dream Render
+1 Beacon of Unrest
+1 Bond of Revival
+1 Buried Alive
+1 Careful Study
+1 Charcoal Diamond
+1 Chart a Course
+1 Commander's Sphere
+1 Compulsive Research
+1 Consider
+1 Cut Your Losses
+1 Deranged Assistant
+1 Dihada's Ploy
+1 Dread Return
+1 Elder Deep-Fiend
+1 Exhume
+1 Extract from Darkness
+1 Fact or Fiction
+1 Fleet Swallower
+1 Frantic Search
+1 Geier Reach Sanitarium
+1 Icebreaker Kraken
+1 Incarnation Technique
+1 Inkwell Leviathan
+17 Island
+1 Junk Winder
+1 Kefnet's Monument
+1 Kraken of the Straits
+1 Lorthos, the Tidemaker
+1 Merfolk Looter
+1 Millikin
+1 Mind Stone
+1 Mirror Box
+1 Nemesis of Reason
+1 Nephalia Drownyard
+1 Nezahal, Primal Tide
+1 Obsessive Stitcher
+1 Otherworldly Gaze
+1 Persist
+1 Port of Karfell
+1 Preordain
+1 River Serpent
+1 Rush of Knowledge
+1 Sea-Dasher Octopus
+1 Search for Azcanta
+1 Shipbreaker Kraken
+1 Sky Diamond
+1 Slinn Voda, the Rising Deep
+1 Sol Ring
+1 Spawning Kraken
+1 Striped Riverwinder
+1 Summon Undead
+15 Swamp
+1 Tainted Indulgence
+1 The Scarab God
+1 Thirst for Discovery
+1 Thirst for Knowledge
+1 Thought Scour
+1 Tromokratis
+1 Unmarked Grave
+1 Victimize
+1 Waker of Waves
+1 Whelming Wave
+1 Whispering Madness
+1 Wrexial, the Risen Deep
