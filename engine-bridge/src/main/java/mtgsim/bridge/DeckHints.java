@@ -20,9 +20,10 @@ import forge.game.player.Player;
  * <p>Both work through the per-card AI settings Forge's card scripts already use (SVars), so they change play with
  * look-ahead off too: a card that fits a theme or is tagged "cast early" is tried earlier ({@code AIPriorityModifier},
  * {@code PlayMain1}), a "key card" is valued higher ({@code AIEvaluationModifier}) and never discarded by choice, a
- * "keep" card is not discarded by choice ({@code DoNotDiscardIfAble}), and "sacrifice first" marks fodder
- * ({@code SacMe}). Themes Forge's commander plan knows are also handed to it (FLAT_MC_COMMANDER_STRATEGIES), which the
- * look-ahead scores boards by.
+ * "keep" card is not discarded by choice ({@code DoNotDiscardIfAble}), "sacrifice first" marks fodder
+ * ({@code SacMe}), and "blink" is what the deck's blink spells pick first ({@code BlinkMe}, read by
+ * forge/patches/0013). Themes Forge's commander plan knows are also handed to it (FLAT_MC_COMMANDER_STRATEGIES), which
+ * the look-ahead scores boards by.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public final class DeckHints {
@@ -31,7 +32,10 @@ public final class DeckHints {
     public Map<String, List<String>> cards = new LinkedHashMap<>();
 
     public static final int MAX_THEMES = 2;
-    public static final List<String> TAGS = List.of("cast_early", "key", "keep", "sacrifice_first");
+    public static final List<String> TAGS = List.of("cast_early", "key", "keep", "sacrifice_first", "blink");
+
+    /** An enters trigger in rules text: "when this creature enters", "whenever another creature you control enters". */
+    static final java.util.regex.Pattern ENTERS_TRIGGER = java.util.regex.Pattern.compile("\\bwhen(ever)? [^.]*?\\benters\\b");
 
     /** Theme to the words in a card's rules text that make the card part of it. Tribal is by creature type instead. */
     static final Map<String, List<String>> THEME_TEXT = new LinkedHashMap<>();
@@ -55,6 +59,10 @@ public final class DeckHints {
         THEME_TEXT.put("stax", List.of("can't cast", "can't attack", "don't untap", "doesn't untap", "players can't"));
         THEME_TEXT.put("discard", List.of("discard"));
         THEME_TEXT.put("lifegain", List.of("gain life", "gains life", "you gain", "lifelink"));
+        // blink spells, and creatures with an enters trigger worth blinking ("When Mulldrifter enters, ...")
+        THEME_TEXT.put("blink", List.of("return it to the battlefield", "return that card to the battlefield",
+                "return those cards to the battlefield", "return them to the battlefield",
+                "return the exiled card", "return each card exiled", "flicker"));
 
         FORGE_STRATEGY.put("tokens", "TOKENS");
         FORGE_STRATEGY.put("counters", "COUNTERS");
@@ -118,6 +126,9 @@ public final class DeckHints {
             return types.stream().anyMatch(tribe::contains);
         }
         String t = text.toLowerCase(Locale.ROOT);
+        if (theme.equals("blink") && ENTERS_TRIGGER.matcher(t).find()) {
+            return true;
+        }
         for (String w : THEME_TEXT.getOrDefault(theme, List.of())) {
             if (t.contains(w)) {
                 return true;
@@ -186,6 +197,9 @@ public final class DeckHints {
         }
         if (tags.contains("sacrifice_first")) {
             c.setSVar("SacMe", SAC_FIRST);
+        }
+        if (tags.contains("blink")) {
+            c.setSVar("BlinkMe", "TRUE");
         }
     }
 
