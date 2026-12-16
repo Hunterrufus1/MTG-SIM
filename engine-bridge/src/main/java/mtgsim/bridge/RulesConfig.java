@@ -138,6 +138,22 @@ public final class RulesConfig {
     @JsonProperty("ai_trigger_batch")
     public int aiTriggerBatch = 4;
 
+    /**
+     * A player who controls this many permanents gets no more tokens. Not a game rule: Scute Swarm and other token
+     * doublers grow without bound, every new token re-checks the whole board, and a turn past a few hundred copies
+     * never finishes (the game would end as a timeout draw). The result counts the tokens not made. 0 turns it off.
+     */
+    @JsonProperty("token_cap")
+    public int tokenCap = 300;
+
+    /**
+     * While a run of batched triggers (ai_trigger_batch) resolves, apply static abilities once at the end of the run
+     * instead of after every trigger and every token. Tokens made in the run get static effects (anthems, granted
+     * abilities) only when the run ends.
+     */
+    @JsonProperty("batch_statics_once")
+    public boolean batchStaticsOnce = true;
+
     public void validate() {
         if (startingLife < 1) {
             throw new IllegalArgumentException("starting_life must be at least 1");
@@ -150,6 +166,9 @@ public final class RulesConfig {
         }
         if (maxTurnSeconds < 0) {
             throw new IllegalArgumentException("max_turn_seconds must be 0 (off) or more");
+        }
+        if (tokenCap < 0) {
+            throw new IllegalArgumentException("token_cap must be 0 (off) or more");
         }
         if (aiTriggerBatch < 0 || aiTriggerBatch == 1) {
             throw new IllegalArgumentException("ai_trigger_batch must be 0 (off) or at least 2");
