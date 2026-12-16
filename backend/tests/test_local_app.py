@@ -210,7 +210,7 @@ def test_local_app_serves_pages_and_api(local: TestClient) -> None:
 
 
 def test_pages_are_revalidated_and_hashed_scripts_cached(tmp_path: Path, local: TestClient) -> None:
-    # KI-40: after an update, a cached old page asked for script files the new version had removed
+    # KI-41: after an update, a cached old page asked for script files the new version had removed
     web = tmp_path / "web"
     (web / "_next" / "static" / "chunks").mkdir(parents=True)
     (web / "_next" / "static" / "chunks" / "app-1a2b.js").write_text("js")
