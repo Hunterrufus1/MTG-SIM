@@ -367,8 +367,8 @@ and instant-speed steps in an opponent's turn are not tried.
 
 ## Fixed
 
-### KI-F36 · Forge AI · never used Niko, Light of Hope's {2},{T} ability
-Found and fixed 2026-12-17 (Forge patch 0035). The card script was complete, but `ChangeZoneAi` only read the first
+### KI-F38 · Forge AI · never used Niko, Light of Hope's {2},{T} ability
+Found and fixed 2026-12-17 (Forge patch 0036). The card script was complete, but `ChangeZoneAi` only read the first
 step after the exile to tell a blink from removal. Niko's next step makes the Shards copies (a Clone), and the
 return comes after that, so the exile was read as removal; with only the AI's own creatures as legal targets, it
 was never used. Now an exile counts as a blink when any later step sets up a delayed trigger that returns the card
