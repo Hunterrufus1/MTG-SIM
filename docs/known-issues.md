@@ -289,7 +289,7 @@ Past in Flames and Mizzix's Mastery (both `AI:RemoveDeck:All`) stayed in hand. P
 2026-12-16: Forge patch 0017 (Commander storm turn, `ai_storm_plan`) keeps storm cards and rituals for a turn that
 goes off and aims Grapeshot copies at a player (puzzles `storm-01`, `storm-02`). Benchmark: spellslinger 29% → 38%,
 storm 36% → 38% (within noise). Still open: loot and wheels (`AI:RemoveDeck:All`), Past in Flames, Codie's free casts.
-2026-12-17: John's Ral deck (KI-F36): Mizzix's Mastery, Finale of Promise and the "discard to draw two" spells are now
+2026-12-17: John's Ral deck (KI-F37): Mizzix's Mastery, Finale of Promise and the "discard to draw two" spells are now
 cast, and Ral flips into the planeswalker only with 5+ loyalty.
 
 ### KI-36 · Forge AI · non-combat archetypes win much less
@@ -370,7 +370,7 @@ and instant-speed steps in an opponent's turn are not tried.
 ### KI-43 · Forge AI · instants cast in the AI's own upkeep and draw step
 Found 2026-12-17 (John's Ral, Monsoon Mage storm deck, 20 four-player games). The AI casts instants such as Sazacap's
 Brew, Demand Answers, Invoke Calamity and Opera Love Song in its own upkeep or draw step (30 casts in 20 games, still
-about as many after KI-F36), before it has drawn for the turn and away from the main-phase storm turn. Not looked into yet.
+about as many after KI-F37), before it has drawn for the turn and away from the main-phase storm turn. Not looked into yet.
 
 ### KI-44 · Web · the run page scrolls sideways at 375 px while "cancel anyway?" is showing
 Found 2026-12-17 on PR 55's "App downloads" CI (package, ubuntu): the browser smoke test failed with "phone cancel
@@ -381,7 +381,7 @@ can show by then). Not reproduced yet: this container can't download the card da
 
 ## Fixed
 
-### KI-F36 · Forge AI · a Ral storm deck flipped its commander too early and never cast five of its cards
+### KI-F37 · Forge AI · a Ral storm deck flipped its commander too early and never cast five of its cards
 Found and fixed 2026-12-17 (John's Ral, Monsoon Mage storm deck: 4 wins in 20 four-player games against the elves,
 dragons and wizards samples). Following every play turned up: (1) whenever Ral won a coin flip the AI turned him into
 Ral, Leyline Prodigy (Forge's AI says yes to every optional exile), mostly after the first spell of the turn, so he
@@ -399,6 +399,13 @@ Mizzix's Mastery (`AI:RemoveDeck:All`, 0 of 6) copies a graveyard spell of mana 
 same 20 games: Ral flipped 24 times (with 5 to 25 loyalty), died as a planeswalker 16 times and was cast 55 times;
 the +1 was used 16 times and the -8 4 times; the five cards were cast or copied 40 times; turns ending with 5 or more lands
 untapped fell from 28 to 15, and turns with 6 or more spells cast or copied rose from 14 to 26. The deck won 5 of 20 (4 before).
+
+### KI-F36 · CI · engine check failed when Maven Central dropped a download
+Found 2026-12-17 on the `main` push after PRs 49 to 53, fixed the same day (this PR). New Forge patches change the
+cache key, so the engine job rebuilt Forge from an empty Maven cache, and one request to Maven Central failed
+("Failed to read artifact descriptor for org.apache.maven.wagon:wagon-ftp:jar:3.5.3"); the same file downloads
+fine a minute later. `scripts/build-forge.sh` now asks Maven to retry each request and retries the whole Forge
+build up to three times, keeping what was already downloaded.
 
 ### KI-F35 · Forge AI · a listed combo was put together but its loop wasn't run
 Found 2026-12-17 while adding combos to the deck hints (Forge patch 0033), fixed the same day (patch 0034, PR 52).
