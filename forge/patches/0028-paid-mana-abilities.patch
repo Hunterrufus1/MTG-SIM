@@ -1,0 +1,116 @@
+From 0efac83ea177489a2d6b9f0b4d2e80824ae15c5b Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Wed, 16 Dec 2026 21:47:23 +0000
+Subject: [PATCH] mtg-sim: mana abilities sized by the sacrificed permanent
+
+---
+ .../main/java/forge/ai/ComputerUtilMana.java  | 12 +++--
+ .../src/main/java/forge/ai/ManaSacrifice.java | 48 +++++++++++++++++++
+ 2 files changed, 56 insertions(+), 4 deletions(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/ComputerUtilMana.java b/forge-ai/src/main/java/forge/ai/ComputerUtilMana.java
+index 4dfb9366..fdcdb2d9 100644
+--- a/forge-ai/src/main/java/forge/ai/ComputerUtilMana.java
++++ b/forge-ai/src/main/java/forge/ai/ComputerUtilMana.java
+@@ -428,7 +428,8 @@ public class ComputerUtilMana {
+                 continue;
+             }
+ 
+-            int amount = ma.hasParam("Amount") ? AbilityUtils.calculateAmount(ma.getHostCard(), ma.getParam("Amount"), ma) : 1;
++            int amount = ma.hasParam("Amount") ? ManaSacrifice.withPreview(ai, ma,
++                    () -> AbilityUtils.calculateAmount(ma.getHostCard(), ma.getParam("Amount"), ma)) : 1;
+             if (amount <= 0 && removableCounters(ma) <= 0) {
+                 // wrong gamestate for variable amount
+                 continue;
+@@ -519,7 +520,9 @@ public class ComputerUtilMana {
+     }
+ 
+     private static String predictMana(SpellAbility saPayment, Player ai, ManaCostShard toPay, ManaCostShard triggeredShard) {
+-        StringBuilder manaProduced = new StringBuilder(predictManaReplacement(saPayment, ai, toPay));
++        // mtg-sim: a sacrifice whose mana is the sacrificed permanent's mana value (see ManaSacrifice.withPreview)
++        StringBuilder manaProduced = new StringBuilder(ManaSacrifice.withPreviewOf(ai, saPayment,
++                () -> predictManaReplacement(saPayment, ai, toPay)));
+         String originalProduced = manaProduced.toString();
+ 
+         if (originalProduced.isEmpty()) {
+@@ -1953,7 +1956,8 @@ public class ComputerUtilMana {
+                     }
+                     // a sub-ability can make the mana instead, when the first part's condition isn't met
+                     for (SpellAbility part = ma; part != null; part = part.getSubAbility()) {
+-                        producedTotal += part.amountOfManaGenerated(true);
++                        final SpellAbility manaPart = part;
++                        producedTotal += ManaSacrifice.withPreview(p, ma, () -> manaPart.amountOfManaGenerated(true));
+                     }
+                     if (counters >= 0) {
+                         ma.setXManaCostPaid(xPaid);
+@@ -2610,7 +2614,7 @@ public class ComputerUtilMana {
+         final SpellAbility part = activeManaPart(ma);
+         final AbilityManaPart mp = part.getManaPart();
+         if (mp == null || !mp.choosesColorOnResolution(part)) {
+-            return part.amountOfManaGenerated(true);
++            return ManaSacrifice.withPreview(ma.getActivatingPlayer(), ma, () -> part.amountOfManaGenerated(true));
+         }
+         return Arrays.stream(mp.amountsIfChosen(part)).max().orElse(0);
+     }
+diff --git a/forge-ai/src/main/java/forge/ai/ManaSacrifice.java b/forge-ai/src/main/java/forge/ai/ManaSacrifice.java
+index 5936b6ef..3d0b4d69 100644
+--- a/forge-ai/src/main/java/forge/ai/ManaSacrifice.java
++++ b/forge-ai/src/main/java/forge/ai/ManaSacrifice.java
+@@ -63,6 +63,54 @@ public final class ManaSacrifice {
+         return null;
+     }
+ 
++    /**
++     * mtg-sim: runs {@code amount} with the permanent the AI would sacrifice already in the ability's paid list, for a
++     * mana ability whose amount is that permanent's mana value (Priest of Yawgmoth, Soldevi Adnate, Illuminor Szeras).
++     * Before the cost is paid the amount reads 0, so the payment code took the ability for one that adds nothing and
++     * never used it. Any other ability, or no fodder, runs {@code amount} as it is.
++     */
++    public static int withPreview(final Player ai, final SpellAbility ma, final java.util.function.IntSupplier amount) {
++        return withPreviewOf(ai, ma, amount::getAsInt);
++    }
++
++    /** {@link #withPreview} for any result, such as the mana a test payment predicts. */
++    public static <T> T withPreviewOf(final Player ai, final SpellAbility ma, final java.util.function.Supplier<T> amount) {
++        final CostSacrifice part = sacrificePart(ma);
++        if (part == null || ai == null || !ai.isAI() || !PaidCostPreview.enabled(ai) || !paidAmount(ma)) {
++            return amount.get();
++        }
++        final SpellAbility root = ma.getRootAbility();
++        final com.google.common.collect.TreeBasedTable<String, Boolean, CardCollection> saved =
++                com.google.common.collect.TreeBasedTable.create(root.getPaidHash());
++        try {
++            // the payment sets the fodder aside (PAYS_SAC_COST) before it predicts the mana, so it is not excluded here
++            final CardCollection given = ComputerUtil.chooseSacrificeType(ai, part.getType(), ma, ma.getTargetCard(),
++                    false, part.getAbilityAmount(ma), null);
++            if (given == null || given.isEmpty()) {
++                return amount.get();
++            }
++            for (final Card c : given) {
++                root.addCostToHashList(c, part.getHashForLKIList(), true);
++            }
++            return amount.get();
++        } catch (final RuntimeException e) {
++            return amount.get();
++        } finally {
++            root.setPaidHash(saved);
++        }
++    }
++
++    /** True when some part of the mana ability's amount counts the sacrificed permanent. */
++    static boolean paidAmount(final SpellAbility ma) {
++        for (SpellAbility a = ma; a != null; a = a.getSubAbility()) {
++            final String amount = a.getParam("Amount");
++            if (amount != null && a.hasSVar(amount) && a.getSVar(amount).startsWith("Sacrificed$")) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     /** Whether this is a mana ability that sacrifices a permanent other than its own source. */
+     public static boolean isSacrificeMana(final SpellAbility ma) {
+         return sacrificePart(ma) != null;
+-- 
+2.43.0
+
