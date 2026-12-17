@@ -379,6 +379,40 @@ run", so it depends on timing: the same job passed on the next commit, and PR 55
 run page is 508 px wide at that moment (the confirm box, or the partial report and game list that a run in progress
 can show by then). Not reproduced yet: this container can't download the card data the app needs.
 
+### KI-45 · Forge AI · Ghostly Flicker is never cast unless a combo lists it
+Found 2026-12-17 (public storm and blink decks, `data/decks/public/`). The EDHREC average Brago, King Eternal and Roon
+of the Hidden Realm decks drew Ghostly Flicker in 5 of 24 games and never cast it, with and without the blink fixes
+of PRs 50 and 51, even with 3 lands open and Sun Titan, Soulherder and Felidar Guardian on the table. Its script says
+`AI:RemoveDeck:All`, and the patch that casts AI-unplayable cards covers creatures, artifacts and enchantments, not
+instants. The combo loop (KI-42, PR 52) casts it only when the deck's hints list the combo.
+
+### KI-46 · Forge AI · Abdel Adrian still exiles Panharmonicon and Teleportation Circle
+Found 2026-12-17 (EDHREC average Abdel Adrian deck with Far Traveler, 12 four-player games). After PR 51 Abdel no
+longer takes the Background (Far Traveler: 15 exiles before, 0 after) or cards that trigger on others entering (Soul
+Warden: 53 before, 0 after), but he still takes engines of other kinds: Panharmonicon (142 times) and Teleportation
+Circle (145), which then sit in exile until Abdel leaves. Static ETB doublers and end-step blinkers should count as
+engines too.
+
+### KI-47 · Forge AI · an optional blink loop never stops (Abdel Adrian + Restoration Angel)
+Found 2026-12-17 (same deck). With Abdel Adrian, Restoration Angel and Flickerwisp on the table, an end-step blink
+starts a loop: Restoration Angel blinks Abdel, the cards Abdel held come back, Abdel exiles them again and the Angel
+returns to blink him once more. Each "may" is answered yes forever (103 and 152 Abdel triggers in one turn), so 2 of 12
+games ended on the CPU time limit or as a Forge draw (`IntentionalDraw`), both before and after PRs 50 and 51. The AI
+needs to stop a loop once a round gains nothing new (like the combo loop search of KI-42), or Forge's loop rule to end
+it sooner.
+
+### KI-48 · Forge AI · a big storm turn can run past the game time limit
+Found 2026-12-17 (EDHREC average Ral, Monsoon Mage deck, 12 four-player games, after PR 55). One game timed out in
+round 9 in the middle of a storm turn: Storm-Kiln Artist made 92 Treasures and Solve the Equation was cast 48 times
+(copied with Reiterate) while Birgi and Ral, Crackling Wit triggered on each spell, without the turn ever reaching a
+kill. The AI has no idea when a mana loop is "enough" and should switch to the win (Grapeshot, Brain Freeze).
+
+### KI-49 · Forge AI · Ral, Leyline Prodigy uses -2 at once and rarely lives
+Found 2026-12-17 (same Ral deck, after PR 55). Ral now always flips with 5 or 6 loyalty (11 of 11 flips; before PR 55,
+15 of 20 flips entered with 3 or 4), but 5 times out of 11 the AI used -2 right away and Ral left the battlefield in
+the same round; 10 of 11 Prodigies died. The +1 was used 4 times. A planeswalker the deck depends on should be
+kept above 3 loyalty when opponents have attackers.
+
 ## Fixed
 
 ### KI-F37 · Forge AI · a Ral storm deck flipped its commander too early and never cast five of its cards
