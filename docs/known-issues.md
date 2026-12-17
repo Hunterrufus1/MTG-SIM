@@ -378,6 +378,13 @@ skip the commanders of players who have left the game (their damage and casts no
 the combo loop is logged and the AI plays on without it. The same 16 games now all finish. Test:
 `EliminatedCommanderTest` (a game copy and a combo-loop step after the commander's player has lost).
 
+### KI-F36 · CI · engine check failed when Maven Central dropped a download
+Found 2026-12-17 on the `main` push after PRs 49 to 53, fixed the same day (this PR). New Forge patches change the
+cache key, so the engine job rebuilt Forge from an empty Maven cache, and one request to Maven Central failed
+("Failed to read artifact descriptor for org.apache.maven.wagon:wagon-ftp:jar:3.5.3"); the same file downloads
+fine a minute later. `scripts/build-forge.sh` now asks Maven to retry each request and retries the whole Forge
+build up to three times, keeping what was already downloaded.
+
 ### KI-F35 · Forge AI · a listed combo was put together but its loop wasn't run
 Found 2026-12-17 while adding combos to the deck hints (Forge patch 0033), fixed the same day (patch 0034, PR 52).
 The AI put a listed combo together but then played on with its ordinary heuristics, so a loop was only repeated
