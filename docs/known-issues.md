@@ -367,6 +367,17 @@ and instant-speed steps in an opponent's turn are not tried.
 
 ## Fixed
 
+### KI-F40 · Sim · a game ended "without a winner (error)" once an opponent whose commander had dealt damage was out
+Found 2026-12-17 (a tester's four-player game with John's Abdel Adrian deck "Ouch that Hertz", round 13, right after a
+land drop), fixed the same day (patch 0037). The player had taken commander damage from Obuun, Mul Daya Ancestor, and
+Obuun's player was already eliminated, so Obuun had left the game with them (CR 800.4a). Forge's game copier copies each
+player's commander damage and threw "Couldn't map" for the gone commander. The combo loop (patch 0034) scores the real
+game before each step with Forge's evaluator, which copies the game, outside any catch, so the throw ended the game.
+Reproduced with a stand-in Abdel blink deck against three sample decks: 1 of 16 games ended this way. Game copies now
+skip the commanders of players who have left the game (their damage and casts no longer matter), and a failure inside
+the combo loop is logged and the AI plays on without it. The same 16 games now all finish. Test:
+`EliminatedCommanderTest` (a game copy and a combo-loop step after the commander's player has lost).
+
 ### KI-F35 · Forge AI · a listed combo was put together but its loop wasn't run
 Found 2026-12-17 while adding combos to the deck hints (Forge patch 0033), fixed the same day (patch 0034, PR 52).
 The AI put a listed combo together but then played on with its ordinary heuristics, so a loop was only repeated
