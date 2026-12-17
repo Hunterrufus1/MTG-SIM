@@ -365,6 +365,14 @@ Ghostly Flicker + Peregrine Drake now goes round (Flicker cast 10+ times, the op
 `ComboLoopTest.archaeomancerAndGhostlyFlickerMillOut`). Still open: the loop is only run when the deck lists it,
 and instant-speed steps in an opponent's turn are not tried.
 
+### KI-43 · Forge AI · never uses Niko, Light of Hope's {2},{T} ability
+Found 2026-12-17, Phase 5. The card script is complete (the Shard ETB and the {2},{T} exile, copy and
+return at the next end step all match the Oracle text, unchanged on Forge master), but `ChangeZoneAi`
+never activates it. Its sub-ability is a Clone, so it isn't treated as a blink, and without
+`AITgtOwnCards` the target list is cut to opponents' creatures, while the ability can only target the
+AI's own nonlegendary creatures: the list is always empty. The Shard tokens' own "{2}, sacrifice: scry 1,
+draw" works. Found by reading the code, not yet seen in a game log.
+
 ## Fixed
 
 ### KI-F35 · Forge AI · a listed combo was put together but its loop wasn't run
