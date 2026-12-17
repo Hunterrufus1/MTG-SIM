@@ -16,7 +16,20 @@ git -C "$DIR" clean -qfd -e res
 for p in "$ROOT"/forge/patches/*.patch; do
   git -C "$DIR" -c user.email=build@mtg-sim -c user.name=mtg-sim am -q "$p"
 done
-(cd "$DIR" && mvn -q -B -DskipTests -Dcheckstyle.skip -pl forge-gui-desktop -am install)
+# Maven Central sometimes fails a download on a cold cache ("Failed to read artifact descriptor"), so
+# retry each request and, failing that, the whole build. Downloads that worked stay in ~/.m2.
+MVN_NET=(-Dmaven.wagon.http.retryHandler.count=3 -Daether.connector.http.retryHandler.count=3)
+for attempt in 1 2 3; do
+  if (cd "$DIR" && mvn -q -B "${MVN_NET[@]}" -DskipTests -Dcheckstyle.skip -pl forge-gui-desktop -am install); then
+    break
+  fi
+  if [ "$attempt" = 3 ]; then
+    echo "Forge build failed after 3 attempts" >&2
+    exit 1
+  fi
+  echo "Forge build failed (attempt $attempt), retrying in $((attempt * 20))s" >&2
+  sleep $((attempt * 20))
+done
 
 # Forge uses ${revision} in its poms without the flatten plugin, so the installed poms still say
 # ${revision} and nothing outside the Forge build can resolve them. Write the real version in.
