@@ -367,13 +367,20 @@ and instant-speed steps in an opponent's turn are not tried.
 
 ## Fixed
 
-### KI-F36 · Forge AI · never used Niko, Light of Hope's {2},{T} ability
-Found and fixed 2026-12-17 (Forge patch 0035). The card script was complete, but `ChangeZoneAi` only read the first
+### KI-F37 · Forge AI · never used Niko, Light of Hope's {2},{T} ability
+Found and fixed 2026-12-17 (Forge patch 0035, PR 57). The card script was complete, but `ChangeZoneAi` only read the first
 step after the exile to tell a blink from removal. Niko's next step makes the Shards copies (a Clone), and the
 return comes after that, so the exile was read as removal; with only the AI's own creatures as legal targets, it
 was never used. Now an exile counts as a blink when any later step sets up a delayed trigger that returns the card
 from exile to the battlefield, and the AI blinks its own ETB creatures with it after combat. `BlinkTest`: Niko blinks
 Mulldrifter (draws two) and leaves Grizzly Bears alone.
+
+### KI-F36 · CI · engine check failed when Maven Central dropped a download
+Found 2026-12-17 on the `main` push after PRs 49 to 53, fixed the same day (this PR). New Forge patches change the
+cache key, so the engine job rebuilt Forge from an empty Maven cache, and one request to Maven Central failed
+("Failed to read artifact descriptor for org.apache.maven.wagon:wagon-ftp:jar:3.5.3"); the same file downloads
+fine a minute later. `scripts/build-forge.sh` now asks Maven to retry each request and retries the whole Forge
+build up to three times, keeping what was already downloaded.
 
 ### KI-F35 · Forge AI · a listed combo was put together but its loop wasn't run
 Found 2026-12-17 while adding combos to the deck hints (Forge patch 0033), fixed the same day (patch 0034, PR 52).
