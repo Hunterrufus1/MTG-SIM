@@ -65,13 +65,16 @@ class DeckHintsTest {
     }
 
     @Test
-    void combosAreTwoOrThreeDifferentCards() {
+    void combosAreTwoToTenDifferentCards() {
         DeckHints h = new DeckHints();
         h.combos = List.of(List.of("Kiki-Jiki, Mirror Breaker", "Pestermite"),
-                List.of("Abdel Adrian, Gorion's Ward", "Phyrexian Altar", "Ashnod's Altar"));
+                List.of("Abdel Adrian, Gorion's Ward", "Phyrexian Altar", "Ashnod's Altar"),
+                List.of("Abdel Adrian, Gorion's Ward", "Phyrexian Altar", "Peregrine Drake", "Archaeomancer"),
+                List.of("A", "B", "C", "D", "E", "F", "G", "H", "I", "J"));
         h.validate();
         assertFalse(h.isEmpty());
-        for (List<String> bad : List.of(List.of("Sol Ring"), List.of("A", "B", "C", "D"), List.of("Sol Ring", "Sol Ring"),
+        for (List<String> bad : List.of(List.of("Sol Ring"), List.of("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"),
+                List.of("Sol Ring", "Sol Ring"),
                 List.of("A && B", "C"))) {
             DeckHints b = new DeckHints();
             b.combos = List.of(bad);

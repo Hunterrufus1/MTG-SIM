@@ -25,7 +25,7 @@ import forge.game.player.Player;
  * forge/patches/0013), and "don't blink" is never blinked by choice ({@code DontBlink}, patch 0031). Themes Forge's commander plan knows are also handed to it (FLAT_MC_COMMANDER_STRATEGIES), which
  * the look-ahead scores boards by.
  *
- * <p>Combos (two or three cards that win together) go on the Forge deck as its {@code Combos} AI hint (patch 0033):
+ * <p>Combos (two or more cards that win together) go on the Forge deck as its {@code Combos} AI hint (patch 0033):
  * the AI puts one together once its other cards are in play or in hand and the mana pays for the rest this turn,
  * tutors fetch the missing card, and the look-ahead scores an assembled combo like the ones it knows; once it is on
  * the table the AI goes round its loop while each round gains something (patch 0034). Their cards are also never
@@ -36,12 +36,13 @@ public final class DeckHints {
     public List<String> themes = new ArrayList<>();
     /** Card name to tags. */
     public Map<String, List<String>> cards = new LinkedHashMap<>();
-    /** Combos: each the names of the two or three cards that make it. */
+    /** Combos: each the names of the cards that make it (two to {@link #MAX_COMBO_CARDS}). */
     public List<List<String>> combos = new ArrayList<>();
 
     public static final int MAX_COMBOS = 20;
     public static final int MIN_COMBO_CARDS = 2;
-    public static final int MAX_COMBO_CARDS = 3;
+    /** A sanity cap: Forge's combo code (patches 0033, 0034) takes a combo of any size. */
+    public static final int MAX_COMBO_CARDS = 10;
 
     public static final int MAX_THEMES = 2;
     public static final List<String> TAGS = List.of("cast_early", "key", "keep", "sacrifice_first", "blink", "no_blink");
@@ -123,7 +124,7 @@ public final class DeckHints {
         for (List<String> combo : combos) {
             if (combo.size() < MIN_COMBO_CARDS || combo.size() > MAX_COMBO_CARDS
                     || new java.util.HashSet<>(combo).size() != combo.size()) {
-                throw new IllegalArgumentException("a combo is " + MIN_COMBO_CARDS + " or " + MAX_COMBO_CARDS
+                throw new IllegalArgumentException("a combo is " + MIN_COMBO_CARDS + " to " + MAX_COMBO_CARDS
                         + " different cards: " + combo);
             }
             for (String name : combo) {

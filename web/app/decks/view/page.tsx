@@ -7,6 +7,7 @@ import {
   ARCHETYPES,
   MAX_COMBOS,
   MAX_COMBO_CARDS,
+  MIN_COMBO_CARDS,
   MAX_THEMES,
   OPPOSITE_TAGS,
   TAGS,
@@ -29,7 +30,7 @@ function toText(d: DeckSummary): string {
   return `Commander\n${cmd}\n\nDeck\n${cards}\n`;
 }
 
-/** The deck's combos: two or three cards each, picked from the deck's own cards. */
+/** The deck's combos: two cards to start with and as many more as the user adds, picked from the deck's own cards. */
 function CombosEditor({
   names,
   combos,
@@ -39,47 +40,69 @@ function CombosEditor({
   combos: string[][];
   onChange: (combos: string[][]) => void;
 }) {
-  const [picks, setPicks] = useState<string[]>(Array(MAX_COMBO_CARDS).fill(""));
+  const [picks, setPicks] = useState<string[]>(Array(MIN_COMBO_CARDS).fill(""));
   const chosen = picks.filter(Boolean);
   const unique = new Set(chosen).size === chosen.length;
   const known = combos.some((c) => sameCombo(c, chosen));
   const full = combos.length >= MAX_COMBOS;
-  const canAdd = chosen.length >= 2 && unique && !known && !full;
+  const canAdd = chosen.length >= MIN_COMBO_CARDS && unique && !known && !full;
+  const canGrow = picks.length < MAX_COMBO_CARDS && picks.length < names.length;
 
   function add() {
     if (!canAdd) return;
     onChange([...combos, chosen]);
-    setPicks(Array(MAX_COMBO_CARDS).fill(""));
+    setPicks(Array(MIN_COMBO_CARDS).fill(""));
   }
 
   return (
     <fieldset className="space-y-2">
       <legend className="text-sm font-semibold">Combos</legend>
       <p className="text-xs text-ink-2">
-        Two or three cards that win together. Once the other cards are in play or in hand and the mana pays for the
-        rest, the AI puts the combo together, then repeats its loop for as long as each round gains something. Its
-        tutors look for the missing card, and it doesn&apos;t discard these cards by choice.
+        Two or more cards that win together: pick two, and add a card for each further piece. Once the other cards are
+        in play or in hand and the mana pays for the rest, the AI puts the combo together, then repeats its loop for as
+        long as each round gains something. Its tutors look for the last missing card, and it doesn&apos;t discard these
+        cards by choice.
       </p>
       <div className="grid gap-2 sm:grid-cols-3">
         {picks.map((p, i) => (
-          <select
-            key={i}
-            value={p}
-            aria-label={i < 2 ? `Combo card ${i + 1}` : "Combo card 3 (optional)"}
-            onChange={(e) => setPicks((all) => all.map((x, j) => (j === i ? e.target.value : x)))}
-          >
-            <option value="">{i < 2 ? `Card ${i + 1}…` : "Card 3 (optional)…"}</option>
-            {names
-              .filter((n) => n === p || !picks.includes(n))
-              .map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-          </select>
+          <div key={i} className="flex min-w-0 items-center gap-1">
+            <select
+              value={p}
+              className="min-w-0 flex-1"
+              aria-label={`Combo card ${i + 1}`}
+              onChange={(e) => setPicks((all) => all.map((x, j) => (j === i ? e.target.value : x)))}
+            >
+              <option value="">{`Card ${i + 1}…`}</option>
+              {names
+                .filter((n) => n === p || !picks.includes(n))
+                .map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+            </select>
+            {i >= MIN_COMBO_CARDS && (
+              <button
+                type="button"
+                className="min-h-11 min-w-11 shrink-0 rounded-lg text-sm text-ink-2 hover:bg-surface-2"
+                aria-label={`Remove combo card ${i + 1}`}
+                onClick={() => setPicks((all) => all.filter((_, j) => j !== i))}
+              >
+                ✕
+              </button>
+            )}
+          </div>
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setPicks((all) => [...all, ""])}
+          disabled={!canGrow}
+          className="min-h-11 rounded-lg border border-line px-3 text-sm hover:bg-surface-2 disabled:opacity-50"
+        >
+          Add a card
+        </button>
         <button
           type="button"
           onClick={add}
@@ -90,6 +113,9 @@ function CombosEditor({
         </button>
         {known && <span className="text-xs text-ink-2">That combo is already listed.</span>}
         {full && <span className="text-xs text-ink-2">At most {MAX_COMBOS} combos.</span>}
+        {picks.length >= MAX_COMBO_CARDS && (
+          <span className="text-xs text-ink-2">At most {MAX_COMBO_CARDS} cards in a combo.</span>
+        )}
       </div>
       {combos.length > 0 && (
         <ul className="space-y-2">

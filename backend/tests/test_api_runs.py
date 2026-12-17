@@ -299,13 +299,14 @@ def test_deck_hints_are_saved_and_reach_the_engine(env: Env) -> None:
 def test_deck_combos_are_saved_and_reach_the_engine(env: Env) -> None:
     c = env.sign_in()
     ids = make_decks(c)
-    text = "Commander\n1 Cmdr 0\nDeck\n1 Card A\n1 Card B\n1 Card D\n96 Forest\n"
-    c.patch(f"/decks/{ids[0]}", json={"text": text})
+    more = [f"Card {i}" for i in range(1, 9)]
+    text = "Commander\n1 Cmdr 0\nDeck\n1 Card A\n1 Card B\n1 Card D\n" + "".join(f"1 {n}\n" for n in more)
+    c.patch(f"/decks/{ids[0]}", json={"text": text + "88 Forest\n"})
     a, b, d, cmdr = "Card A", "Card B", "Card D", "Cmdr 0"
 
     bad = [
         [[a]],  # one card is no combo
-        [[a, b, d, cmdr]],  # nor are four
+        [[a, b, d, cmdr, *more]],  # eleven is past the cap
         [[a, a]],  # the same card twice is one card
         [[a, "Not In This Deck"]],
         [[a, b]] * 21,  # too many
@@ -313,6 +314,12 @@ def test_deck_combos_are_saved_and_reach_the_engine(env: Env) -> None:
     for combos in bad:
         r = c.patch(f"/decks/{ids[0]}", json={"hints": {"combos": combos}})
         assert r.status_code == 422, combos
+
+    # a combo of four cards, or of ten, is fine too
+    four, ten = [a, b, d, cmdr], [a, b, *more]
+    got = c.patch(f"/decks/{ids[0]}", json={"hints": {"combos": [four, ten]}})
+    assert got.status_code == 200, got.text
+    assert got.json()["hints"]["combos"] == [four, ten]
 
     combos = [[cmdr, a], [a, b, d], [b, a, d], [f" {a} ", cmdr]]
     got = c.patch(f"/decks/{ids[0]}", json={"hints": {"combos": combos}}).json()

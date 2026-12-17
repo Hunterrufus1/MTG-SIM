@@ -26,12 +26,13 @@ export function planText(plan: DeckPlan | null | undefined): string | null {
 
 // Deck themes (at most two), tags on single cards and combos: the deck owner's hints to the AI.
 
-/** `combos`: each the names of the two or three cards that win together (missing on runs saved before combos). */
+/** `combos`: each the names of the cards (two or more) that win together (missing on runs saved before combos). */
 export type DeckHints = { themes: string[]; cards: Record<string, string[]>; combos?: string[][] };
 
 export const MAX_THEMES = 2;
 export const MAX_COMBOS = 20;
-export const MAX_COMBO_CARDS = 3;
+export const MIN_COMBO_CARDS = 2;
+export const MAX_COMBO_CARDS = 10;
 
 /** "Kiki-Jiki, Mirror Breaker + Pestermite". */
 export function comboText(combo: string[]): string {
