@@ -289,6 +289,8 @@ Past in Flames and Mizzix's Mastery (both `AI:RemoveDeck:All`) stayed in hand. P
 2026-12-16: Forge patch 0017 (Commander storm turn, `ai_storm_plan`) keeps storm cards and rituals for a turn that
 goes off and aims Grapeshot copies at a player (puzzles `storm-01`, `storm-02`). Benchmark: spellslinger 29% → 38%,
 storm 36% → 38% (within noise). Still open: loot and wheels (`AI:RemoveDeck:All`), Past in Flames, Codie's free casts.
+2026-12-17: John's Ral deck (KI-F36): Mizzix's Mastery, Finale of Promise and the "discard to draw two" spells are now
+cast, and Ral flips into the planeswalker only with 5+ loyalty.
 
 ### KI-36 · Forge AI · non-combat archetypes win much less
 Found 2026-12-16, same round robin (6 games a pair, 222 games): 214 of 220 wins were combat damage, and
@@ -365,7 +367,31 @@ Ghostly Flicker + Peregrine Drake now goes round (Flicker cast 10+ times, the op
 `ComboLoopTest.archaeomancerAndGhostlyFlickerMillOut`). Still open: the loop is only run when the deck lists it,
 and instant-speed steps in an opponent's turn are not tried.
 
+### KI-43 · Forge AI · instants cast in the AI's own upkeep and draw step
+Found 2026-12-17 (John's Ral, Monsoon Mage storm deck, 20 four-player games). The AI casts instants such as Sazacap's
+Brew, Demand Answers, Invoke Calamity and Opera Love Song in its own upkeep or draw step (30 casts in 20 games, still
+about as many after KI-F36), before it has drawn for the turn and away from the main-phase storm turn. Not looked into yet.
+
 ## Fixed
+
+### KI-F36 · Forge AI · a Ral storm deck flipped its commander too early and never cast five of its cards
+Found and fixed 2026-12-17 (John's Ral, Monsoon Mage storm deck: 4 wins in 20 four-player games against the elves,
+dragons and wizards samples). Following every play turned up: (1) whenever Ral won a coin flip the AI turned him into
+Ral, Leyline Prodigy (Forge's AI says yes to every optional exile), mostly after the first spell of the turn, so he
+entered with 3 loyalty: 45 flips, 38 deaths, Ral cast 80 times, and the +1 was never used (Effect's AI has no logic
+for a lasting cost reduction). A creature that may come back transformed into a planeswalker now waits until it
+would enter with 5 loyalty (`ChangeZoneAi.transformsIntoWeakPlaneswalker`), and a planeswalker's plus ability whose
+effect Forge can't judge is used in the first main phase (`EffectAi.isPlusLoyalty`). (2) "You may discard a card or
+sacrifice something; if you do, draw two" spells were never cast: Witch's Mark (0 of 8 games, 20 castable turns
+held), Vision of Love (0 of 10) and Highway Robbery (0 of 6; plotted 5 times and never cast from exile). They are
+now cast with a spare card to discard, an artifact token to sacrifice, or eight lands, in that order
+(`CardLogic.payToDrawChoice`, also used by Generic Choice with no AI logic). (3) Finale of Promise (0 of 5, 15
+castable turns held) now casts the best instant and sorcery from the graveyard, X as small as they allow. (4)
+Mizzix's Mastery (`AI:RemoveDeck:All`, 0 of 6) copies a graveyard spell of mana value 3 or more, or overloaded with
+4 or more to cast again. Patch `forge/patches/0035-storm-deck-plays.patch`, tests `StormDeckTest`. Replaying the
+same 20 games: Ral flipped 24 times (with 5 to 25 loyalty), died as a planeswalker 16 times and was cast 55 times;
+the +1 was used 16 times and the -8 4 times; the five cards were cast or copied 40 times; turns ending with 5 or more lands
+untapped fell from 28 to 15, and turns with 6 or more spells cast or copied rose from 14 to 26. The deck won 5 of 20 (4 before).
 
 ### KI-F35 · Forge AI · a listed combo was put together but its loop wasn't run
 Found 2026-12-17 while adding combos to the deck hints (Forge patch 0033), fixed the same day (patch 0034, PR 52).
