@@ -40,6 +40,18 @@ class BlinkTest {
                 && e.path("source").path("card").asText().equals(card));
     }
 
+    /** The targets of the last ability the card's trigger or activation used, as the log writes them. */
+    static String target(String card) {
+        String out = "";
+        for (ObjectNode e : lastEvents) {
+            if (e.path("type").asText().equals("ability_activated")
+                    && e.path("source").path("card").asText().equals(card)) {
+                out = e.path("targets").asText();
+            }
+        }
+        return out;
+    }
+
     static ObjectNode play(int turns, DeckHints hints, String... state) throws Exception {
         PuzzleRunner.Request req = new PuzzleRunner.Request();
         req.puzzleId = "blink";
@@ -131,5 +143,56 @@ class BlinkTest {
         // (the puzzle's empty-hand start discards it at cleanup, so check the log for the cast)
         assertTrue(!cast("Cloudshift"), "Cloudshift was cast with only a don't-blink target: " + r);
         assertEquals(6, zone(r, 0, "library").size(), r.toString());
+    }
+
+    @Test
+    void exileUntilLeavesKeepsTheEngineOnTheBattlefield() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Abdel exiles any number of our other nonland permanents until he leaves. The Background commander, the
+        // sacrifice outlet and Altar of the Brood (it mills when they come back) stay; Mulldrifter goes.
+        ObjectNode r = play(0, null, "activeplayer=p0", "activephase=MAIN2", "p0life=40", "p1life=40",
+                "p0battlefield=Candlekeep Sage|IsCommander;Phyrexian Altar;Altar of the Brood;Mulldrifter;"
+                        + "Plains;Plains;Plains;Plains;Plains",
+                "p0hand=Abdel Adrian, Gorion's Ward",
+                "p0library=Plains;Plains;Plains;Plains;Plains;Plains", "p1battlefield=Forest",
+                "p1library=Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest");
+        assertTrue(cast("Abdel Adrian, Gorion's Ward"), "the AI did not cast Abdel: " + r);
+        List<String> field = zone(r, 0, "battlefield");
+        assertTrue(field.contains("Candlekeep Sage"), r.toString());
+        assertTrue(field.contains("Phyrexian Altar"), r.toString());
+        assertTrue(field.contains("Altar of the Brood"), r.toString());
+        assertTrue(zone(r, 0, "exile").contains("Mulldrifter"), r.toString());
+    }
+
+    static ObjectNode archaeomancer(DeckHints hints) throws Exception {
+        return play(0, hints, "activeplayer=p0", "activephase=MAIN2", "p0life=40", "p1life=40",
+                "p0battlefield=Island;Island;Island;Island", "p0hand=Archaeomancer",
+                "p0graveyard=Austere Command;Cloudshift",
+                "p0library=Island;Island;Island;Island;Island;Island", "p1battlefield=Forest",
+                "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+    }
+
+    @Test
+    void blinkThemeTakesBackTheBlinkSpell() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Without hints Archaeomancer takes back the most expensive spell; with the blink theme, the blink spell.
+        // (the puzzle's empty-hand start discards the card at cleanup, so read the trigger's target from the log)
+        ObjectNode plain = archaeomancer(null);
+        assertTrue(cast("Archaeomancer"), "the AI did not cast Archaeomancer: " + plain);
+        assertTrue(target("Archaeomancer").contains("Austere Command"), target("Archaeomancer"));
+        archaeomancer(DeckHintsTest.hints(List.of("blink"), Map.of()));
+        assertTrue(target("Archaeomancer").contains("Cloudshift"), target("Archaeomancer"));
+    }
+
+    @Test
+    void untapLandsTriggerDoesNotStopTheCast() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Peregrine Drake's "untap up to five lands" was judged before the cast, with nothing tapped, and the AI's no
+        // kept the Drake in hand for good
+        ObjectNode r = play(0, null, "activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=40",
+                "p0battlefield=Island;Island;Island;Island;Island", "p0hand=Peregrine Drake",
+                "p0library=Island;Island;Island;Island;Island;Island", "p1battlefield=Forest",
+                "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+        assertTrue(zone(r, 0, "battlefield").contains("Peregrine Drake"), r.toString());
     }
 }
