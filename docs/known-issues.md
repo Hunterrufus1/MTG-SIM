@@ -372,6 +372,13 @@ Found 2026-12-17 (John's Ral, Monsoon Mage storm deck, 20 four-player games). Th
 Brew, Demand Answers, Invoke Calamity and Opera Love Song in its own upkeep or draw step (30 casts in 20 games, still
 about as many after KI-F36), before it has drawn for the turn and away from the main-phase storm turn. Not looked into yet.
 
+### KI-44 · Web · the run page scrolls sideways at 375 px while "cancel anyway?" is showing
+Found 2026-12-17 on PR 55's "App downloads" CI (package, ubuntu): the browser smoke test failed with "phone cancel
+confirm: page scrolls sideways (508 > 375)". The check only runs when the games are still acting 5 s after "Cancel
+run", so it depends on timing: the same job passed on the next commit, and PR 55 changes no web code. Something on the
+run page is 508 px wide at that moment (the confirm box, or the partial report and game list that a run in progress
+can show by then). Not reproduced yet: this container can't download the card data the app needs.
+
 ## Fixed
 
 ### KI-F36 · Forge AI · a Ral storm deck flipped its commander too early and never cast five of its cards
