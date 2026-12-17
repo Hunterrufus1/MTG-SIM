@@ -70,9 +70,9 @@ class RunIn(BaseModel):
 
 
 def run_hints(hints: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The themes and card tags a run passes to the engine, or None when the deck has none."""
+    """The themes, card tags and combos a run passes to the engine, or None when the deck has none."""
     h = deck_hints(hints)
-    return h if h["themes"] or h["cards"] else None
+    return h if h["themes"] or h["cards"] or h["combos"] else None
 
 
 def games_per_hour(run: Run, now: datetime | None = None) -> float | None:

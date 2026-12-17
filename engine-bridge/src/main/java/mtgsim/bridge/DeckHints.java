@@ -24,12 +24,23 @@ import forge.game.player.Player;
  * ({@code SacMe}), "blink" is what the deck's blink spells pick first ({@code BlinkMe}, read by
  * forge/patches/0013), and "don't blink" is never blinked by choice ({@code DontBlink}, patch 0031). Themes Forge's commander plan knows are also handed to it (FLAT_MC_COMMANDER_STRATEGIES), which
  * the look-ahead scores boards by.
+ *
+ * <p>Combos (two or three cards that win together) go on the Forge deck as its {@code Combos} AI hint (patch 0032):
+ * the AI puts one together once its other cards are in play or in hand and the mana pays for the rest this turn,
+ * tutors fetch the missing card, and the look-ahead scores an assembled combo like the ones it knows. Their cards are
+ * also never discarded by choice.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public final class DeckHints {
     public List<String> themes = new ArrayList<>();
     /** Card name to tags. */
     public Map<String, List<String>> cards = new LinkedHashMap<>();
+    /** Combos: each the names of the two or three cards that make it. */
+    public List<List<String>> combos = new ArrayList<>();
+
+    public static final int MAX_COMBOS = 20;
+    public static final int MIN_COMBO_CARDS = 2;
+    public static final int MAX_COMBO_CARDS = 3;
 
     public static final int MAX_THEMES = 2;
     public static final List<String> TAGS = List.of("cast_early", "key", "keep", "sacrifice_first", "blink", "no_blink");
@@ -105,11 +116,64 @@ public final class DeckHints {
                 throw new IllegalArgumentException(e.getKey() + " can't be tagged both blink and no_blink");
             }
         }
+        if (combos.size() > MAX_COMBOS) {
+            throw new IllegalArgumentException("at most " + MAX_COMBOS + " combos");
+        }
+        for (List<String> combo : combos) {
+            if (combo.size() < MIN_COMBO_CARDS || combo.size() > MAX_COMBO_CARDS
+                    || new java.util.HashSet<>(combo).size() != combo.size()) {
+                throw new IllegalArgumentException("a combo is " + MIN_COMBO_CARDS + " or " + MAX_COMBO_CARDS
+                        + " different cards: " + combo);
+            }
+            for (String name : combo) {
+                if (name == null || name.isBlank() || name.contains(";;") || name.contains("&&")) {
+                    throw new IllegalArgumentException("not a card name in a combo: " + name);
+                }
+            }
+        }
     }
 
     boolean isEmpty() {
-        return themes.isEmpty() && cards.values().stream().allMatch(List::isEmpty);
+        return themes.isEmpty() && cards.values().stream().allMatch(List::isEmpty) && combos.isEmpty();
     }
+
+    /**
+     * The deck's combos as Forge's {@code Combos} deck AI hint (forge/patches/0032): cards joined by " && ", combos by
+     * " ;; ", each name as Forge knows the card ({@code forgeName}). Null when there are none.
+     */
+    String combosHint(java.util.function.UnaryOperator<String> forgeName) {
+        List<String> out = new ArrayList<>();
+        for (List<String> combo : combos) {
+            List<String> names = new ArrayList<>();
+            for (String n : combo) {
+                String f = forgeName.apply(n);
+                names.add(f == null ? n : f);
+            }
+            out.add(String.join(" && ", names));
+        }
+        return out.isEmpty() ? null : String.join(" ;; ", out);
+    }
+
+    /** Puts the combos on the Forge deck (its AI hints), where the AI reads them. */
+    void putCombosOn(forge.deck.Deck deck, java.util.function.UnaryOperator<String> forgeName) {
+        String hint = combosHint(forgeName);
+        if (hint != null) {
+            deck.setAiHint("Combos", hint);
+            comboCards = new java.util.HashSet<>();
+            for (List<String> combo : combos) {
+                for (String n : combo) {
+                    comboCards.add(n);
+                    String f = forgeName.apply(n);
+                    if (f != null) {
+                        comboCards.add(f);
+                    }
+                }
+            }
+        }
+    }
+
+    /** The names of the combos' cards, as the deck and as Forge name them (set by {@link #putCombosOn}). */
+    private Set<String> comboCards = Set.of();
 
     /** Forge's names for the themes its commander plan knows, comma separated, or null when there are none. */
     String forgeStrategies() {
@@ -195,7 +259,7 @@ public final class DeckHints {
             }
             c.setSVar("DoNotDiscardIfAble", "TRUE");
         }
-        if (tags.contains("keep")) {
+        if (tags.contains("keep") || comboCards.contains(c.getName())) {
             c.setSVar("DoNotDiscardIfAble", "TRUE");
         }
         if (tags.contains("sacrifice_first")) {

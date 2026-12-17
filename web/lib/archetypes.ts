@@ -24,11 +24,24 @@ export function planText(plan: DeckPlan | null | undefined): string | null {
   return plan.strategies.length ? `${label} (${plan.strategies.join(", ")})` : label;
 }
 
-// Deck themes (at most two) and tags on single cards: the deck owner's hints to the AI.
+// Deck themes (at most two), tags on single cards and combos: the deck owner's hints to the AI.
 
-export type DeckHints = { themes: string[]; cards: Record<string, string[]> };
+/** `combos`: each the names of the two or three cards that win together (missing on runs saved before combos). */
+export type DeckHints = { themes: string[]; cards: Record<string, string[]>; combos?: string[][] };
 
 export const MAX_THEMES = 2;
+export const MAX_COMBOS = 20;
+export const MAX_COMBO_CARDS = 3;
+
+/** "Kiki-Jiki, Mirror Breaker + Pestermite". */
+export function comboText(combo: string[]): string {
+  return combo.join(" + ");
+}
+
+/** Whether two combos are the same cards, in any order. */
+export function sameCombo(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((n) => b.includes(n));
+}
 
 export const THEMES: { id: string; label: string; text: string }[] = [
   { id: "tokens", label: "Tokens", text: "makes lots of creature tokens" },

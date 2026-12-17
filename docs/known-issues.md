@@ -346,6 +346,16 @@ the page, the version and a short stack, plus Try again, Reload and Copy details
 version can't ask for scripts an update removed (a page whose code fails to load reloads once by itself).
 Next: get the copied details from the tester on the next build and fix the cause.
 
+### KI-43 · Forge AI · a listed combo is put together but its loop isn't run
+Found 2026-12-17 while adding combos to the deck hints (Forge patch 0032). The AI now puts a combo the deck's
+owner lists together (casts the last card once the others are in play or in hand), but without look-ahead it then
+plays on with its ordinary heuristics: a loop such as Pestermite and Splinter Twin, or Abdel Adrian with a
+sacrifice outlet, is only repeated when each step is something the AI would do anyway. Forge's `LoopRunner` runs
+the loops of its own combo list with look-ahead on; nothing runs a loop for a listed combo. Spells in a listed combo
+(a sorcery or instant) are left to the AI's own timing too: only permanents are cast to put it together. Next:
+a loop step for listed combos (activate the pieces' abilities in turn while each round gains something), and a
+report stat for combos assembled.
+
 ## Fixed
 
 ### KI-F33 · Forge AI · a blink deck couldn't keep its blink spells off a card

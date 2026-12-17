@@ -13,7 +13,7 @@ from app.api.deps import DB, Cards, CurrentUser, http_client
 from app.cards.scryfall import CardIndex
 from app.decks.importers import ImportError_, fetch_deck
 from app.decks.parser import ParsedDeck, parse_decklist
-from app.decks.plan import MAX_THEMES, Archetype, Tag, Theme
+from app.decks.plan import MAX_COMBO_CARDS, MAX_COMBOS, MAX_THEMES, MIN_COMBO_CARDS, Archetype, Tag, Theme
 from app.decks.validate import Validation, use_oracle_names, validate_deck
 from app.models import Deck, DeckCard, DeckVersion, Pod, PodDeck, RunDeck, User
 from app.models.base import utcnow
@@ -128,9 +128,13 @@ def deck_out(d: Deck, full: bool = False) -> dict[str, Any]:
 
 
 def deck_hints(hints: dict[str, Any] | None) -> dict[str, Any]:
-    """The themes and card tags of a deck's hints (the archetype is reported on its own)."""
+    """The themes, card tags and combos of a deck's hints (the archetype is reported on its own)."""
     h = hints or {}
-    return {"themes": list(h.get("themes", [])), "cards": dict(h.get("cards", {}))}
+    return {
+        "themes": list(h.get("themes", [])),
+        "cards": dict(h.get("cards", {})),
+        "combos": [list(c) for c in h.get("combos", [])],
+    }
 
 
 def _set_cards(db: Session, d: Deck, deck: ParsedDeck) -> None:
@@ -199,6 +203,26 @@ def forge_plan(db: Session, d: Deck) -> dict[str, Any] | None:
 class HintsIn(BaseModel):
     themes: list[Theme] = Field(default_factory=list, max_length=MAX_THEMES)
     cards: dict[str, list[Tag]] = Field(default_factory=dict, max_length=200)
+    # each combo is the names of the two or three cards that make it
+    combos: list[list[str]] = Field(default_factory=list, max_length=MAX_COMBOS)
+
+
+def clean_combos(combos: list[list[str]], in_deck: set[str]) -> list[list[str]]:
+    """The combos as saved: each card once, in the order given; a combo listed twice (in any order) once.
+    Raises 422 for a combo of the wrong size or with a card that isn't in the deck."""
+    out: list[list[str]] = []
+    seen: set[frozenset[str]] = set()
+    for combo in combos:
+        cards = list(dict.fromkeys(n.strip() for n in combo if n.strip()))
+        if not MIN_COMBO_CARDS <= len(cards) <= MAX_COMBO_CARDS:
+            raise HTTPException(422, f"a combo is {MIN_COMBO_CARDS} or {MAX_COMBO_CARDS} different cards")
+        unknown = sorted(n for n in cards if n not in in_deck)
+        if unknown:
+            raise HTTPException(422, f"not in this deck: {', '.join(unknown)}")
+        if frozenset(cards) not in seen:
+            seen.add(frozenset(cards))
+            out.append(cards)
+    return out
 
 
 class DeckPatch(BaseModel):
@@ -206,7 +230,7 @@ class DeckPatch(BaseModel):
     text: str | None = Field(default=None, max_length=50_000)
     # force the deck type Forge plays it as; "" goes back to letting Forge work it out
     archetype: Archetype | Literal[""] | None = None
-    # themes and card tags; replaces the deck's earlier ones
+    # themes, card tags and combos; replaces the deck's earlier ones
     hints: HintsIn | None = None
 
 
@@ -227,10 +251,12 @@ def update_deck(deck_id: int, body: DeckPatch, db: DB, user: CurrentUser, cards:
             raise HTTPException(422, f"tagged both blink and don't blink: {', '.join(both)}")
         tagged = {n: sorted(set(tags)) for n, tags in body.hints.cards.items() if tags}
         themes = list(dict.fromkeys(body.hints.themes))
+        combos = clean_combos(body.hints.combos, in_deck)
         d.hints = {
-            **{k: v for k, v in (d.hints or {}).items() if k not in ("themes", "cards")},
+            **{k: v for k, v in (d.hints or {}).items() if k not in ("themes", "cards", "combos")},
             **({"themes": themes} if themes else {}),
             **({"cards": tagged} if tagged else {}),
+            **({"combos": combos} if combos else {}),
         }
         d.updated_at = utcnow()
     if body.archetype is not None:

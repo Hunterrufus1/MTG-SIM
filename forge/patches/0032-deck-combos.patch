@@ -1,0 +1,215 @@
+From 225eb7c3573bede6ae75bd40d547fe03bc305ced Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Thu, 17 Dec 2026 03:37:47 +0000
+Subject: [PATCH] mtg-sim: a deck's own combos (Combos deck AI hint), put
+ together with look-ahead off too
+
+---
+ .../src/main/java/forge/ai/AiController.java  |  8 ++
+ .../forge/ai/simulation/ComboAssembly.java    | 44 ++++++++++-
+ .../forge/ai/simulation/ComboCatalog.java     | 73 ++++++++++++++++++-
+ 3 files changed, 121 insertions(+), 4 deletions(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
+index 7cb7c195..86ea4d22 100644
+--- a/forge-ai/src/main/java/forge/ai/AiController.java
++++ b/forge-ai/src/main/java/forge/ai/AiController.java
+@@ -2485,6 +2485,14 @@ public class AiController {
+                 return assembly; // a catalogued combo whose other cards are all in play or in hand: put it together
+             }
+         }
++        if (!flatMc && game.getStack().isEmpty()) {
++            // mtg-sim: a combo the deck's owner listed whose other cards are all in play or in hand, and that the
++            // mana pays for this turn: put it together (the look-ahead does this above for every combo it knows)
++            final SpellAbility own = ComboAssembly.nextOwn(player, saList, this::assemblyApproved);
++            if (own != null) {
++                return own;
++            }
++        }
+         if (flatMc && game.getStack().isEmpty()) {
+             // Stiflenought: the Dreadnought is cast as soon as its Stifle can be paid for as well, without rollouts
+             final SpellAbility blockGrant = FlatMonteCarloPicker.sureBlock(player, saList);
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/ComboAssembly.java b/forge-ai/src/main/java/forge/ai/simulation/ComboAssembly.java
+index ce82306d..302d7790 100644
+--- a/forge-ai/src/main/java/forge/ai/simulation/ComboAssembly.java
++++ b/forge-ai/src/main/java/forge/ai/simulation/ComboAssembly.java
+@@ -110,6 +110,21 @@ public final class ComboAssembly {
+      */
+     public static SpellAbility next(final Player ai, final List<SpellAbility> candidates,
+                                     final Predicate<SpellAbility> approve) {
++        return next(ai, candidates, approve, ComboCatalog.assemblyEntries(ai));
++    }
++
++    /**
++     * The same for the combos the deck's owner listed only (mtg-sim deck hints), for the AI without rollouts: the
++     * catalogue's own combos stay with the look-ahead, as before, and a deck without the hint plays as before.
++     */
++    public static SpellAbility nextOwn(final Player ai, final List<SpellAbility> candidates,
++                                       final Predicate<SpellAbility> approve) {
++        final List<ComboCatalog.Entry> own = ComboCatalog.deckEntries(ai);
++        return own.isEmpty() ? null : next(ai, candidates, approve, own);
++    }
++
++    private static SpellAbility next(final Player ai, final List<SpellAbility> candidates,
++                                     final Predicate<SpellAbility> approve, final List<ComboCatalog.Entry> entries) {
+         if (ai == null || candidates == null || candidates.isEmpty()) {
+             return null;
+         }
+@@ -121,7 +136,7 @@ public final class ComboAssembly {
+         final List<Card> hand = new ArrayList<>(ai.getCardsIn(ZoneType.Hand));
+         final List<Card> play = new ArrayList<>(ai.getCardsIn(ZoneType.Battlefield));
+         final List<Card> yard = new ArrayList<>(ai.getCardsIn(ZoneType.Graveyard));
+-        for (final ComboCatalog.Entry e : ComboCatalog.assemblyEntries()) {
++        for (final ComboCatalog.Entry e : entries) {
+             if (isCovered(e)) {
+                 continue;
+             }
+@@ -185,6 +200,9 @@ public final class ComboAssembly {
+                             }
+                             return sa;
+                         }
++                        if (e.number >= ComboCatalog.DECK_NUMBER_BASE && aimedAtPiece(ai, sa, e, play)) {
++                            return sa; // an Aura of the owner's combo (Splinter Twin) on the combo's own creature
++                        }
+                     }
+                 }
+             }
+@@ -192,6 +210,30 @@ public final class ComboAssembly {
+         return null;
+     }
+ 
++    /**
++     * An Aura of a combo the deck's owner listed that the AI's own logic would not cast (Splinter Twin: it sees no gain
++     * in it): aimed at a card of the same combo in play (Pestermite), when it can be cast and paid for so. Says whether
++     * it was aimed.
++     */
++    static boolean aimedAtPiece(final Player ai, final SpellAbility sa, final ComboCatalog.Entry e,
++                                final List<Card> play) {
++        final Card host = sa.getHostCard();
++        if (host == null || !host.isAura() || !sa.usesTargeting()) {
++            return false;
++        }
++        for (final Card c : e.fillers(play)) {
++            if (c != host && c.getController() == ai && sa.canTarget(c)) {
++                sa.resetTargets();
++                sa.getTargets().add(c);
++                if (sa.canPlay() && ComputerUtilCost.canPayCost(sa, ai, false)) {
++                    return true;
++                }
++                sa.resetTargets();
++            }
++        }
++        return false;
++    }
++
+     /**
+      * A draw spell at an opponent while the AI has Underworld Dreams (one damage per card the opponent draws, for each
+      * Dreams): Peer into the Abyss draws half the library, and with a Dreams or two that is the opponent's life
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/ComboCatalog.java b/forge-ai/src/main/java/forge/ai/simulation/ComboCatalog.java
+index 3617ca16..6d0c9a28 100644
+--- a/forge-ai/src/main/java/forge/ai/simulation/ComboCatalog.java
++++ b/forge-ai/src/main/java/forge/ai/simulation/ComboCatalog.java
+@@ -237,7 +237,7 @@ public final class ComboCatalog {
+         }
+         final List<Card> candidates = new ArrayList<>();
+         final java.util.Map<Card, Integer> rank = new java.util.HashMap<>();
+-        for (final Entry e : entries()) {
++        for (final Entry e : ownEntries(ai)) {
+             Set<String> empty = null;
+             int open = 0;
+             for (final Set<String> slot : e.slots) {
+@@ -284,7 +284,7 @@ public final class ComboCatalog {
+      * The two card combos of {@code commander-bracket-combos.txt} and {@code ai-commander-combos.txt} as entries (win
+      * combos of two slots, numbered from {@link #PAIR_NUMBER_BASE}). They are not part of {@link #entries()}: the
+      * rollouts' terms and the opponent's threat list stay as they were, the combos are put together by
+-     * {@link ComboAssembly} and tested from here.
++     * {@link ComboAssembly} and tested from here. A deck's own combos (mtg-sim deck hints) are {@link #deckEntries}.
+      */
+     public static synchronized List<Entry> commanderEntries() {
+         if (pairEntries == null) {
+@@ -308,6 +308,73 @@ public final class ComboCatalog {
+         return all;
+     }
+ 
++    /** The deck AI hint that lists the deck owner's own combos (mtg-sim deck hints). */
++    public static final String DECK_HINT = "Combos";
++    /** Between two combos of the hint, and between two cards of a combo: no card name has either. */
++    public static final String COMBO_SEPARATOR = " ;; ";
++    public static final String CARD_SEPARATOR = " && ";
++    /** The first number of a deck's own combos: above the Commander pairs. */
++    public static final int DECK_NUMBER_BASE = 100000;
++
++    private static final java.util.Map<String, List<Entry>> DECK_COMBOS =
++            java.util.Collections.synchronizedMap(new java.util.HashMap<>());
++
++    /**
++     * The combos the deck's owner listed for this player's deck ({@code Combos$A && B ;; C && D && E} in the deck's AI
++     * hints): win combos of two or three cards, each card a slot of its own. Empty for a deck without the hint. Like the
++     * Commander pairs they are put together by {@link ComboAssembly} (the permanents only), looked for by tutors
++     * ({@link #missingPieces}) and scored by the rollouts ({@link #term}); the opponents' threat list stays as it was.
++     */
++    public static List<Entry> deckEntries(final Player p) {
++        if (p == null || p.getRegisteredPlayer() == null || p.getRegisteredPlayer().getDeck() == null) {
++            return Collections.emptyList();
++        }
++        final String hint = p.getRegisteredPlayer().getDeck().getAiHint(DECK_HINT);
++        if (hint == null || hint.isEmpty()) {
++            return Collections.emptyList();
++        }
++        return DECK_COMBOS.computeIfAbsent(hint, ComboCatalog::parseDeckHint);
++    }
++
++    static List<Entry> parseDeckHint(final String hint) {
++        final List<Entry> list = new ArrayList<>();
++        int number = DECK_NUMBER_BASE;
++        for (final String combo : hint.split(java.util.regex.Pattern.quote(COMBO_SEPARATOR.trim()))) {
++            final List<String> cards = new ArrayList<>();
++            for (final String card : combo.split(java.util.regex.Pattern.quote(CARD_SEPARATOR.trim()))) {
++                if (!card.trim().isEmpty()) {
++                    cards.add(card.trim());
++                }
++            }
++            if (cards.size() >= 2) {
++                list.add(new Entry(number++, Type.WIN, true, String.join(" + ", cards), cards.toArray(new String[0])));
++            }
++        }
++        return Collections.unmodifiableList(list);
++    }
++
++    /** The combos the player's AI puts together: {@link #assemblyEntries()} and then the deck's own. */
++    public static List<Entry> assemblyEntries(final Player ai) {
++        final List<Entry> own = deckEntries(ai);
++        if (own.isEmpty()) {
++            return assemblyEntries();
++        }
++        final List<Entry> all = new ArrayList<>(assemblyEntries());
++        all.addAll(own);
++        return all;
++    }
++
++    /** ai-combos.txt and the deck's own combos: what the AI's rollouts and tutors look at for its own deck. */
++    private static List<Entry> ownEntries(final Player ai) {
++        final List<Entry> own = deckEntries(ai);
++        if (own.isEmpty()) {
++            return load();
++        }
++        final List<Entry> all = new ArrayList<>(load());
++        all.addAll(own);
++        return all;
++    }
++
+     /** Whether the card fills a slot of any combo. */
+     public static boolean isPiece(final Card c) {
+         if (c == null) {
+@@ -488,7 +555,7 @@ public final class ComboCatalog {
+         final List<Card> cards = own(ai, false);
+         final List<Card> board = own(ai, true);
+         int best = 0;
+-        for (final Entry e : load()) {
++        for (final Entry e : ownEntries(ai)) {
+             final List<Card> fillers = e.fillers(cards);
+             final int filled = fillers.size();
+             if (filled == 0) {
+-- 
+2.43.0
+
