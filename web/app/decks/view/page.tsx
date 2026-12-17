@@ -6,6 +6,7 @@ import { api, type DeckSummary } from "@/lib/api";
 import {
   ARCHETYPES,
   MAX_THEMES,
+  OPPOSITE_TAGS,
   TAGS,
   THEMES,
   archetypeLabel,
@@ -42,7 +43,9 @@ function HintsEditor({ deck, onSaved }: { deck: DeckSummary; onSaved: (h: DeckHi
     setSaved(false);
     setCards((all) => {
       const now = all[card] ?? [];
-      const next = now.includes(tag) ? now.filter((x) => x !== tag) : [...now, tag];
+      // "Blink this" and "Don't blink" contradict each other: picking one clears the other
+      const other = OPPOSITE_TAGS[tag];
+      const next = now.includes(tag) ? now.filter((x) => x !== tag) : [...now.filter((x) => x !== other), tag];
       const out = { ...all };
       if (next.length) out[card] = next;
       else delete out[card];

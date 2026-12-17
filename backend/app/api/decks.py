@@ -222,6 +222,9 @@ def update_deck(deck_id: int, body: DeckPatch, db: DB, user: CurrentUser, cards:
         unknown = sorted(n for n in body.hints.cards if n not in in_deck)
         if unknown:
             raise HTTPException(422, f"not in this deck: {', '.join(unknown)}")
+        both = sorted(n for n, tags in body.hints.cards.items() if {"blink", "no_blink"} <= set(tags))
+        if both:
+            raise HTTPException(422, f"tagged both blink and don't blink: {', '.join(both)}")
         tagged = {n: sorted(set(tags)) for n, tags in body.hints.cards.items() if tags}
         themes = list(dict.fromkeys(body.hints.themes))
         d.hints = {

@@ -263,6 +263,10 @@ def test_deck_hints_are_saved_and_reach_the_engine(env: Env) -> None:
 
     blink = {"themes": ["blink"], "cards": {card: ["blink"]}}
     assert c.patch(f"/decks/{ids[0]}", json={"hints": blink}).json()["hints"] == blink
+    no_blink = {"themes": ["blink"], "cards": {card: ["no_blink"]}}
+    assert c.patch(f"/decks/{ids[0]}", json={"hints": no_blink}).json()["hints"] == no_blink
+    both = {"cards": {card: ["blink", "no_blink"]}}
+    assert c.patch(f"/decks/{ids[0]}", json={"hints": both}).status_code == 422
 
     hints = {
         "themes": ["tokens", "lifegain"],
