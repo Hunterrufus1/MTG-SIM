@@ -242,6 +242,13 @@ public final class GameRunner {
 
         EventLogger logger = new EventLogger(game, req.rules, seatByPlayerId, events);
         game.subscribeToEvents(logger);
+        for (Player p : game.getRegisteredPlayers()) {
+            int seat = seatOf.get(p.getRegisteredPlayer());
+            DeckHints h = req.decks.get(req.seatOrder.get(seat)).hints;
+            if (h != null && !h.combos.isEmpty()) {
+                logger.setCombos(seat, h.combos, GameRunner::forgeName);
+            }
+        }
         Map<Player, DeckHints> hintsOf = new HashMap<>();
         for (Player p : game.getRegisteredPlayers()) {
             DeckHints h = req.decks.get(req.seatOrder.get(seatOf.get(p.getRegisteredPlayer()))).hints;
@@ -380,6 +387,10 @@ public final class GameRunner {
             pn.put("mulligans", logger.mulligans[seat]);
             pn.put("commander_casts", logger.commanderCasts[seat]);
             pn.put("damage_dealt", logger.damageDealt[seat]);
+            ArrayNode assembled = logger.combosAssembled(seat);
+            if (!assembled.isEmpty()) {
+                pn.set("combos_assembled", assembled);
+            }
             pn.put("final_life", p.getLife());
             pn.put("won", winnerSeat != null && winnerSeat == seat);
             if (req.rules.aiFlatMc || req.rules.aiFlatMcSlots.contains(req.seatOrder.get(seat))) {

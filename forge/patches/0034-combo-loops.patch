@@ -1,4 +1,4 @@
-From a5d6becc85b70a1ac1a9196d9348da25a2ef4af0 Mon Sep 17 00:00:00 2001
+From f57f2665299097623f56270a87e6e943b620aa53 Mon Sep 17 00:00:00 2001
 From: mtg-sim <build@mtg-sim>
 Date: Thu, 17 Dec 2026 04:15:37 +0000
 Subject: [PATCH] mtg-sim: go round the loop of a deck's own combos; game
@@ -6,9 +6,9 @@ Subject: [PATCH] mtg-sim: go round the loop of a deck's own combos; game
 
 ---
  .../src/main/java/forge/ai/AiController.java  |   7 +
- .../java/forge/ai/simulation/ComboLoop.java   | 340 ++++++++++++++++++
+ .../java/forge/ai/simulation/ComboLoop.java   | 548 ++++++++++++++++++
  .../java/forge/ai/simulation/GameCopier.java  |  35 ++
- 3 files changed, 382 insertions(+)
+ 3 files changed, 590 insertions(+)
  create mode 100644 forge-ai/src/main/java/forge/ai/simulation/ComboLoop.java
 
 diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
@@ -31,10 +31,10 @@ index 86ea4d221..e94f01bad 100644
              final SpellAbility blockGrant = FlatMonteCarloPicker.sureBlock(player, saList);
 diff --git a/forge-ai/src/main/java/forge/ai/simulation/ComboLoop.java b/forge-ai/src/main/java/forge/ai/simulation/ComboLoop.java
 new file mode 100644
-index 000000000..430cea4e3
+index 000000000..d6c7d1d9e
 --- /dev/null
 +++ b/forge-ai/src/main/java/forge/ai/simulation/ComboLoop.java
-@@ -0,0 +1,340 @@
+@@ -0,0 +1,548 @@
 +package forge.ai.simulation;
 +
 +import java.util.ArrayList;
@@ -73,6 +73,10 @@ index 000000000..430cea4e3
 +    static final int MAX_STEPS = 150;
 +    /** What a step must gain to be taken. */
 +    static final int MIN_GAIN = 1;
++    /** Ways to make one play that are tried, at most (targets times sacrifices). */
++    static final int MAX_OPTIONS = 12;
++    /** Searches two steps deep a turn, at most: they cost a copy of a copy for every pair of steps. */
++    static final int MAX_DEEP_TRIES = 6;
 +
 +    static final int OPPONENT_LOST = 1_000_000;
 +    static final int LIFE = 40;
@@ -88,6 +92,7 @@ index 000000000..430cea4e3
 +    private static final class TurnLog {
 +        int turn = -1;
 +        int steps;
++        int deepTries;
 +        final Set<String> states = new HashSet<>();
 +        /** The card the last step marked SacMe, so that the mark comes off again. */
 +        Card marked;
@@ -124,6 +129,11 @@ index 000000000..430cea4e3
 +        reach.addAll(ai.getCardsIn(ZoneType.Hand));
 +        reach.addAll(ai.getCardsIn(ZoneType.Command));
 +        reach.addAll(ai.getCardsIn(ZoneType.Exile)); // exiled until a card of the combo leaves (Abdel Adrian)
++        for (final Card c : ai.getCardsIn(ZoneType.Graveyard)) {
++            if (c.isInstant() || c.isSorcery()) {
++                reach.add(c); // a spell the combo takes back (Archaeomancer and Ghostly Flicker)
++            }
++        }
 +        for (final ComboCatalog.Entry e : own) {
 +            if (e.filled(board) >= 1 && e.assembledBy(reach)) {
 +                out.add(e);
@@ -143,7 +153,7 @@ index 000000000..430cea4e3
 +     */
 +    public static SpellAbility next(final Player ai, final List<SpellAbility> candidates,
 +                                    final Predicate<SpellAbility> approve) {
-+        if (ai == null || candidates == null || candidates.isEmpty() || ai.getGame().isSimulationCopy()) {
++        if (ai == null || candidates == null || ai.getGame().isSimulationCopy()) {
 +            return null;
 +        }
 +        final Game game = ai.getGame();
@@ -153,6 +163,9 @@ index 000000000..430cea4e3
 +            return null;
 +        }
 +        final List<ComboCatalog.Entry> live = live(ai);
++        if (Boolean.getBoolean("mtgsim.comboloop.trace")) {
++            System.err.println("[combo-loop] live " + live + " in " + ph.getPhase() + " cands " + candidates);
++        }
 +        if (live.isEmpty()) {
 +            return null;
 +        }
@@ -161,72 +174,85 @@ index 000000000..430cea4e3
 +        if (log.steps >= MAX_STEPS || ph.is(PhaseType.MAIN1) && hastyPower(ai) >= lifeToKill(ai)) {
 +            return null; // enough: the attack kills (or the loop has gone on long enough)
 +        }
-+        final List<Card> creatures = new ArrayList<>();
 +        final List<SpellAbility> steps = new ArrayList<>();
 +        for (final SpellAbility sa : candidates) {
-+            if (sa == null || sa.isLandAbility() || sa.getHostCard() == null) {
-+                continue;
++            if (sa != null && !sa.isLandAbility() && isStep(live, sa)) {
++                steps.add(sa);
 +            }
-+            for (final ComboCatalog.Entry e : live) {
-+                if (isPiece(e, sa.getHostCard())) {
-+                    steps.add(sa);
-+                    break;
-+                }
++        }
++        // the AI's list leaves out plays it keeps for later (an instant in its own main phase: Ghostly Flicker)
++        for (final SpellAbility sa : stepsIn(ai, live)) {
++            if (!steps.contains(sa)) {
++                steps.add(sa);
 +            }
 +        }
 +        if (steps.isEmpty()) {
 +            return null;
 +        }
-+        for (final ComboCatalog.Entry e : live) {
-+            for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
-+                if (c.isCreature() && isPiece(e, c) && !creatures.contains(c)) {
-+                    creatures.add(c);
-+                }
-+            }
-+        }
 +        final long now = progress(ai, live);
-+        if (Boolean.getBoolean("mtgsim.comboloop.trace")) {
-+            System.err.println("[combo-loop] steps " + steps + " creatures " + creatures + " now " + now + " :: " + state(ai));
++        final boolean trace = Boolean.getBoolean("mtgsim.comboloop.trace");
++        if (trace) {
++            System.err.println("[combo-loop] steps " + steps + " now " + now + " :: " + state(ai));
 +        }
-+        long best = now + MIN_GAIN - 1;
-+        SpellAbility chosen = null;
-+        Card sacrificeChosen = null;
-+        String chosenState = null;
++        final List<Option> options = new ArrayList<>();
 +        for (final SpellAbility sa : steps) {
 +            sa.setActivatingPlayer(ai);
-+            boolean ok;
++            boolean approved;
 +            try {
-+                ok = approve.test(sa) || !sa.usesTargeting() && sa.canPlay() && ComputerUtilCost.canPayCost(sa, ai, false);
++                approved = approve.test(sa);
 +            } catch (final RuntimeException ex) {
-+                ok = false;
++                approved = false;
 +            }
-+            if (!ok) {
++            options.addAll(options(ai, sa, live, approved));
++        }
++        // one step ahead first; when no step gains by itself, two (a blink spell that Archaeomancer then takes back)
++        Option chosen = null;
++        long best = now + MIN_GAIN - 1;
++        final List<Object[]> tried = new ArrayList<>();
++        for (final Option o : options) {
++            final Object[] t = o.tryIn(ai, live);
++            if (t == null) {
 +                continue;
 +            }
-+            // a cost that sacrifices: the combo's own creatures are tried as what it gives up (Abdel to Phyrexian Altar)
-+            final List<Card> sacrifices = new ArrayList<>();
-+            sacrifices.add(null);
-+            if (sa.getPayCosts() != null && sa.getPayCosts().hasSpecificCostType(forge.game.cost.CostSacrifice.class)) {
-+                sacrifices.addAll(creatures);
++            tried.add(new Object[] {o, t[2]});
++            final long score = (Long) t[0];
++            final String state = (String) t[1];
++            if (trace) {
++                System.err.println("[combo-loop]   " + o + " -> " + (score - now) + " :: " + state);
 +            }
-+            for (final Card sac : sacrifices) {
-+                if (sac == sa.getHostCard()) {
++            if (score > best && !log.states.contains(state)) {
++                best = score;
++                chosen = o;
++                o.state = state;
++            }
++        }
++        if (chosen == null && log.deepTries < MAX_DEEP_TRIES) {
++            log.deepTries++;
++            for (final Object[] t : tried) {
++                final Option first = (Option) t[0];
++                final GameSimulator sim = (GameSimulator) t[1];
++                final Player simAi = sim.getSimulatedAiPlayer();
++                final Game copy = sim.getSimulatedGameState();
++                if (copy.isGameOver()) {
 +                    continue;
 +                }
-+                final Object[] tried = tryStep(ai, sa, sac, live);
-+                if (tried == null) {
-+                    continue;
-+                }
-+                final long score = (Long) tried[0];
-+                final String state = (String) tried[1];
-+                if (Boolean.getBoolean("mtgsim.comboloop.trace")) {
-+                    System.err.println("[combo-loop]   " + sa + " sac " + sac + " -> " + (score - now) + " :: " + state);
-+                }
-+                if (score > best && !log.states.contains(state)) {
-+                    best = score;
-+                    chosen = sa;
-+                    sacrificeChosen = sac;
-+                    chosenState = state;
++                for (final SpellAbility sa2 : stepsIn(simAi, live)) {
++                    for (final Option o2 : options(simAi, sa2, live, false)) {
++                        final Object[] t2 = o2.tryIn(simAi, live);
++                        if (t2 == null) {
++                            continue;
++                        }
++                        final long score = (Long) t2[0];
++                        final String state = (String) t2[1];
++                        if (trace) {
++                            System.err.println("[combo-loop]   " + first + " then " + o2 + " -> " + (score - now));
++                        }
++                        if (score > best && !log.states.contains(state)) {
++                            best = score;
++                            chosen = first;
++                            first.state = (String) first.lastState;
++                        }
++                    }
 +                }
 +            }
 +        }
@@ -234,15 +260,192 @@ index 000000000..430cea4e3
 +            return null;
 +        }
 +        log.steps++;
-+        log.states.add(chosenState);
-+        if (sacrificeChosen != null) {
++        log.states.add(chosen.state);
++        chosen.aimForReal();
++        if (chosen.sacrifice != null) {
 +            // what the AI's own cost payment gives up first; taken off again at the next step
-+            log.marked = sacrificeChosen;
-+            log.markedBefore = sacrificeChosen.hasSVar("SacMe") ? sacrificeChosen.getSVar("SacMe") : null;
-+            sacrificeChosen.setSVar("SacMe", "10");
++            log.marked = chosen.sacrifice;
++            log.markedBefore = chosen.sacrifice.hasSVar("SacMe") ? chosen.sacrifice.getSVar("SacMe") : null;
++            chosen.sacrifice.setSVar("SacMe", "10");
 +        }
-+        VetoLog.note(ai, "combo-loop " + chosen.getHostCard().getName() + " (" + (best - now) + ")");
-+        return chosen;
++        VetoLog.note(ai, "combo-loop " + chosen + " (" + (best - now) + ")");
++        return chosen.sa;
++    }
++
++    /** Whether the play is one of the combo's: its card, or a card it makes (a token copy), is a card of a live combo. */
++    static boolean isStep(final List<ComboCatalog.Entry> live, final SpellAbility sa) {
++        final Card host = sa.getHostCard();
++        if (host == null) {
++            return false;
++        }
++        for (final ComboCatalog.Entry e : live) {
++            if (isPiece(e, host)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    /** The plays of the combo's cards the player could make now, in its own game (a copy): the second step. */
++    static List<SpellAbility> stepsIn(final Player ai, final List<ComboCatalog.Entry> live) {
++        final List<SpellAbility> out = new ArrayList<>();
++        final Game game = ai.getGame();
++        if (!game.getStack().isEmpty()) {
++            return out;
++        }
++        for (final ZoneType z : new ZoneType[] {ZoneType.Battlefield, ZoneType.Hand, ZoneType.Command}) {
++            for (final Card c : ai.getCardsIn(z)) {
++                boolean piece = false;
++                for (final ComboCatalog.Entry e : live) {
++                    piece |= isPiece(e, c);
++                }
++                if (!piece) {
++                    continue;
++                }
++                for (final SpellAbility sa : c.getAllPossibleAbilities(ai, true)) {
++                    if (sa.isLandAbility() || sa.isTrigger()) {
++                        continue;
++                    }
++                    sa.setActivatingPlayer(ai);
++                    try {
++                        if (sa.canPlay() && ComputerUtilCost.canPayCost(sa, ai, false)) {
++                            out.add(sa);
++                        }
++                    } catch (final RuntimeException ex) {
++                        // not a play to try
++                    }
++                }
++            }
++        }
++        return out;
++    }
++
++    /**
++     * The ways to make a play: as the AI's own logic aimed it (when it approved it), and, for a play with targets,
++     * aimed at the combo's own cards (one, or two for a spell with two targets such as Ghostly Flicker); for a cost that
++     * sacrifices, with each creature of the combo as what it gives up (Abdel Adrian to Phyrexian Altar).
++     */
++    static List<Option> options(final Player ai, final SpellAbility sa, final List<ComboCatalog.Entry> live,
++                                final boolean approved) {
++        final List<Option> out = new ArrayList<>();
++        final List<Card> pieces = new ArrayList<>();
++        for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
++            for (final ComboCatalog.Entry e : live) {
++                if (isPiece(e, c) && !pieces.contains(c)) {
++                    pieces.add(c);
++                }
++            }
++        }
++        final List<List<forge.game.GameObject>> aims = new ArrayList<>();
++        if (!sa.usesTargeting()) {
++            if (!approved) {
++                try {
++                    if (!sa.canPlay() || !ComputerUtilCost.canPayCost(sa, ai, false)) {
++                        return out;
++                    }
++                } catch (final RuntimeException ex) {
++                    return out;
++                }
++            }
++            aims.add(null);
++        } else {
++            if (approved && !sa.getTargets().isEmpty()) {
++                aims.add(new ArrayList<>(sa.getTargets()));
++            }
++            final forge.game.spellability.TargetRestrictions tr = sa.getTargetRestrictions();
++            final int max = tr == null ? 1 : Math.min(2, tr.getMaxTargets(sa.getHostCard(), sa));
++            final int min = tr == null ? 1 : tr.getMinTargets(sa.getHostCard(), sa);
++            final List<Card> aimable = new ArrayList<>();
++            for (final Card c : pieces) {
++                if (sa.canTarget(c)) {
++                    aimable.add(c);
++                }
++            }
++            if (min <= 1) {
++                for (final Card c : aimable) {
++                    aims.add(new ArrayList<>(List.of(c)));
++                }
++            }
++            if (max >= 2) {
++                for (int i = 0; i < aimable.size(); i++) {
++                    for (int j = i + 1; j < aimable.size(); j++) {
++                        aims.add(new ArrayList<>(List.of(aimable.get(i), aimable.get(j))));
++                    }
++                }
++            }
++        }
++        final List<Card> sacrifices = new ArrayList<>();
++        sacrifices.add(null);
++        if (sa.getPayCosts() != null && sa.getPayCosts().hasSpecificCostType(forge.game.cost.CostSacrifice.class)) {
++            for (final Card c : pieces) {
++                if (c.isCreature() && c != sa.getHostCard()) {
++                    sacrifices.add(c);
++                }
++            }
++        }
++        for (final List<forge.game.GameObject> aim : aims) {
++            for (final Card sac : sacrifices) {
++                out.add(new Option(sa, aim, sac));
++            }
++        }
++        if (out.size() > MAX_OPTIONS) {
++            return new ArrayList<>(out.subList(0, MAX_OPTIONS));
++        }
++        return out;
++    }
++
++    /** A way to make a play: the play, what it is aimed at (null: as it is), and the creature its cost gives up. */
++    static final class Option {
++        final SpellAbility sa;
++        final List<forge.game.GameObject> aim;
++        final Card sacrifice;
++        String state;
++        Object lastState;
++
++        Option(final SpellAbility sa, final List<forge.game.GameObject> aim, final Card sacrifice) {
++            this.sa = sa;
++            this.aim = aim;
++            this.sacrifice = sacrifice;
++        }
++
++        void aimForReal() {
++            if (aim != null) {
++                sa.resetTargets();
++                for (final forge.game.GameObject o : aim) {
++                    sa.getTargets().add(o);
++                }
++            }
++        }
++
++        /** Plays it in a copy of the player's game: {progress, state, the simulator}, or null when it can't be played. */
++        Object[] tryIn(final Player ai, final List<ComboCatalog.Entry> live) {
++            final List<forge.game.GameObject> before = sa.usesTargeting() ? new ArrayList<>(sa.getTargets()) : null;
++            try {
++                aimForReal();
++                if (sa.usesTargeting() && sa.getTargets().isEmpty()
++                        && sa.getTargetRestrictions() != null && sa.getTargetRestrictions().getMinTargets(sa.getHostCard(), sa) > 0) {
++                    return null;
++                }
++                final Object[] t = tryStep(ai, sa, sacrifice, live);
++                if (t != null) {
++                    lastState = t[1];
++                }
++                return t;
++            } finally {
++                if (before != null) {
++                    sa.resetTargets();
++                    for (final forge.game.GameObject o : before) {
++                        sa.getTargets().add(o);
++                    }
++                }
++            }
++        }
++
++        @Override
++        public String toString() {
++            return sa.getHostCard().getName() + ": " + sa + (aim == null ? "" : " at " + aim)
++                    + (sacrifice == null ? "" : " giving up " + sacrifice);
++        }
 +    }
 +
 +    private static void unmark(final TurnLog log) {
@@ -286,7 +489,7 @@ index 000000000..430cea4e3
 +            if (copy.isGameOver() && simAi.hasLost()) {
 +                return null;
 +            }
-+            return new Object[] {progress(simAi, live), state(simAi)};
++            return new Object[] {progress(simAi, live), state(simAi), sim};
 +        } catch (final RuntimeException ex) {
 +            return null;
 +        }
@@ -331,6 +534,11 @@ index 000000000..430cea4e3
 +        reach.addAll(ai.getCardsIn(ZoneType.Hand));
 +        reach.addAll(ai.getCardsIn(ZoneType.Command));
 +        reach.addAll(ai.getCardsIn(ZoneType.Exile));
++        for (final Card c : ai.getCardsIn(ZoneType.Graveyard)) {
++            if (c.isInstant() || c.isSorcery()) {
++                reach.add(c);
++            }
++        }
 +        for (final ComboCatalog.Entry e : live) {
 +            p -= (long) PIECE_LOST * (e.slotCount() - e.filled(reach));
 +        }

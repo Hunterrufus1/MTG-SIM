@@ -148,6 +148,14 @@ export type CardRow = {
   low_sample: boolean;
 };
 
+export type ComboRow = {
+  cards: string[];
+  assembled: Rate;
+  round: Dist;
+  win_rate_assembled: Rate;
+  win_rate_not_assembled: Rate;
+};
+
 export type Report = {
   games: number;
   players: number;
@@ -183,6 +191,7 @@ export type Report = {
   }[];
   card_win_rate?: CardRow[][];
   card_impact?: CardImpact[][];
+  combos?: ComboRow[][];
   games_planned?: number;
   games_failed?: number;
 };

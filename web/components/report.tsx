@@ -420,6 +420,33 @@ export function ReportView({ rep }: { rep: Report }) {
         </Section>
       )}
 
+      {rep.combos && rep.combos.some((c) => c.length > 0) && (
+        <Section
+          title="Combos"
+          note="The combos listed in each deck's hints: how often the whole combo was on the battlefield or cast, the first round it came together, and the deck's win rate with and without it."
+        >
+          <Table
+            caption="Combos assembled"
+            head={["Deck and combo", "Assembled", "Mean round", "Win rate with", "Without"]}
+            rows={rep.combos.flatMap((combos, i) =>
+              combos.map((c) => [
+                <span key="c" className="flex items-baseline gap-2">
+                  <Swatch slot={i} />
+                  <span>
+                    <span className="block text-xs text-muted">{names[i]}</span>
+                    {c.cards.join(" + ")}
+                  </span>
+                </span>,
+                <RateCell key="a" r={c.assembled} />,
+                c.round.mean?.toFixed(1) ?? "–",
+                c.win_rate_assembled.trials ? <RateCell key="w" r={c.win_rate_assembled} /> : "–",
+                c.win_rate_not_assembled.trials ? <RateCell key="n" r={c.win_rate_not_assembled} /> : "–",
+              ]),
+            )}
+          />
+        </Section>
+      )}
+
       <Section
         title="Mulligans and AI reliability"
         note="Blunders are a heuristic count; higher means the AI may be playing that deck badly."

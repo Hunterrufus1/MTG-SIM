@@ -20,10 +20,12 @@ def full_report(
     blunders: Sequence[tuple[Sequence[int], GameBlunders]],
     usage: Sequence[tuple[GameSummary, CardUsage]],
     with_cards: bool = True,
+    combos: Sequence[Sequence[Sequence[str]]] | None = None,
 ) -> tuple[dict[str, Any], list[list[CardRow]]]:
-    """The report dict and the card rows it was built from (empty when ``with_cards`` is off)."""
+    """The report dict and the card rows it was built from (empty when ``with_cards`` is off). ``combos`` are
+    each deck's listed combos (deck hints), for the combo stat."""
     slots = len(deck_names)
-    rep = report(games, deck_names, seat_note)
+    rep = report(games, deck_names, seat_note, combos)
     rep["blunders"] = per_100_turns(blunders, slots)
     rows: list[list[CardRow]] = []
     if with_cards:

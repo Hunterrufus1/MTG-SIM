@@ -50,6 +50,7 @@ class ComboLoopTest {
                 "p0library=Island;Island;Island;Island;Island;Island", "p1battlefield=Forest",
                 "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
         assertTrue(lost(r, 1), "the loop did not kill: " + r);
+        assertTrue(events("combo_assembled") == 1, "combo_assembled logged " + events("combo_assembled") + " times");
     }
 
     @Test
@@ -90,5 +91,27 @@ class ComboLoopTest {
         int libAfter = r.get("players").get(1).get("zones").get("library").size();
         assertTrue(castsAfter >= 3 && castsAfter > castsBefore, "Abdel cast " + castsAfter + " times: " + r);
         assertTrue(libAfter < libBefore, "no more milled: " + libBefore + " -> " + libAfter);
+    }
+
+    static final String[] FLICKER = {"activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=40",
+        "p0hand=Archaeomancer", "p0graveyard=Ghostly Flicker",
+        "p0battlefield=Peregrine Drake;Altar of the Brood;Island;Island;Island;Island;Island;Island;Island;Island",
+        "p0library=Island;Island;Island;Island;Island;Island", "p1battlefield=Forest",
+        "p1library=Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest;Forest"};
+
+    /**
+     * Archaeomancer takes back Ghostly Flicker, which blinks Archaeomancer and Peregrine Drake: the Drake untaps five
+     * lands, Archaeomancer takes the Flicker back again, Altar of the Brood mills two a round. The first step (casting
+     * Archaeomancer) gains nothing by itself; the rounds after it mill the opponent out.
+     */
+    @Test
+    void archaeomancerAndGhostlyFlickerMillOut() throws Exception {
+        assumeTrue(ready, "MTGSIM_FORGE_ASSETS not set");
+        ObjectNode r = BlinkTest.play(2, combo("Ghostly Flicker", "Archaeomancer", "Peregrine Drake"), FLICKER);
+        long flickers = casts("Ghostly Flicker");
+        assertTrue(flickers >= 5, "Ghostly Flicker cast " + flickers + " times: " + r);
+        assertTrue(lost(r, 1), "the opponent was not milled out: " + r);
+        // the report's combo stat: the combo is logged once, when its last card is in play or cast
+        assertTrue(events("combo_assembled") == 1, "combo_assembled logged " + events("combo_assembled") + " times");
     }
 }

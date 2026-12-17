@@ -192,8 +192,48 @@ def game_length(games: Sequence[GameSummary]) -> dict[str, float | None]:
     }
 
 
+def combo_stats(
+    games: Sequence[GameSummary], listed: Sequence[Sequence[Sequence[str]]]
+) -> list[list[dict[str, Any]]]:
+    """Per deck, per listed combo (deck hints): the share of games it was assembled in, the round it was
+    first assembled in, and the deck's win rate in games with and without it. A combo is the same in any
+    card order."""
+    out: list[list[dict[str, Any]]] = []
+    for slot, combos in enumerate(listed):
+        rows: list[dict[str, Any]] = []
+        for combo in combos:
+            key = frozenset(combo)
+            rounds: list[int] = []
+            won_with = won_without = 0
+            for g in games:
+                p = next((x for x in g.players if x.slot == slot), None)
+                if p is None:
+                    continue
+                r = next((rnd for cards, rnd in p.combos if frozenset(cards) == key), None)
+                if r is not None:
+                    rounds.append(r)
+                    won_with += g.winner_slot == slot
+                else:
+                    won_without += g.winner_slot == slot
+            n = len(games)
+            rows.append(
+                {
+                    "cards": list(combo),
+                    "assembled": wilson(len(rounds), n),
+                    "round": _dist(rounds),
+                    "win_rate_assembled": wilson(won_with, len(rounds)),
+                    "win_rate_not_assembled": wilson(won_without, n - len(rounds)),
+                }
+            )
+        out.append(rows)
+    return out
+
+
 def report(
-    games: Sequence[GameSummary], deck_names: Sequence[str], seat_note: str | None = None
+    games: Sequence[GameSummary],
+    deck_names: Sequence[str],
+    seat_note: str | None = None,
+    combos: Sequence[Sequence[Sequence[str]]] | None = None,
 ) -> dict[str, Any]:
     """The run report as plain data (dataclasses turned into dicts)."""
     slots = len(deck_names)
@@ -214,6 +254,8 @@ def report(
         "mulligans": mulligans(games, slots),
         "game_length": game_length(games),
     }
+    if combos and any(combos):
+        rep["combos"] = combo_stats(games, combos)
     if players > 2:
         rep["elimination_order"] = elimination_order(games, slots)
     if n >= SHOWN_FROM["by_seat"]:

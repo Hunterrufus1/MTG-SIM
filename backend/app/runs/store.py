@@ -111,7 +111,8 @@ def build_report(session: Session, run: Run, with_cards: bool) -> tuple[dict[str
     blunders = [(g.seat_order, blunders_from_json(g.blunders)) for g in rows if g.blunders]
     usage = [(s, usage_from_json(g.cards)) for s, g in zip(games, rows, strict=True) if g.cards]
     names = [rd.name for rd in run.decks]
-    rep, card_rows = full_report(games, names, run.seat_note, blunders, usage, with_cards)
+    combos = [list((rd.hints or {}).get("combos", [])) for rd in run.decks]
+    rep, card_rows = full_report(games, names, run.seat_note, blunders, usage, with_cards, combos)
     rep["games_planned"] = run.game_count
     rep["games_failed"] = run.games_failed
     rep["partial"] = run.status not in ("finished", "cancelled", "failed")

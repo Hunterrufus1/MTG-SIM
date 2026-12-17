@@ -88,6 +88,10 @@ player. Life loss without damage (drain), poison and alternate wins aren't attri
 Found 2026-11-23, Phase 1. Forge's `LifeReachedZero` covers both combat and drain, so wins are only
 split into combat and noncombat (from the last life loss). Combo detection waits for Commander
 Spellbook in Phase 4.
+Update 2026-12-17 (PR 52): the report has a Combos section for the combos a deck lists in its hints: how often the
+whole combo was on the battlefield or cast, the first round, and the deck's win rate with and without it (the
+bridge logs `combo_assembled`). Still open: a win isn't marked as won by the combo, and combos a deck doesn't list
+aren't found.
 
 ### KI-10 · Forge AI · commander plan still assumes 21 commander damage
 Found 2026-11-23, Phase 1. Our patch makes the loss threshold configurable, and the AI's lethal check
@@ -354,10 +358,12 @@ blinked again until the opponents are milled out or Thassa's Oracle wins. Forge'
 merits and has no plan for a loop: in 40 games it never activated Phyrexian Altar, and it blinked Abdel more than
 twice in a turn only 4 times. Needs a combo planner for repeatable loops (like `AlurenPlan`), not per-card fixes.
 Update 2026-12-17 (KI-F35): with the combo listed in the deck hints (Abdel Adrian + Phyrexian Altar + Peregrine Drake)
-the AI now goes round it: in a puzzle Abdel is cast three times in a turn instead of once. Still open: the loop
-is only run when the deck lists it, and the step search looks one step ahead, so a round that only pays off two
-steps later (cast a blink spell, then Archaeomancer to take it back) is not found unless the first step gains
-something on its own; instant-speed steps in an opponent's turn are not tried.
+the AI now goes round it: in a puzzle Abdel is cast three times in a turn instead of once. Update 2026-12-17
+(PR 52): when no single step gains, the search now looks two steps ahead, tries instants the AI would hold back,
+aims targets at the combo's own cards and counts a blink spell in the graveyard as in reach. Archaeomancer +
+Ghostly Flicker + Peregrine Drake now goes round (Flicker cast 10+ times, the opponent milled out;
+`ComboLoopTest.archaeomancerAndGhostlyFlickerMillOut`). Still open: the loop is only run when the deck lists it,
+and instant-speed steps in an opponent's turn are not tried.
 
 ## Fixed
 
