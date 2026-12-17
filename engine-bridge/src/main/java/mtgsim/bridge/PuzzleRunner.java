@@ -95,7 +95,11 @@ public final class PuzzleRunner {
 
         List<RegisteredPlayer> players = new ArrayList<>();
         for (int seat = 0; seat < req.players; seat++) {
-            RegisteredPlayer rp = new RegisteredPlayer(new Deck());
+            Deck deck = new Deck();
+            if (seat < req.hints.size() && req.hints.get(seat) != null) {
+                req.hints.get(seat).putCombosOn(deck, GameRunner::forgeName);
+            }
+            RegisteredPlayer rp = new RegisteredPlayer(deck);
             rp.setStartingHand(0);
             String profile = seat < req.aiProfile.size() ? req.aiProfile.get(seat) : "";
             if (req.rules.aiThreatScoring) {

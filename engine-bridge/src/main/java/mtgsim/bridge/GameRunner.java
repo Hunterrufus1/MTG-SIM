@@ -144,7 +144,11 @@ public final class GameRunner {
         List<String> unknown = new ArrayList<>();
         List<Deck> forgeDecks = new ArrayList<>();
         for (DeckSpec spec : req.decks) {
-            forgeDecks.add(toForgeDeck(spec, unknown));
+            Deck deck = toForgeDeck(spec, unknown);
+            if (spec.hints != null) {
+                spec.hints.putCombosOn(deck, GameRunner::forgeName);
+            }
+            forgeDecks.add(deck);
         }
         if (!unknown.isEmpty()) {
             throw new IllegalArgumentException("cards Forge does not know: " + String.join(", ", unknown));

@@ -250,7 +250,7 @@ def test_deck_hints_are_saved_and_reach_the_engine(env: Env) -> None:
     ids = make_decks(c)
     deck = c.get(f"/decks/{ids[0]}").json()
     card = deck["cards"][0]["name"]
-    assert deck["hints"] == {"themes": [], "cards": {}}
+    assert deck["hints"] == {"themes": [], "cards": {}, "combos": []}
 
     bad = [
         {"themes": ["tempo"]},
@@ -261,9 +261,9 @@ def test_deck_hints_are_saved_and_reach_the_engine(env: Env) -> None:
     for hints in bad:
         assert c.patch(f"/decks/{ids[0]}", json={"hints": hints}).status_code == 422, hints
 
-    blink = {"themes": ["blink"], "cards": {card: ["blink"]}}
+    blink = {"themes": ["blink"], "cards": {card: ["blink"]}, "combos": []}
     assert c.patch(f"/decks/{ids[0]}", json={"hints": blink}).json()["hints"] == blink
-    no_blink = {"themes": ["blink"], "cards": {card: ["no_blink"]}}
+    no_blink = {"themes": ["blink"], "cards": {card: ["no_blink"]}, "combos": []}
     assert c.patch(f"/decks/{ids[0]}", json={"hints": no_blink}).json()["hints"] == no_blink
     both = {"cards": {card: ["blink", "no_blink"]}}
     assert c.patch(f"/decks/{ids[0]}", json={"hints": both}).status_code == 422
@@ -273,7 +273,11 @@ def test_deck_hints_are_saved_and_reach_the_engine(env: Env) -> None:
         "cards": {card: ["key", "cast_early", "key"], deck["commanders"][0]: []},
     }
     got = c.patch(f"/decks/{ids[0]}", json={"hints": hints, "archetype": "aggro"}).json()
-    assert got["hints"] == {"themes": ["tokens", "lifegain"], "cards": {card: ["cast_early", "key"]}}
+    assert got["hints"] == {
+        "themes": ["tokens", "lifegain"],
+        "cards": {card: ["cast_early", "key"]},
+        "combos": [],
+    }
     assert got["archetype_override"] == "aggro"
 
     run = start(c, ids, games=10).json()
@@ -287,9 +291,45 @@ def test_deck_hints_are_saved_and_reach_the_engine(env: Env) -> None:
 
     # editing the deck's hints later doesn't change the run that already used them
     c.patch(f"/decks/{ids[0]}", json={"hints": {"themes": [], "cards": {}}, "archetype": ""})
-    assert c.get(f"/decks/{ids[0]}").json()["hints"] == {"themes": [], "cards": {}}
+    assert c.get(f"/decks/{ids[0]}").json()["hints"] == {"themes": [], "cards": {}, "combos": []}
     assert c.get(f"/runs/{run['id']}").json()["decks"][0]["hints"] == got["hints"]
     assert start(c, ids, games=10).json()["uses_hints"] is False
+
+
+def test_deck_combos_are_saved_and_reach_the_engine(env: Env) -> None:
+    c = env.sign_in()
+    ids = make_decks(c)
+    text = "Commander\n1 Cmdr 0\nDeck\n1 Card A\n1 Card B\n1 Card D\n96 Forest\n"
+    c.patch(f"/decks/{ids[0]}", json={"text": text})
+    a, b, d, cmdr = "Card A", "Card B", "Card D", "Cmdr 0"
+
+    bad = [
+        [[a]],  # one card is no combo
+        [[a, b, d, cmdr]],  # nor are four
+        [[a, a]],  # the same card twice is one card
+        [[a, "Not In This Deck"]],
+        [[a, b]] * 21,  # too many
+    ]
+    for combos in bad:
+        r = c.patch(f"/decks/{ids[0]}", json={"hints": {"combos": combos}})
+        assert r.status_code == 422, combos
+
+    combos = [[cmdr, a], [a, b, d], [b, a, d], [f" {a} ", cmdr]]
+    got = c.patch(f"/decks/{ids[0]}", json={"hints": {"combos": combos}}).json()
+    # the same combo in another order, or with spaces, is saved once
+    assert got["hints"] == {"themes": [], "cards": {}, "combos": [[cmdr, a], [a, b, d]]}
+
+    # combos alone are hints: the run uses them and the engine gets them
+    run = start(c, ids, games=10).json()
+    assert run["uses_hints"] is True
+    assert run["decks"][0]["hints"]["combos"] == [[cmdr, a], [a, b, d]]
+    pool = GamePool()
+    assert play(env, run["id"], pool) == "finished"
+    assert all(r["decks"][0]["hints"]["combos"] == [[cmdr, a], [a, b, d]] for r in pool.requests)
+
+    # saving themes and tags without combos clears them, as for the other hints
+    got = c.patch(f"/decks/{ids[0]}", json={"hints": {"themes": ["tokens"]}}).json()
+    assert got["hints"]["combos"] == []
 
 
 def test_delete_run_and_deck_with_runs(env: Env) -> None:

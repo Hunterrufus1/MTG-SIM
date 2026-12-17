@@ -63,4 +63,33 @@ class DeckHintsTest {
         assertTrue(hints(List.of(), Map.of("Sol Ring", List.of())).isEmpty());
         assertFalse(hints(List.of("tokens"), Map.of()).isEmpty());
     }
+
+    @Test
+    void combosAreTwoOrThreeDifferentCards() {
+        DeckHints h = new DeckHints();
+        h.combos = List.of(List.of("Kiki-Jiki, Mirror Breaker", "Pestermite"),
+                List.of("Abdel Adrian, Gorion's Ward", "Phyrexian Altar", "Ashnod's Altar"));
+        h.validate();
+        assertFalse(h.isEmpty());
+        for (List<String> bad : List.of(List.of("Sol Ring"), List.of("A", "B", "C", "D"), List.of("Sol Ring", "Sol Ring"),
+                List.of("A && B", "C"))) {
+            DeckHints b = new DeckHints();
+            b.combos = List.of(bad);
+            assertThrows(IllegalArgumentException.class, b::validate, bad.toString());
+        }
+    }
+
+    @Test
+    void combosGoToForgeAsOneDeckHintInForgesNames() {
+        DeckHints h = new DeckHints();
+        assertNull(h.combosHint(n -> n));
+        h.combos = List.of(List.of("Kiki-Jiki, Mirror Breaker", "Pestermite"),
+                List.of("Delver of Secrets // Insectile Aberration", "Sol Ring", "Basalt Monolith"));
+        String hint = h.combosHint(n -> n.contains(" // ") ? n.substring(0, n.indexOf(" // ")) : n);
+        assertEquals("Kiki-Jiki, Mirror Breaker && Pestermite ;; Delver of Secrets && Sol Ring && Basalt Monolith", hint);
+        // the same split Forge's ComboCatalog.parseDeckHint makes
+        String[] combos = hint.split(";;");
+        assertEquals(2, combos.length);
+        assertEquals(3, combos[1].split("&&").length);
+    }
 }

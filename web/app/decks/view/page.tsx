@@ -5,12 +5,16 @@ import { Suspense, useEffect, useState } from "react";
 import { api, type DeckSummary } from "@/lib/api";
 import {
   ARCHETYPES,
+  MAX_COMBOS,
+  MAX_COMBO_CARDS,
   MAX_THEMES,
   OPPOSITE_TAGS,
   TAGS,
   THEMES,
   archetypeLabel,
+  comboText,
   planText,
+  sameCombo,
   tagLabel,
   type DeckHints,
 } from "@/lib/archetypes";
@@ -25,9 +29,106 @@ function toText(d: DeckSummary): string {
   return `Commander\n${cmd}\n\nDeck\n${cards}\n`;
 }
 
+/** The deck's combos: two or three cards each, picked from the deck's own cards. */
+function CombosEditor({
+  names,
+  combos,
+  onChange,
+}: {
+  names: string[];
+  combos: string[][];
+  onChange: (combos: string[][]) => void;
+}) {
+  const [picks, setPicks] = useState<string[]>(Array(MAX_COMBO_CARDS).fill(""));
+  const chosen = picks.filter(Boolean);
+  const unique = new Set(chosen).size === chosen.length;
+  const known = combos.some((c) => sameCombo(c, chosen));
+  const full = combos.length >= MAX_COMBOS;
+  const canAdd = chosen.length >= 2 && unique && !known && !full;
+
+  function add() {
+    if (!canAdd) return;
+    onChange([...combos, chosen]);
+    setPicks(Array(MAX_COMBO_CARDS).fill(""));
+  }
+
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-semibold">Combos</legend>
+      <p className="text-xs text-ink-2">
+        Two or three cards that win together. Once the other cards are in play or in hand and the mana pays for the
+        rest, the AI puts the combo together, then repeats its loop for as long as each round gains something. Its
+        tutors look for the missing card, and it doesn&apos;t discard these cards by choice.
+      </p>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {picks.map((p, i) => (
+          <select
+            key={i}
+            value={p}
+            aria-label={i < 2 ? `Combo card ${i + 1}` : "Combo card 3 (optional)"}
+            onChange={(e) => setPicks((all) => all.map((x, j) => (j === i ? e.target.value : x)))}
+          >
+            <option value="">{i < 2 ? `Card ${i + 1}…` : "Card 3 (optional)…"}</option>
+            {names
+              .filter((n) => n === p || !picks.includes(n))
+              .map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+          </select>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={add}
+          disabled={!canAdd}
+          className="min-h-11 rounded-lg border border-line px-3 text-sm hover:bg-surface-2 disabled:opacity-50"
+        >
+          Add combo
+        </button>
+        {known && <span className="text-xs text-ink-2">That combo is already listed.</span>}
+        {full && <span className="text-xs text-ink-2">At most {MAX_COMBOS} combos.</span>}
+      </div>
+      {combos.length > 0 && (
+        <ul className="space-y-2">
+          {combos.map((combo) => {
+            const missing = combo.filter((n) => !names.includes(n));
+            return (
+              <li
+                key={combo.join("|")}
+                className="flex items-center justify-between gap-2 rounded-lg border border-line p-3"
+              >
+                <span className="min-w-0 break-words text-sm">
+                  <span className="font-semibold">{comboText(combo)}</span>
+                  {missing.length > 0 && (
+                    <span className="block text-xs text-ink-2">
+                      No longer in the deck: {missing.join(", ")}. Saving drops this combo.
+                    </span>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className="min-h-11 min-w-11 shrink-0 rounded-lg text-sm text-ink-2 hover:bg-surface-2"
+                  aria-label={`Remove the combo ${comboText(combo)}`}
+                  onClick={() => onChange(combos.filter((c) => c !== combo))}
+                >
+                  ✕
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </fieldset>
+  );
+}
+
 function HintsEditor({ deck, onSaved }: { deck: DeckSummary; onSaved: (h: DeckHints) => void }) {
   const [themes, setThemes] = useState<string[]>(deck.hints?.themes ?? []);
   const [cards, setCards] = useState<Record<string, string[]>>(deck.hints?.cards ?? {});
+  const [combos, setCombos] = useState<string[][]>(deck.hints?.combos ?? []);
   const [pick, setPick] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
@@ -63,8 +164,15 @@ function HintsEditor({ deck, onSaved }: { deck: DeckSummary; onSaved: (h: DeckHi
     setError(null);
     setSaved(false);
     try {
-      const d = await api<DeckSummary>(`/decks/${deck.id}`, { method: "PATCH", json: { hints: { themes, cards } } });
-      onSaved(d.hints ?? { themes: [], cards: {} });
+      // a combo with a card no longer in the deck is dropped: the server only takes the deck's cards
+      const kept = combos.filter((c) => c.every((n) => names.includes(n)));
+      const d = await api<DeckSummary>(`/decks/${deck.id}`, {
+        method: "PATCH",
+        json: { hints: { themes, cards, combos: kept } },
+      });
+      const h = d.hints ?? { themes: [], cards: {}, combos: [] };
+      setCombos(h.combos ?? []);
+      onSaved(h);
       setSaved(true);
     } catch (e) {
       setError(e);
@@ -159,6 +267,14 @@ function HintsEditor({ deck, onSaved }: { deck: DeckSummary; onSaved: (h: DeckHi
           </ul>
         )}
       </div>
+      <CombosEditor
+        names={names}
+        combos={combos}
+        onChange={(c) => {
+          setSaved(false);
+          setCombos(c);
+        }}
+      />
       <ErrorNote error={error} />
       {saved && (
         <p role="status" className="text-sm text-good">
