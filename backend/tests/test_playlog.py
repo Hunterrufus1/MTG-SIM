@@ -1,6 +1,7 @@
 """The public play log: readable lines, and nothing a player couldn't see at the table."""
 
 import json
+import zlib
 from typing import Any
 
 from conftest import Env
@@ -13,7 +14,8 @@ HIDDEN = "Secret Tutor Target"
 
 
 def card(name: str, owner: int, **extra: Any) -> dict[str, Any]:
-    return {"card": name, "id": hash(name) % 1000, "owner": owner, **extra}
+    # a fixed id per name: hash() changes each run (PYTHONHASHSEED); names sharing an id mixed up cards
+    return {"card": name, "id": zlib.crc32(name.encode()), "owner": owner, **extra}
 
 
 EVENTS: list[dict[str, Any]] = [

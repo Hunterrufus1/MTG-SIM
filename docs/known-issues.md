@@ -289,6 +289,8 @@ Past in Flames and Mizzix's Mastery (both `AI:RemoveDeck:All`) stayed in hand. P
 2026-12-16: Forge patch 0017 (Commander storm turn, `ai_storm_plan`) keeps storm cards and rituals for a turn that
 goes off and aims Grapeshot copies at a player (puzzles `storm-01`, `storm-02`). Benchmark: spellslinger 29% → 38%,
 storm 36% → 38% (within noise). Still open: loot and wheels (`AI:RemoveDeck:All`), Past in Flames, Codie's free casts.
+2026-12-17: John's Ral deck (KI-F37): Mizzix's Mastery, Finale of Promise and the "discard to draw two" spells are now
+cast, and Ral flips into the planeswalker only with 5+ loyalty.
 
 ### KI-36 · Forge AI · non-combat archetypes win much less
 Found 2026-12-16, same round robin (6 games a pair, 222 games): 214 of 220 wins were combat damage, and
@@ -365,7 +367,93 @@ Ghostly Flicker + Peregrine Drake now goes round (Flicker cast 10+ times, the op
 `ComboLoopTest.archaeomancerAndGhostlyFlickerMillOut`). Still open: the loop is only run when the deck lists it,
 and instant-speed steps in an opponent's turn are not tried.
 
+### KI-43 · Forge AI · instants cast in the AI's own upkeep and draw step
+Found 2026-12-17 (John's Ral, Monsoon Mage storm deck, 20 four-player games). The AI casts instants such as Sazacap's
+Brew, Demand Answers, Invoke Calamity and Opera Love Song in its own upkeep or draw step (30 casts in 20 games, still
+about as many after KI-F37), before it has drawn for the turn and away from the main-phase storm turn. Not looked into yet.
+
+### KI-44 · Web · the run page scrolls sideways at 375 px while "cancel anyway?" is showing
+Found 2026-12-17 on PR 55's "App downloads" CI (package, ubuntu): the browser smoke test failed with "phone cancel
+confirm: page scrolls sideways (508 > 375)". The check only runs when the games are still acting 5 s after "Cancel
+run", so it depends on timing: the same job passed on the next commit, and PR 55 changes no web code. Something on the
+run page is 508 px wide at that moment (the confirm box, or the partial report and game list that a run in progress
+can show by then). Not reproduced yet: this container can't download the card data the app needs.
+
+### KI-45 · Forge AI · Ghostly Flicker is never cast unless a combo lists it
+Found 2026-12-17 (public storm and blink decks, `data/decks/public/`). The EDHREC average Brago, King Eternal and Roon
+of the Hidden Realm decks drew Ghostly Flicker in 5 of 24 games and never cast it, with and without the blink fixes
+of PRs 50 and 51, even with 3 lands open and Sun Titan, Soulherder and Felidar Guardian on the table. Its script says
+`AI:RemoveDeck:All`, and the patch that casts AI-unplayable cards covers creatures, artifacts and enchantments, not
+instants. The combo loop (KI-42, PR 52) casts it only when the deck's hints list the combo.
+
+### KI-46 · Forge AI · Abdel Adrian still exiles Panharmonicon and Teleportation Circle
+Found 2026-12-17 (EDHREC average Abdel Adrian deck with Far Traveler, 12 four-player games). After PR 51 Abdel no
+longer takes the Background (Far Traveler: 15 exiles before, 0 after) or cards that trigger on others entering (Soul
+Warden: 53 before, 0 after), but he still takes engines of other kinds: Panharmonicon (142 times) and Teleportation
+Circle (145), which then sit in exile until Abdel leaves. Static ETB doublers and end-step blinkers should count as
+engines too.
+
+### KI-47 · Forge AI · an optional blink loop never stops (Abdel Adrian + Restoration Angel)
+Found 2026-12-17 (same deck). With Abdel Adrian, Restoration Angel and Flickerwisp on the table, an end-step blink
+starts a loop: Restoration Angel blinks Abdel, the cards Abdel held come back, Abdel exiles them again and the Angel
+returns to blink him once more. Each "may" is answered yes forever (103 and 152 Abdel triggers in one turn), so 2 of 12
+games ended on the CPU time limit or as a Forge draw (`IntentionalDraw`), both before and after PRs 50 and 51. The AI
+needs to stop a loop once a round gains nothing new (like the combo loop search of KI-42), or Forge's loop rule to end
+it sooner.
+
+### KI-48 · Forge AI · a big storm turn can run past the game time limit
+Found 2026-12-17 (EDHREC average Ral, Monsoon Mage deck, 12 four-player games, after PR 55). One game timed out in
+round 9 in the middle of a storm turn: Storm-Kiln Artist made 92 Treasures and Solve the Equation was cast 48 times
+(copied with Reiterate) while Birgi and Ral, Crackling Wit triggered on each spell, without the turn ever reaching a
+kill. The AI has no idea when a mana loop is "enough" and should switch to the win (Grapeshot, Brain Freeze).
+
+### KI-49 · Forge AI · Ral, Leyline Prodigy uses -2 at once and rarely lives
+Found 2026-12-17 (same Ral deck, after PR 55). Ral now always flips with 5 or 6 loyalty (11 of 11 flips; before PR 55,
+15 of 20 flips entered with 3 or 4), but 5 times out of 11 the AI used -2 right away and Ral left the battlefield in
+the same round; 10 of 11 Prodigies died. The +1 was used 4 times. A planeswalker the deck depends on should be
+kept above 3 loyalty when opponents have attackers.
+
 ## Fixed
+
+### KI-F39 · Sim · replay test failed now and then: test card ids came from hash()
+Found 2026-12-17 on PR 57's CI, fixed in the same PR. The play log and replay tests gave each card the id
+`hash(name) % 1000`, and Python changes string hashes on every run, so about one run in a thousand two cards
+shared an id and `test_stolen_cards_sit_under_their_controller` lost Authority of the Consuls
+(`PYTHONHASHSEED=729` reproduces it). The ids are now `zlib.crc32` of the name, the same on every run.
+
+### KI-F38 · Forge AI · never used Niko, Light of Hope's {2},{T} ability
+Found and fixed 2026-12-17 (Forge patch 0036, PR 57). The card script was complete, but `ChangeZoneAi` only read the first
+step after the exile to tell a blink from removal. Niko's next step makes the Shards copies (a Clone), and the
+return comes after that, so the exile was read as removal; with only the AI's own creatures as legal targets, it
+was never used. Now an exile counts as a blink when any later step sets up a delayed trigger that returns the card
+from exile to the battlefield, and the AI blinks its own ETB creatures with it after combat. `BlinkTest`: Niko blinks
+Mulldrifter (draws two) and leaves Grizzly Bears alone.
+
+### KI-F37 · Forge AI · a Ral storm deck flipped its commander too early and never cast five of its cards
+Found and fixed 2026-12-17 (John's Ral, Monsoon Mage storm deck: 4 wins in 20 four-player games against the elves,
+dragons and wizards samples). Following every play turned up: (1) whenever Ral won a coin flip the AI turned him into
+Ral, Leyline Prodigy (Forge's AI says yes to every optional exile), mostly after the first spell of the turn, so he
+entered with 3 loyalty: 45 flips, 38 deaths, Ral cast 80 times, and the +1 was never used (Effect's AI has no logic
+for a lasting cost reduction). A creature that may come back transformed into a planeswalker now waits until it
+would enter with 5 loyalty (`ChangeZoneAi.transformsIntoWeakPlaneswalker`), and a planeswalker's plus ability whose
+effect Forge can't judge is used in the first main phase (`EffectAi.isPlusLoyalty`). (2) "You may discard a card or
+sacrifice something; if you do, draw two" spells were never cast: Witch's Mark (0 of 8 games, 20 castable turns
+held), Vision of Love (0 of 10) and Highway Robbery (0 of 6; plotted 5 times and never cast from exile). They are
+now cast with a spare card to discard, an artifact token to sacrifice, or eight lands, in that order
+(`CardLogic.payToDrawChoice`, also used by Generic Choice with no AI logic). (3) Finale of Promise (0 of 5, 15
+castable turns held) now casts the best instant and sorcery from the graveyard, X as small as they allow. (4)
+Mizzix's Mastery (`AI:RemoveDeck:All`, 0 of 6) copies a graveyard spell of mana value 3 or more, or overloaded with
+4 or more to cast again. Patch `forge/patches/0035-storm-deck-plays.patch`, tests `StormDeckTest`. Replaying the
+same 20 games: Ral flipped 24 times (with 5 to 25 loyalty), died as a planeswalker 16 times and was cast 55 times;
+the +1 was used 16 times and the -8 4 times; the five cards were cast or copied 40 times; turns ending with 5 or more lands
+untapped fell from 28 to 15, and turns with 6 or more spells cast or copied rose from 14 to 26. The deck won 5 of 20 (4 before).
+
+### KI-F36 · CI · engine check failed when Maven Central dropped a download
+Found 2026-12-17 on the `main` push after PRs 49 to 53, fixed the same day (this PR). New Forge patches change the
+cache key, so the engine job rebuilt Forge from an empty Maven cache, and one request to Maven Central failed
+("Failed to read artifact descriptor for org.apache.maven.wagon:wagon-ftp:jar:3.5.3"); the same file downloads
+fine a minute later. `scripts/build-forge.sh` now asks Maven to retry each request and retries the whole Forge
+build up to three times, keeping what was already downloaded.
 
 ### KI-F35 · Forge AI · a listed combo was put together but its loop wasn't run
 Found 2026-12-17 while adding combos to the deck hints (Forge patch 0033), fixed the same day (patch 0034, PR 52).
