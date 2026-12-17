@@ -365,15 +365,15 @@ Ghostly Flicker + Peregrine Drake now goes round (Flicker cast 10+ times, the op
 `ComboLoopTest.archaeomancerAndGhostlyFlickerMillOut`). Still open: the loop is only run when the deck lists it,
 and instant-speed steps in an opponent's turn are not tried.
 
-### KI-43 · Forge AI · never uses Niko, Light of Hope's {2},{T} ability
-Found 2026-12-17, Phase 5. The card script is complete (the Shard ETB and the {2},{T} exile, copy and
-return at the next end step all match the Oracle text, unchanged on Forge master), but `ChangeZoneAi`
-never activates it. Its sub-ability is a Clone, so it isn't treated as a blink, and without
-`AITgtOwnCards` the target list is cut to opponents' creatures, while the ability can only target the
-AI's own nonlegendary creatures: the list is always empty. The Shard tokens' own "{2}, sacrifice: scry 1,
-draw" works. Found by reading the code, not yet seen in a game log.
-
 ## Fixed
+
+### KI-F36 · Forge AI · never used Niko, Light of Hope's {2},{T} ability
+Found and fixed 2026-12-17 (Forge patch 0035). The card script was complete, but `ChangeZoneAi` only read the first
+step after the exile to tell a blink from removal. Niko's next step makes the Shards copies (a Clone), and the
+return comes after that, so the exile was read as removal; with only the AI's own creatures as legal targets, it
+was never used. Now an exile counts as a blink when any later step sets up a delayed trigger that returns the card
+from exile to the battlefield, and the AI blinks its own ETB creatures with it after combat. `BlinkTest`: Niko blinks
+Mulldrifter (draws two) and leaves Grizzly Bears alone.
 
 ### KI-F35 · Forge AI · a listed combo was put together but its loop wasn't run
 Found 2026-12-17 while adding combos to the deck hints (Forge patch 0033), fixed the same day (patch 0034, PR 52).
