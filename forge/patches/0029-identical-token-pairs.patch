@@ -1,0 +1,96 @@
+From 07f341d77d15239f944edc008e5c7da3de2e7933 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Thu, 17 Dec 2026 00:02:53 +0000
+Subject: [PATCH] mtg-sim: identical tokens answer each block question once
+
+---
+ .../main/java/forge/ai/AiBlockController.java | 51 +++++++++++++++++--
+ 1 file changed, 48 insertions(+), 3 deletions(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiBlockController.java b/forge-ai/src/main/java/forge/ai/AiBlockController.java
+index 8388e715..1a3de7bb 100644
+--- a/forge-ai/src/main/java/forge/ai/AiBlockController.java
++++ b/forge-ai/src/main/java/forge/ai/AiBlockController.java
+@@ -80,13 +80,56 @@ public class AiBlockController {
+         ai = p;
+     }
+ 
++    /**
++     * mtg-sim: past this many blockers, getPossibleBlockers, getSafeBlockers and getKillingBlockers ask each question
++     * once per group of identical tokens (pairKey) instead of once per token. Each list is built for one attacker
++     * with the combat unchanged, so identical tokens get the same answer. Smaller boards ask for every blocker.
++     */
++    static final int PAIR_GROUP_MIN = 16;
++    /** mtg-sim: questions pairAnswer actually asked, for tests. */
++    public static final java.util.concurrent.atomic.AtomicLong PAIR_QUESTIONS = new java.util.concurrent.atomic.AtomicLong();
++
++    private static boolean pairAnswer(java.util.Map<Object, Boolean> same, Card blocker, Combat combat,
++            java.util.function.BooleanSupplier question) {
++        final Object key = same == null ? null : pairKey(blocker, combat);
++        if (key == null) {
++            PAIR_QUESTIONS.incrementAndGet();
++            return question.getAsBoolean();
++        }
++        return same.computeIfAbsent(key, k -> {
++            PAIR_QUESTIONS.incrementAndGet();
++            return question.getAsBoolean();
++        });
++    }
++
++    /**
++     * mtg-sim: what makes two tokens the same blocker: name, controller, tapped and summoning sick, power, toughness,
++     * damage, counters, keywords, types and colours, and whether each is already attacking or blocking. Null (ask for
++     * this card alone) for a card that isn't a token, has anything attached, or is face down or phased out.
++     */
++    static Object pairKey(Card c, Combat combat) {
++        if (!c.isToken() || c.hasCardAttachments() || c.isFaceDown() || c.isPhasedOut()) {
++            return null;
++        }
++        final List<String> keywords = new ArrayList<>();
++        for (forge.game.keyword.KeywordInterface k : c.getKeywords()) {
++            keywords.add(k.getOriginal());
++        }
++        java.util.Collections.sort(keywords);
++        return java.util.Arrays.asList(c.getName(), c.getController(), c.isTapped(), c.isSick(), c.getNetPower(),
++                c.getNetToughness(), c.getDamage(), com.google.common.collect.ImmutableMultiset.copyOf(c.getCounters()),
++                keywords, c.getType().toString(), c.getColor().getColor(),
++                combat != null && combat.isAttacking(c), combat != null && combat.isBlocking(c));
++    }
++
+     // finds the creatures able to block the attacker
+     private static List<Card> getPossibleBlockers(final Combat combat, final Card attacker, final List<Card> blockersLeft, final boolean solo) {
+         final List<Card> blockers = new ArrayList<>();
++        final java.util.Map<Object, Boolean> same = blockersLeft.size() > PAIR_GROUP_MIN ? new java.util.HashMap<>() : null;
+ 
+         for (final Card blocker : blockersLeft) {
+             // if the blocker can block a creature with lure it can't block a creature without
+-            if (CombatUtil.canBlock(attacker, blocker, combat)) {
++            if (pairAnswer(same, blocker, combat, () -> CombatUtil.canBlock(attacker, blocker, combat))) {
+                 boolean cantBlockAlone = blocker.hasKeyword("CARDNAME can't attack or block alone.") || blocker.hasKeyword("CARDNAME can't block alone.");
+                 if (solo && cantBlockAlone) {
+                     continue;
+@@ -104,8 +147,9 @@ public class AiBlockController {
+ 
+         // Usually don't check attacker static abilities at this point since the attackers have already attacked and, thus,
+         // their P/T modifiers are active and are counted as a part of getNetPower/getNetToughness unless we're simulating an outcome outside of real combat
++        final java.util.Map<Object, Boolean> same = blockersLeft.size() > PAIR_GROUP_MIN ? new java.util.HashMap<>() : null;
+         for (final Card b : blockersLeft) {
+-            if (!ComputerUtilCombat.canDestroyBlocker(ai, b, attacker, combat, false, attacker.getGame().getPhaseHandler().inCombat())) {
++            if (!pairAnswer(same, b, combat, () -> ComputerUtilCombat.canDestroyBlocker(ai, b, attacker, combat, false, attacker.getGame().getPhaseHandler().inCombat()))) {
+                 blockers.add(b);
+             }
+         }
+@@ -118,8 +162,9 @@ public class AiBlockController {
+ 
+         // Usually don't check attacker static abilities at this point since the attackers have already attacked and, thus,
+         // their P/T modifiers are active and are counted as a part of getNetPower/getNetToughness unless we're simulating an outcome outside of real combat
++        final java.util.Map<Object, Boolean> same = blockersLeft.size() > PAIR_GROUP_MIN ? new java.util.HashMap<>() : null;
+         for (final Card b : blockersLeft) {
+-            if (ComputerUtilCombat.canDestroyAttacker(ai, attacker, b, combat, false, attacker.getGame().getPhaseHandler().inCombat())) {
++            if (pairAnswer(same, b, combat, () -> ComputerUtilCombat.canDestroyAttacker(ai, attacker, b, combat, false, attacker.getGame().getPhaseHandler().inCombat()))) {
+                 blockers.add(b);
+             }
+         }
+-- 
+2.43.0
+

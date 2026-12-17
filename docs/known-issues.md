@@ -266,7 +266,9 @@ them again. Patch 0026 decides attacks on wide boards in one group of creatures 
 player getting tokens at 300 permanents (rule `token_cap`) and applies static abilities once per batch of triggers
 (forge-notes). The same 16 games of the pod with both: 0 draws (was 4), 144 s a game. Still open:
 `GameActionUtil.getAlternativeCosts` runs `checkStaticAbilities` twice for each card in hand on such boards, and every
-crack-back prediction on a 200-permanent board takes seconds.
+crack-back prediction on a 200-permanent board takes seconds. Patch 0029 (2026-12-17) asks each block question once per group of
+identical tokens; still open: `makeTradeBlocks` and `makeChumpBlocks` call `lifeInDanger` after each block they try,
+about 40% of the slowest game.
 
 ### KI-35 · Forge AI · storm decks are played as unrelated spells
 Found 2026-12-16 (John: storm decks win less than the rest). In a 9-deck 1v1 round robin the Codie storm
