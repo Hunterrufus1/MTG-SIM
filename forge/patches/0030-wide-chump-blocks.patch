@@ -1,0 +1,130 @@
+From b8d96b57eb2a241c864a766198cc47457a02ce43 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Thu, 17 Dec 2026 01:05:36 +0000
+Subject: [PATCH] mtg-sim: chump blocks on wide boards check the danger once
+ per group of blocks
+
+---
+ .../main/java/forge/ai/AiBlockController.java | 99 +++++++++++++++++++
+ 1 file changed, 99 insertions(+)
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiBlockController.java b/forge-ai/src/main/java/forge/ai/AiBlockController.java
+index 1a3de7bb..d120be86 100644
+--- a/forge-ai/src/main/java/forge/ai/AiBlockController.java
++++ b/forge-ai/src/main/java/forge/ai/AiBlockController.java
+@@ -723,6 +723,10 @@ public class AiBlockController {
+     // re-evaluate it when a blocker was assigned since the last check - skipping
+     // an attacker leaves the combat unchanged and the previous result still holds
+     private void makeChumpBlocks(final Combat combat, List<Card> attackers, boolean recheckDanger) {
++        if (attackers.size() > WIDE_CHUMP_MIN) {
++            makeWideChumpBlocks(combat, attackers, recheckDanger);
++            return;
++        }
+         AITimeoutTracker.check();
+         if (recheckDanger && !ComputerUtilCombat.lifeInDanger(ai, combat)) {
+             lifeInDanger = false;
+@@ -779,6 +783,101 @@ public class AiBlockController {
+         makeChumpBlocks(combat, attackers, !chumpBlockers.isEmpty());
+     }
+ 
++    /**
++     * mtg-sim: past this many attackers, chump blocks check the AI's danger once per few blocks instead of after
++     * every one (makeWideChumpBlocks). Each check predicts all of combat's damage, which on a board of 100 tokens takes
++     * a second or more.
++     */
++    static final int WIDE_CHUMP_MIN = 16;
++    /** mtg-sim: lifeInDanger checks makeWideChumpBlocks made, for tests. */
++    public static final java.util.concurrent.atomic.AtomicLong CHUMP_DANGER_CHECKS = new java.util.concurrent.atomic.AtomicLong();
++
++    private boolean chumpDanger(final Combat combat) {
++        CHUMP_DANGER_CHECKS.incrementAndGet();
++        return ComputerUtilCombat.lifeInDanger(ai, combat);
++    }
++
++    /**
++     * mtg-sim: makeChumpBlocks for many attackers. The same blocks in the same order, but the danger check runs once
++     * per group of ceil(n / 16) blocks; when a check finds the AI safe, the group's blocks are taken back one at a
++     * time, latest first, while it stays safe, so the AI stops at the same block it would have stopped at checking
++     * after each (more chump blocks only ever lower the danger). About 32 checks for 100 attackers instead of 100.
++     */
++    private void makeWideChumpBlocks(final Combat combat, List<Card> attackers, boolean recheckDanger) {
++        AITimeoutTracker.check();
++        if (recheckDanger && !chumpDanger(combat)) {
++            lifeInDanger = false;
++            return;
++        }
++        final int step = Math.max(1, (attackers.size() + WIDE_CHUMP_MIN - 1) / WIDE_CHUMP_MIN);
++        final List<Card[]> pending = new ArrayList<>(); // {attacker, blocker} since the last check
++        final List<Integer> pendingIndex = new ArrayList<>(); // each attacker's place in attackersLeft
++        while (!attackers.isEmpty()) {
++            AITimeoutTracker.check();
++            Card attacker = attackers.get(0);
++            if (CombatUtil.getMinNumBlockersForAttacker(attacker, combat.getDefenderPlayerByAttacker(attacker)) > 1
++                    || StaticAbilityAssignCombatDamageAsUnblocked.assignCombatDamageAsUnblocked(attacker)
++                    || ComputerUtilCombat.attackerHasThreateningAfflict(attacker, ai)) {
++                attackers.remove(0);
++                continue;
++            }
++            final Card first = attacker;
++            List<Card> chumpBlockers = getPossibleBlockers(combat, attacker, blockersLeft, true);
++            if (attacker.hasKeyword(Keyword.TRAMPLE)) {
++                chumpBlockers.removeIf(c -> ComputerUtilCombat.shieldDamage(first, c) == 0);
++            }
++            if (!chumpBlockers.isEmpty()) {
++                final Card blocker = ComputerUtilCard.getWorstCreatureAI(chumpBlockers);
++                if (attacker.hasKeyword(Keyword.TRAMPLE)) {
++                    final int damageAbsorbed = blocker.getLethalDamage();
++                    if (attacker.getNetCombatDamage() > damageAbsorbed) {
++                        for (Card other : attackers) {
++                            if (other.equals(attacker)) {
++                                continue;
++                            }
++                            if (other.getNetCombatDamage() >= damageAbsorbed
++                                    && !other.hasKeyword(Keyword.TRAMPLE)
++                                    && !StaticAbilityAssignCombatDamageAsUnblocked.assignCombatDamageAsUnblocked(other)
++                                    && !ComputerUtilCombat.attackerHasThreateningAfflict(other, ai)
++                                    && CombatUtil.canBlock(other, blocker, combat)) {
++                                attacker = other;
++                                break;
++                            }
++                        }
++                    }
++                }
++                combat.addBlocker(attacker, blocker);
++                pendingIndex.add(attackersLeft.indexOf(attacker));
++                attackersLeft.remove(attacker);
++                blockedButUnkilled.add(attacker);
++                pending.add(new Card[] {attacker, blocker});
++            }
++            attackers.remove(attacker);
++            if (!pending.isEmpty() && (pending.size() >= step || attackers.isEmpty())) {
++                if (!chumpDanger(combat)) {
++                    // safe: take back the latest blocks while the AI stays safe without them
++                    for (int i = pending.size() - 1; i > 0; i--) {
++                        final Card[] b = pending.get(i);
++                        combat.removeBlockAssignment(b[0], b[1]);
++                        if (chumpDanger(combat)) {
++                            combat.addBlocker(b[0], b[1]);
++                            break;
++                        }
++                        blockedButUnkilled.remove(blockedButUnkilled.size() - 1);
++                        final int at = pendingIndex.get(i);
++                        if (at >= 0) {
++                            attackersLeft.add(at, b[0]);
++                        }
++                    }
++                    lifeInDanger = false;
++                    return;
++                }
++                pending.clear();
++                pendingIndex.clear();
++            }
++        }
++    }
++
+     // Block creatures with "can't be blocked except by two or more creatures"
+     private void makeMultiChumpBlocks(final Combat combat) {
+         AITimeoutTracker.check();
+-- 
+2.43.0
+
