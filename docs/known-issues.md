@@ -346,6 +346,14 @@ the page, the version and a short stack, plus Try again, Reload and Copy details
 version can't ask for scripts an update removed (a page whose code fails to load reloads once by itself).
 Next: get the copied details from the tester on the next build and fix the cause.
 
+### KI-42 · Forge AI · doesn't run a blink combo loop (Abdel Adrian + Phyrexian Altar, Archaeomancer + blink spells)
+Found 2026-12-17 (John's Abdel Adrian blink deck). The deck wins by looping: Abdel exiles the board for Soldier
+tokens, Phyrexian Altar sacrifices tokens for mana and then Abdel himself, everything comes back (Peregrine Drake
+untaps lands, Archaeomancer returns a blink spell, Altar of the Brood mills each opponent), and Abdel is recast or
+blinked again until the opponents are milled out or Thassa's Oracle wins. Forge's AI plays each card on its own
+merits and has no plan for a loop: in 40 games it never activated Phyrexian Altar, and it blinked Abdel more than
+twice in a turn only 4 times. Needs a combo planner for repeatable loops (like `AlurenPlan`), not per-card fixes.
+
 ### KI-43 · Forge AI · a listed combo is put together but its loop isn't run
 Found 2026-12-17 while adding combos to the deck hints (Forge patch 0032). The AI now puts a combo the deck's
 owner lists together (casts the last card once the others are in play or in hand), but without look-ahead it then
@@ -357,6 +365,23 @@ a loop step for listed combos (activate the pieces' abilities in turn while each
 report stat for combos assembled.
 
 ## Fixed
+
+### KI-F34 · Forge AI · Abdel Adrian exiled the deck's commander and engines; Peregrine Drake was never cast; Archaeomancer ignored the plan
+Found and fixed 2026-12-17 (John's Abdel Adrian blink deck, "Ouch That Hertz": 0 wins in 20 four-player games
+against the sample decks). Following every play turned up four misplays. (1) Abdel's "exile any number of other
+nonland permanents until Abdel leaves" took everything Forge's bounce filter allowed, including the Candlekeep Sage
+Background (25 times in 20 games; as a commander in exile it then went to the command zone and had to be recast),
+Phyrexian Altar (16) and Altar of the Brood (4), which then missed every permanent coming back. Such an exile now
+leaves out commanders, "Don't blink" cards, cards that trigger on other permanents entering, and sacrifice outlets
+(`ChangeZoneAi.prefilterOwnListForExileUntilHostLeaves`). (2) Peregrine Drake was never cast (6 opening hands, 0
+casts): `UntapAi` judged "untap up to five lands" before the cast, saw nothing tapped and said no, and
+`checkETBEffects` then refused the spell (as KI-F18 did for Jyoti). "Untap up to N" triggers now always say yes.
+(3) Archaeomancer took back the most expensive spell (Austere Command, Force of Negation); it now prefers the deck's
+own cards with the highest play priority, so a Blink-theme deck takes back its blink spells. Patch
+`forge/patches/0032-blink-deck-plays.patch`; tests `BlinkTest.exileUntilLeavesKeepsTheEngineOnTheBattlefield`,
+`untapLandsTriggerDoesNotStopTheCast`, `blinkThemeTakesBackTheBlinkSpell`. Replaying the same 20 games with the
+Blink theme: 2 wins, Altar of the Brood milled 374 cards instead of 33, the Drake was cast 7 times. (4) The loop
+itself is still missing: KI-42.
 
 ### KI-F33 · Forge AI · a blink deck couldn't keep its blink spells off a card
 Found and fixed 2026-12-17 (reported by John: still having problems with blink decks). The "Blink this"

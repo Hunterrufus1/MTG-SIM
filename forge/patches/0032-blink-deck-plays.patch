@@ -1,0 +1,136 @@
+From 26a8c3a79e55c0c7f6fab7a1fc5b16855a58dcc5 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Thu, 17 Dec 2026 03:35:52 +0000
+Subject: [PATCH] mtg-sim: blink decks - exile-until-leaves keeps commanders
+ and engines, untap-lands ETBs don't stop a cast, recursion follows the deck's
+ themes
+
+---
+ .../java/forge/ai/ability/ChangeZoneAi.java   | 72 +++++++++++++++++--
+ .../main/java/forge/ai/ability/UntapAi.java   |  6 ++
+ 2 files changed, 74 insertions(+), 4 deletions(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java b/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
+index 3efeec36..69174b78 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
+@@ -1347,8 +1347,10 @@ public class ChangeZoneAi extends SpellAbilityAi {
+                                }
+                             }
+                         } else {
+-                            // Get the best card in there.
+-                            choice = ComputerUtilCard.getBestAI(nonLands);
++                            // Get the best card in there: of the deck's own cards, those its plan casts first
++                            // (AIPriorityModifier: its owner's themes and "cast early" tags), so Archaeomancer in a
++                            // blink deck takes back the blink spell rather than the most expensive card
++                            choice = ComputerUtilCard.getBestAI(preferPrioritised(ai, nonLands));
+                         }
+                     }
+                     if (choice == null) {
+@@ -1560,8 +1562,10 @@ public class ChangeZoneAi extends SpellAbilityAi {
+                                }
+                             }
+                         } else {
+-                            // Get the best card in there.
+-                            choice = ComputerUtilCard.getBestAI(nonLands);
++                            // Get the best card in there: of the deck's own cards, those its plan casts first
++                            // (AIPriorityModifier: its owner's themes and "cast early" tags), so Archaeomancer in a
++                            // blink deck takes back the blink spell rather than the most expensive card
++                            choice = ComputerUtilCard.getBestAI(preferPrioritised(ai, nonLands));
+                         }
+                     }
+                     if (choice == null) {
+@@ -1772,6 +1776,9 @@ public class ChangeZoneAi extends SpellAbilityAi {
+                 if (!sa.hasParam("Mandatory") && origin.contains(ZoneType.Battlefield) && sa.hasParam("ChangeNum")) {
+                     // exclude tokens, they won't come back, and enchanted stuff, since auras will go away
+                     fetchList = prefilterOwnListForBounceAnyNum(fetchList, decider);
++                    if (sa.hasParam("Duration") && sa.getParam("Duration").startsWith("UntilHostLeavesPlay")) {
++                        fetchList = prefilterOwnListForExileUntilHostLeaves(fetchList, decider);
++                    }
+                     if (fetchList.isEmpty()) {
+                         return null;
+                     }
+@@ -1856,6 +1863,63 @@ public class ChangeZoneAi extends SpellAbilityAi {
+         return c;
+     }
+ 
++    /**
++     * Own permanents to keep out of an "exile any number until this leaves" (Abdel Adrian, Gorion's Ward): a commander
++     * (a Background's granted triggers stop while it's gone), a card the deck marks DontBlink, a card that triggers on
++     * other permanents entering (Altar of the Brood: it would miss everything coming back), and a sacrifice outlet
++     * (Phyrexian Altar: the tokens the exile makes are for it).
++     */
++    /** The AI's own cards with the highest AIPriorityModifier, when any has one above 0; otherwise the whole list. */
++    static List<Card> preferPrioritised(final Player ai, final List<Card> list) {
++        int best = 0;
++        for (Card c : list) {
++            if (c.getOwner().equals(ai)) {
++                best = Math.max(best, priorityModifier(c));
++            }
++        }
++        if (best <= 0) {
++            return list;
++        }
++        final int top = best;
++        return CardLists.filter(list, c -> c.getOwner().equals(ai) && priorityModifier(c) == top);
++    }
++
++    private static int priorityModifier(final Card c) {
++        if (!c.hasSVar("AIPriorityModifier")) {
++            return 0;
++        }
++        try {
++            return Integer.parseInt(c.getSVar("AIPriorityModifier").trim());
++        } catch (NumberFormatException e) {
++            return 0;
++        }
++    }
++
++    static CardCollection prefilterOwnListForExileUntilHostLeaves(CardCollection fetchList, Player decider) {
++        return CardLists.filter(fetchList, card -> {
++            if (card.isCommander() || isDontBlink(decider, card)) {
++                return false;
++            }
++            for (final Trigger trigger : card.getTriggers()) {
++                if (trigger.getMode() == TriggerType.ChangesZone
++                        && "Battlefield".equals(trigger.getParam("Destination"))
++                        && trigger.hasParam("ValidCard") && !trigger.getParam("ValidCard").startsWith("Card.Self")) {
++                    return false;
++                }
++            }
++            for (final SpellAbility ab : card.getSpellAbilities()) {
++                if (ab.isAbility() && ab.getPayCosts() != null) {
++                    for (final forge.game.cost.CostPart part : ab.getPayCosts().getCostParts()) {
++                        if (part instanceof forge.game.cost.CostSacrifice sac && !sac.payCostFromSource()) {
++                            return false;
++                        }
++                    }
++                }
++            }
++            return true;
++        });
++    }
++
+     private static CardCollection prefilterOwnListForBounceAnyNum(CardCollection fetchList, Player decider) {
+         fetchList = CardLists.filter(fetchList, card -> {
+             if (card.isToken()) {
+diff --git a/forge-ai/src/main/java/forge/ai/ability/UntapAi.java b/forge-ai/src/main/java/forge/ai/ability/UntapAi.java
+index 5e9e6e38..f2816606 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/UntapAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/UntapAi.java
+@@ -129,6 +129,12 @@ public class UntapAi extends SpellAbilityAi {
+             if ("Never".equals(sa.getParam("AILogic"))) {
+                 return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+             }
++            if (sa.hasParam("UntapType")) {
++                // "untap up to N lands" (Peregrine Drake, Great Whale): the AI picks its own tapped permanents when it
++                // resolves, so it never hurts. Judged before the creature is cast, nothing is tapped yet, and saying
++                // no here kept the creature in hand for good (AiController.checkETBEffects).
++                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
++            }
+ 
+             final List<Card> pDefined = AbilityUtils.getDefinedCards(sa.getHostCard(), sa.getParam("Defined"), sa);
+             if (pDefined.isEmpty() || (pDefined.get(0).isTapped() && pDefined.get(0).getController() == ai)) {
+-- 
+2.43.0
+
