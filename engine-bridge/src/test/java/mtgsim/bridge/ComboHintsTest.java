@@ -62,4 +62,26 @@ class ComboHintsTest {
         ObjectNode r = BlinkTest.play(1, combo("Grizzly Bears", "Pacifism", "Glorious Anthem"), STATE);
         assertFalse(BlinkTest.cast("Pacifism"), r.toString());
     }
+
+    /** A combo of four cards: three already in play, the fourth in hand. */
+    static final String[] FOUR = {"activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=40",
+        "p0battlefield=Grizzly Bears;Glorious Anthem;Llanowar Elves;Plains;Plains;Plains", "p0hand=Pacifism",
+        "p0library=Plains;Plains;Plains;Plains;Plains;Plains", "p1battlefield=Forest",
+        "p1library=Forest;Forest;Forest;Forest;Forest;Forest"};
+
+    @Test
+    void aComboOfFourCardsIsPutTogether() throws Exception {
+        assumeTrue(ready, "MTGSIM_FORGE_ASSETS not set");
+        ObjectNode r = BlinkTest.play(1, combo("Grizzly Bears", "Glorious Anthem", "Llanowar Elves", "Pacifism"), FOUR);
+        assertTrue(BlinkTest.cast("Pacifism"), "the AI did not put the four card combo together: " + r);
+    }
+
+    @Test
+    void aComboOfFiveCardsWithOneMissingIsNotStarted() throws Exception {
+        assumeTrue(ready, "MTGSIM_FORGE_ASSETS not set");
+        // the fifth card is nowhere in reach
+        ObjectNode r = BlinkTest.play(1,
+                combo("Grizzly Bears", "Glorious Anthem", "Llanowar Elves", "Pacifism", "Serra Angel"), FOUR);
+        assertFalse(BlinkTest.cast("Pacifism"), r.toString());
+    }
 }

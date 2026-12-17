@@ -1,0 +1,75 @@
+// Abdel Adrian, Gorion's Ward (Far Traveler as Background) (EDHREC average deck, 2026-12-17)
+Commander
+1 Abdel Adrian, Gorion's Ward
+1 Far Traveler
+
+Deck
+1 Captain of the Watch
+1 Charming Prince
+1 Circuit Mender
+1 Dauntless Scrapbot
+1 Dawnbringer Cleric
+1 Distinguished Conjurer
+1 Eldrazi Displacer
+1 Felidar Guardian
+1 Fiend Hunter
+1 Flickering Hound
+1 Flickerwisp
+1 Glorious Protector
+1 Helpful Hunter
+1 Inspiring Overseer
+1 Karmic Guide
+1 Knight of the White Orchid
+1 Kor Cartographer
+1 Loran of the Third Path
+1 Mentor of the Meek
+1 Priest of Ancient Lore
+1 Restoration Angel
+1 Rumor Gatherer
+1 Skyclave Apparition
+1 Solemn Simulacrum
+1 Soul Warden
+1 Spirited Companion
+1 Sun Titan
+1 Wall of Omens
+1 Werefox Bodyguard
+1 Acrobatic Maneuver
+1 Cloudshift
+1 Eerie Interlude
+1 Ephemerate
+1 Flicker of Fate
+1 Generous Gift
+1 Justiciar's Portal
+1 Path to Exile
+1 Slip On the Ring
+1 Swords to Plowshares
+1 Against All Odds
+1 Another Round
+1 Austere Command
+1 Hour of Reckoning
+1 Sevinne's Reclamation
+1 Arcane Signet
+1 Conjurer's Closet
+1 Mind Stone
+1 Oketra's Monument
+1 Panharmonicon
+1 Pearl Medallion
+1 Prized Statue
+1 Skullclamp
+1 Sol Ring
+1 Thought Vessel
+1 Wayfarer's Bauble
+1 Airbender Ascension
+1 Intangible Virtue
+1 Journey to Nowhere
+1 Oblivion Ring
+1 Teleportation Circle
+1 Touch the Spirit Realm
+1 Elspeth, Sun's Champion
+1 Castle Ardenvale
+1 Emeria, the Sky Ruin
+1 Myriad Landscape
+30 Plains
+1 Reliquary Tower
+1 Rogue's Passage
+1 Windbrisk Heights

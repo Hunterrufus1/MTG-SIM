@@ -40,6 +40,11 @@ class BlinkTest {
                 && e.path("source").path("card").asText().equals(card));
     }
 
+    static boolean activated(String card) {
+        return lastEvents.stream().anyMatch(e -> e.path("type").asText().equals("ability_activated")
+                && e.path("source").path("card").asText().equals(card));
+    }
+
     /** The targets of the last ability the card's trigger or activation used, as the log writes them. */
     static String target(String card) {
         String out = "";
@@ -194,5 +199,30 @@ class BlinkTest {
                 "p0library=Island;Island;Island;Island;Island;Island", "p1battlefield=Forest",
                 "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
         assertTrue(zone(r, 0, "battlefield").contains("Peregrine Drake"), r.toString());
+    }
+    static ObjectNode niko(String creature) throws Exception {
+        return play(0, null, "activeplayer=p0", "activephase=MAIN2", "p0life=40", "p1life=40",
+                "p0battlefield=Niko, Light of Hope;" + creature + ";Plains;Plains;Island",
+                "p0library=Island;Island;Island;Island;Island;Island", "p1battlefield=Forest",
+                "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+    }
+
+    @Test
+    void nikoBlinksACreatureWithAnEtb() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Niko's {2},{T} exiles our creature until the next end step (the Shards copy it meanwhile). Its next step is
+        // a Clone, not the return, so Forge read it as exiling our own creature and never used it.
+        ObjectNode r = niko("Mulldrifter");
+        assertTrue(activated("Niko, Light of Hope"), "Niko was not used: " + r);
+        assertTrue(zone(r, 0, "battlefield").contains("Mulldrifter"), r.toString());
+        assertEquals(4, zone(r, 0, "library").size(), "Mulldrifter's return should draw two: " + r);
+    }
+
+    @Test
+    void nikoLeavesAVanillaCreatureAlone() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        ObjectNode r = niko("Grizzly Bears");
+        assertTrue(!activated("Niko, Light of Hope"), "Niko blinked a creature with no ETB: " + r);
+        assertTrue(zone(r, 0, "battlefield").contains("Grizzly Bears"), r.toString());
     }
 }

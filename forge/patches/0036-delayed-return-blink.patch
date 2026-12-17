@@ -1,0 +1,54 @@
+From c67ab23b5e36bd590256f9294849741029874a44 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Thu, 17 Dec 2026 20:16:04 +0000
+Subject: [PATCH] mtg-sim: an exile that returns the card at a delayed trigger
+ after another step (Niko, Light of Hope) is a blink
+
+---
+ .../java/forge/ai/ability/ChangeZoneAi.java   | 23 ++++++++++++++++++-
+ 1 file changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java b/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
+index 69174b78..d7bd6fdb 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
+@@ -954,6 +954,26 @@ public class ChangeZoneAi extends SpellAbilityAi {
+         return c.hasSVar("DontBlink") && c.getController().equals(ai);
+     }
+ 
++    /**
++     * True when a later step of the ability sets up a delayed trigger that returns the exiled card to the battlefield,
++     * with another step in between: Niko, Light of Hope exiles, makes the Shards copies (a Clone), then returns it at
++     * the next end step. Forge only looks at the first sub-ability, so such an exile was read as removal of the AI's
++     * own creature and never used.
++     */
++    static boolean returnsFromExileLater(final SpellAbility sa) {
++        for (AbilitySub sub = sa.getSubAbility(); sub != null; sub = sub.getSubAbility()) {
++            if (sub.getApi() != ApiType.DelayedTrigger || !sub.hasParam("Execute")) {
++                continue;
++            }
++            final String exec = sub.getSVar(sub.getParam("Execute"));
++            if (exec != null && exec.contains("ChangeZone") && exec.contains("Origin$ Exile")
++                    && exec.contains("Destination$ Battlefield")) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     private static boolean hasEnabledEtbTrigger(final Player ai, final Card card) {
+         if (!card.hasETBTrigger(false)) {
+             return false;
+@@ -1121,7 +1141,8 @@ public class ChangeZoneAi extends SpellAbilityAi {
+ 
+             // if it's blink or bounce, try to save my about to die stuff
+             final boolean blink = (destination.equals(ZoneType.Exile) && (subApi == ApiType.DelayedTrigger
+-                    || "DelayedBlink".equals(sa.getParam("AILogic")) || (subApi == ApiType.ChangeZone && subAffected.equals("Remembered"))));
++                    || "DelayedBlink".equals(sa.getParam("AILogic")) || (subApi == ApiType.ChangeZone && subAffected.equals("Remembered"))
++                    || returnsFromExileLater(sa)));
+             if ((destination.equals(ZoneType.Hand) || blink) && sa.getMinTargets() <= 1) {
+                 // save my about to die stuff
+                 Card tobounce = canBouncePermanent(ai, sa, list);
+-- 
+2.43.0
+
