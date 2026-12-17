@@ -28,7 +28,9 @@ class DeckHintsTest {
         assertThrows(IllegalArgumentException.class,
                 () -> hints(List.of(), Map.of("Sol Ring", List.of("protect"))).validate());
         hints(List.of("discard", "lifegain"), Map.of("Sol Ring", List.of("cast_early", "key"))).validate();
-        hints(List.of("blink"), Map.of("Mulldrifter", List.of("blink"))).validate();
+        hints(List.of("blink"), Map.of("Mulldrifter", List.of("blink"), "Wood Elves", List.of("no_blink"))).validate();
+        assertThrows(IllegalArgumentException.class,
+                () -> hints(List.of(), Map.of("Mulldrifter", List.of("blink", "no_blink"))).validate());
     }
 
     @Test

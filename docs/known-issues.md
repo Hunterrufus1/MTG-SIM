@@ -348,6 +348,15 @@ Next: get the copied details from the tester on the next build and fix the cause
 
 ## Fixed
 
+### KI-F33 · Forge AI · a blink deck couldn't keep its blink spells off a card
+Found and fixed 2026-12-17 (reported by John: still having problems with blink decks). The "Blink this"
+tag (KI-F27) only said what to blink first; nothing said what never to blink, so Forge still blinked
+cards that lose value by leaving (counters, auras, a token-making engine) whenever it valued them most.
+There is now a **Don't blink** card tag (`DontBlink`, `forge/patches/0031-dont-blink.patch`): the AI's
+blink spells and abilities never pick a tagged card it controls by choice, and a forced blink
+(Flickerwisp's enters trigger) takes one only when nothing else can be targeted. A card can't carry both
+blink tags (`BlinkTest.dontBlinkTagIsLeftAlone`, `blinkWithOnlyDontBlinkTargetsIsNotCast`).
+
 ### KI-F32 · Forge AI · mana abilities sized by the sacrificed permanent never made mana
 Found 2026-12-16 (KI-40). Priest of Yawgmoth, Red Priest of Yawgmoth, Soldevi Adnate, Illuminor Szeras and Slobad add
 mana equal to the sacrificed permanent's mana value, which reads 0 before the cost is paid, so the payment code

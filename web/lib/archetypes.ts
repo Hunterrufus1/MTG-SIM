@@ -53,7 +53,11 @@ export const TAGS: { id: string; label: string; text: string }[] = [
   { id: "keep", label: "Keep", text: "never discarded by choice" },
   { id: "sacrifice_first", label: "Sacrifice first", text: "the first thing to sacrifice" },
   { id: "blink", label: "Blink this", text: "the first thing the deck's blink spells pick" },
+  { id: "no_blink", label: "Don't blink", text: "the deck's blink spells leave it alone" },
 ];
+
+/** Tags a card can't have together. */
+export const OPPOSITE_TAGS: Record<string, string> = { blink: "no_blink", no_blink: "blink" };
 
 export function themeLabel(id: string): string {
   return THEMES.find((t) => t.id === id)?.label ?? id;

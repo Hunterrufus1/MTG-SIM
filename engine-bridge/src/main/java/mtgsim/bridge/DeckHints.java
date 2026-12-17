@@ -21,8 +21,8 @@ import forge.game.player.Player;
  * look-ahead off too: a card that fits a theme or is tagged "cast early" is tried earlier ({@code AIPriorityModifier},
  * {@code PlayMain1}), a "key card" is valued higher ({@code AIEvaluationModifier}) and never discarded by choice, a
  * "keep" card is not discarded by choice ({@code DoNotDiscardIfAble}), "sacrifice first" marks fodder
- * ({@code SacMe}), and "blink" is what the deck's blink spells pick first ({@code BlinkMe}, read by
- * forge/patches/0013). Themes Forge's commander plan knows are also handed to it (FLAT_MC_COMMANDER_STRATEGIES), which
+ * ({@code SacMe}), "blink" is what the deck's blink spells pick first ({@code BlinkMe}, read by
+ * forge/patches/0013), and "don't blink" is never blinked by choice ({@code DontBlink}, patch 0031). Themes Forge's commander plan knows are also handed to it (FLAT_MC_COMMANDER_STRATEGIES), which
  * the look-ahead scores boards by.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -32,7 +32,7 @@ public final class DeckHints {
     public Map<String, List<String>> cards = new LinkedHashMap<>();
 
     public static final int MAX_THEMES = 2;
-    public static final List<String> TAGS = List.of("cast_early", "key", "keep", "sacrifice_first", "blink");
+    public static final List<String> TAGS = List.of("cast_early", "key", "keep", "sacrifice_first", "blink", "no_blink");
 
     /** An enters trigger in rules text: "when this creature enters", "whenever another creature you control enters". */
     static final java.util.regex.Pattern ENTERS_TRIGGER = java.util.regex.Pattern.compile("\\bwhen(ever)? [^.]*?\\benters\\b");
@@ -100,6 +100,9 @@ public final class DeckHints {
                 if (!TAGS.contains(tag)) {
                     throw new IllegalArgumentException("unknown tag " + tag + " on " + e.getKey() + "; use one of " + TAGS);
                 }
+            }
+            if (e.getValue().contains("blink") && e.getValue().contains("no_blink")) {
+                throw new IllegalArgumentException(e.getKey() + " can't be tagged both blink and no_blink");
             }
         }
     }
@@ -200,6 +203,9 @@ public final class DeckHints {
         }
         if (tags.contains("blink")) {
             c.setSVar("BlinkMe", "TRUE");
+        }
+        if (tags.contains("no_blink")) {
+            c.setSVar("DontBlink", "TRUE");
         }
     }
 

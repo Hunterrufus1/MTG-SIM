@@ -1,0 +1,76 @@
+From 0b29fb93057b2aea367c30da0bcf9f5aaf1d53c4 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Thu, 17 Dec 2026 02:50:04 +0000
+Subject: [PATCH] mtg-sim: blink spells leave cards marked DontBlink alone
+
+---
+ .../java/forge/ai/ability/ChangeZoneAi.java   | 39 +++++++++++++++++++
+ 1 file changed, 39 insertions(+)
+
+diff --git a/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java b/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
+index bedeee38..3efeec36 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
+@@ -926,6 +926,34 @@ public class ChangeZoneAi extends SpellAbilityAi {
+         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+     }
+ 
++    /**
++     * An exile from the battlefield that puts the card back (Cloudshift, Ephemerate, Flickerwisp): a sub-ability that
++     * returns the remembered card, a delayed trigger, or AILogic$ DelayedBlink.
++     */
++    static boolean isBlink(final SpellAbility sa) {
++        if (!sa.hasParam("Origin") || !sa.getParam("Origin").contains("Battlefield")
++                || !"Exile".equals(sa.getParam("Destination"))) {
++            return false;
++        }
++        if ("DelayedBlink".equals(sa.getParam("AILogic"))) {
++            return true;
++        }
++        final AbilitySub sub = sa.getSubAbility();
++        if (sub == null) {
++            return false;
++        }
++        if (sub.getApi() == ApiType.DelayedTrigger) {
++            return true;
++        }
++        return sub.getApi() == ApiType.ChangeZone && "Battlefield".equals(sub.getParam("Destination"))
++                && sub.hasParam("Defined") && sub.getParam("Defined").startsWith("Remembered");
++    }
++
++    /** The AI's own card that its deck marks DontBlink (the owner's "Don't blink" hint). */
++    static boolean isDontBlink(final Player ai, final Card c) {
++        return c.hasSVar("DontBlink") && c.getController().equals(ai);
++    }
++
+     private static boolean hasEnabledEtbTrigger(final Player ai, final Card card) {
+         if (!card.hasETBTrigger(false)) {
+             return false;
+@@ -989,6 +1017,10 @@ public class ChangeZoneAi extends SpellAbilityAi {
+         CardCollection list = CardLists.getTargetableCards(game.getCardsIn(origin), sa);
+ 
+         list = ComputerUtil.filterAITgts(sa, ai, list, true);
++        if (isBlink(sa)) {
++            // the deck's owner said not to blink these (its "Don't blink" hint)
++            list = CardLists.filter(list, c -> !isDontBlink(ai, c));
++        }
+ 
+         if (source.isInZone(ZoneType.Hand)) {
+             list = CardLists.filter(list, CardPredicates.nameNotEquals(source.getName())); // Don't get the same card back.
+@@ -1490,6 +1522,13 @@ public class ChangeZoneAi extends SpellAbilityAi {
+         if (list.isEmpty()) {
+             return false;
+         }
++        if (isBlink(sa)) {
++            // a forced blink takes a card marked "Don't blink" only when nothing else can be targeted
++            CardCollection allowed = CardLists.filter(list, c -> !isDontBlink(ai, c));
++            if (allowed.size() >= sa.getMinTargets()) {
++                list = allowed;
++            }
++        }
+ 
+         while (!sa.isMinTargetChosen()) {
+             Card choice = null;
+-- 
+2.43.0
+

@@ -32,6 +32,14 @@ class BlinkTest {
         BridgeMain.initForge(assets);
     }
 
+    /** The events of the last puzzle played. */
+    static List<ObjectNode> lastEvents = List.of();
+
+    static boolean cast(String card) {
+        return lastEvents.stream().anyMatch(e -> e.path("type").asText().equals("spell_cast")
+                && e.path("source").path("card").asText().equals(card));
+    }
+
     static ObjectNode play(int turns, DeckHints hints, String... state) throws Exception {
         PuzzleRunner.Request req = new PuzzleRunner.Request();
         req.puzzleId = "blink";
@@ -42,7 +50,9 @@ class BlinkTest {
             req.hints = new ArrayList<>(List.of(hints));
         }
         List<ObjectNode> events = new ArrayList<>();
-        return new PuzzleRunner().run(req, events::add);
+        ObjectNode r = new PuzzleRunner().run(req, events::add);
+        lastEvents = events;
+        return r;
     }
 
     static List<String> zone(ObjectNode result, int seat, String zone) {
@@ -97,5 +107,29 @@ class BlinkTest {
         assertTrue(zone(tagged, 0, "graveyard").contains("Cloudshift"), "the AI did not cast it: " + tagged);
         assertEquals(5, zone(tagged, 0, "library").size(), tagged.toString());
         assertTrue(zone(tagged, 0, "battlefield").contains("Forest"), tagged.toString());
+    }
+
+    @Test
+    void dontBlinkTagIsLeftAlone() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Untagged, Cloudshift blinks Mulldrifter (it draws two). Tagged "don't blink", Mulldrifter stays put and
+        // Wood Elves is blinked instead (it fetches a Forest).
+        ObjectNode tagged = cloudshift(DeckHintsTest.hints(List.of(), Map.of("Mulldrifter", List.of("no_blink"))));
+        assertTrue(zone(tagged, 0, "graveyard").contains("Cloudshift"), "the AI did not cast it: " + tagged);
+        assertEquals(5, zone(tagged, 0, "library").size(), tagged.toString());
+        assertTrue(zone(tagged, 0, "battlefield").contains("Forest"), tagged.toString());
+    }
+
+    @Test
+    void blinkWithOnlyDontBlinkTargetsIsNotCast() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        ObjectNode r = play(0, DeckHintsTest.hints(List.of(), Map.of("Mulldrifter", List.of("no_blink"))),
+                "activeplayer=p0", "activephase=MAIN2", "p0life=40", "p1life=40",
+                "p0battlefield=Mulldrifter;Plains", "p0hand=Cloudshift",
+                "p0library=Forest;Forest;Forest;Forest;Forest;Forest", "p1battlefield=Forest",
+                "p1library=Forest;Forest;Forest;Forest;Forest;Forest");
+        // (the puzzle's empty-hand start discards it at cleanup, so check the log for the cast)
+        assertTrue(!cast("Cloudshift"), "Cloudshift was cast with only a don't-blink target: " + r);
+        assertEquals(6, zone(r, 0, "library").size(), r.toString());
     }
 }
