@@ -203,7 +203,7 @@ def forge_plan(db: Session, d: Deck) -> dict[str, Any] | None:
 class HintsIn(BaseModel):
     themes: list[Theme] = Field(default_factory=list, max_length=MAX_THEMES)
     cards: dict[str, list[Tag]] = Field(default_factory=dict, max_length=200)
-    # each combo is the names of the two or three cards that make it
+    # each combo is the names of the cards that make it (MIN_COMBO_CARDS to MAX_COMBO_CARDS)
     combos: list[list[str]] = Field(default_factory=list, max_length=MAX_COMBOS)
 
 
@@ -215,7 +215,7 @@ def clean_combos(combos: list[list[str]], in_deck: set[str]) -> list[list[str]]:
     for combo in combos:
         cards = list(dict.fromkeys(n.strip() for n in combo if n.strip()))
         if not MIN_COMBO_CARDS <= len(cards) <= MAX_COMBO_CARDS:
-            raise HTTPException(422, f"a combo is {MIN_COMBO_CARDS} or {MAX_COMBO_CARDS} different cards")
+            raise HTTPException(422, f"a combo is {MIN_COMBO_CARDS} to {MAX_COMBO_CARDS} different cards")
         unknown = sorted(n for n in cards if n not in in_deck)
         if unknown:
             raise HTTPException(422, f"not in this deck: {', '.join(unknown)}")
