@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * Combos the deck's owner lists (deck hints, forge/patches/0032): with look-ahead off, the AI puts a listed combo
+ * Combos the deck's owner lists (deck hints, forge/patches/0033): with look-ahead off, the AI puts a listed combo
  * together once its other cards are in play and the mana pays for the rest, even where its own logic would not cast
  * the card (an Aura goes on the combo's own creature). Plays puzzles, so it needs Forge's assets (skipped otherwise).
  */

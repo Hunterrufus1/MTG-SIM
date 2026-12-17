@@ -1,0 +1,426 @@
+From a5d6becc85b70a1ac1a9196d9348da25a2ef4af0 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Thu, 17 Dec 2026 04:15:37 +0000
+Subject: [PATCH] mtg-sim: go round the loop of a deck's own combos; game
+ copies return what an exile-until-leaves card exiled
+
+---
+ .../src/main/java/forge/ai/AiController.java  |   7 +
+ .../java/forge/ai/simulation/ComboLoop.java   | 340 ++++++++++++++++++
+ .../java/forge/ai/simulation/GameCopier.java  |  35 ++
+ 3 files changed, 382 insertions(+)
+ create mode 100644 forge-ai/src/main/java/forge/ai/simulation/ComboLoop.java
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
+index 86ea4d221..e94f01bad 100644
+--- a/forge-ai/src/main/java/forge/ai/AiController.java
++++ b/forge-ai/src/main/java/forge/ai/AiController.java
+@@ -2493,6 +2493,13 @@ public class AiController {
+                 return own;
+             }
+         }
++        if (game.getStack().isEmpty()) {
++            // mtg-sim: a listed combo on the table: the next step round its loop, while a round gains something
++            final SpellAbility loopStep = ComboLoop.next(player, saList, this::assemblyApproved);
++            if (loopStep != null) {
++                return loopStep;
++            }
++        }
+         if (flatMc && game.getStack().isEmpty()) {
+             // Stiflenought: the Dreadnought is cast as soon as its Stifle can be paid for as well, without rollouts
+             final SpellAbility blockGrant = FlatMonteCarloPicker.sureBlock(player, saList);
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/ComboLoop.java b/forge-ai/src/main/java/forge/ai/simulation/ComboLoop.java
+new file mode 100644
+index 000000000..430cea4e3
+--- /dev/null
++++ b/forge-ai/src/main/java/forge/ai/simulation/ComboLoop.java
+@@ -0,0 +1,340 @@
++package forge.ai.simulation;
++
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import java.util.WeakHashMap;
++import java.util.function.Predicate;
++
++import forge.ai.ComputerUtilCost;
++import forge.game.Game;
++import forge.game.card.Card;
++import forge.game.keyword.Keyword;
++import forge.game.phase.PhaseHandler;
++import forge.game.phase.PhaseType;
++import forge.game.player.Player;
++import forge.game.spellability.SpellAbility;
++import forge.game.zone.ZoneType;
++
++/**
++ * mtg-sim: going round the loop of a combo the deck's owner listed (its {@code Combos} deck AI hint, see
++ * {@link ComboCatalog#deckEntries}). Forge's {@link LoopRunner} knows the loops of its own combo list one by one; a
++ * listed combo can be any two or three cards, so its loop is found by trying: once the combo is on the table (a card
++ * of it on the battlefield, the others there, in the hand or in the command zone), every step the AI could take with
++ * a card of the combo (an ability of one, a spell or a cast of one from the hand or the command zone, a mana ability
++ * of one with each creature of the combo as what it sacrifices) is played in a copy of the game, and the step that
++ * leaves the AI best off ({@link #progress}) is taken if it gains something. The AI comes back here after every step,
++ * once the stack is empty, so the loop goes on while a round still gains something: an opponent closer to death
++ * (life, library), more attackers with haste, untapped lands, the board Forge's evaluator scores. It stops when no step
++ * gains, when a state of this turn comes round again, when the attackers in play already kill, and after
++ * {@link #MAX_STEPS} steps a turn.
++ */
++public final class ComboLoop {
++    /** Steps a turn, at most: a loop that pays for itself would go on for ever. */
++    static final int MAX_STEPS = 150;
++    /** What a step must gain to be taken. */
++    static final int MIN_GAIN = 1;
++
++    static final int OPPONENT_LOST = 1_000_000;
++    static final int LIFE = 40;
++    static final int MILLED = 12;
++    static final int HASTY_POWER = 30;
++    static final int UNTAPPED_LAND = 15;
++    static final int PIECE_LOST = 100_000;
++
++    private ComboLoop() {
++    }
++
++    /** Per player (the AI's Player of the real game): the turn counted and its steps and states. */
++    private static final class TurnLog {
++        int turn = -1;
++        int steps;
++        final Set<String> states = new HashSet<>();
++        /** The card the last step marked SacMe, so that the mark comes off again. */
++        Card marked;
++        String markedBefore;
++    }
++
++    private static final Map<Player, TurnLog> LOGS = new WeakHashMap<>();
++
++    private static synchronized TurnLog log(final Player ai) {
++        final int turn = ai.getGame().getPhaseHandler().getTurn();
++        TurnLog l = LOGS.get(ai);
++        if (l == null || l.turn != turn) {
++            final TurnLog old = l;
++            l = new TurnLog();
++            if (old != null) {
++                l.marked = old.marked;
++                l.markedBefore = old.markedBefore;
++            }
++            l.turn = turn;
++            LOGS.put(ai, l);
++        }
++        return l;
++    }
++
++    /** The listed combos of which a card is on the battlefield and the rest there, in the hand or in the command zone. */
++    static List<ComboCatalog.Entry> live(final Player ai) {
++        final List<ComboCatalog.Entry> out = new ArrayList<>();
++        final List<ComboCatalog.Entry> own = ComboCatalog.deckEntries(ai);
++        if (own.isEmpty()) {
++            return out;
++        }
++        final List<Card> board = new ArrayList<>(ai.getCardsIn(ZoneType.Battlefield));
++        final List<Card> reach = new ArrayList<>(board);
++        reach.addAll(ai.getCardsIn(ZoneType.Hand));
++        reach.addAll(ai.getCardsIn(ZoneType.Command));
++        reach.addAll(ai.getCardsIn(ZoneType.Exile)); // exiled until a card of the combo leaves (Abdel Adrian)
++        for (final ComboCatalog.Entry e : own) {
++            if (e.filled(board) >= 1 && e.assembledBy(reach)) {
++                out.add(e);
++            }
++        }
++        return out;
++    }
++
++    /** Whether the card is a card of the combo (a token copy of one counts: Splinter Twin's copies of Pestermite). */
++    static boolean isPiece(final ComboCatalog.Entry e, final Card c) {
++        return c != null && e.fillsSomeSlot(c);
++    }
++
++    /**
++     * The next step of a listed combo's loop, or null. {@code approve} is the AI's own check of a play (it also aims
++     * it); a play it turns down that needs no target is still tried when it can be paid for.
++     */
++    public static SpellAbility next(final Player ai, final List<SpellAbility> candidates,
++                                    final Predicate<SpellAbility> approve) {
++        if (ai == null || candidates == null || candidates.isEmpty() || ai.getGame().isSimulationCopy()) {
++            return null;
++        }
++        final Game game = ai.getGame();
++        final PhaseHandler ph = game.getPhaseHandler();
++        if (!ph.isPlayerTurn(ai) || !game.getStack().isEmpty()
++                || !(ph.is(PhaseType.MAIN1) || ph.is(PhaseType.MAIN2))) {
++            return null;
++        }
++        final List<ComboCatalog.Entry> live = live(ai);
++        if (live.isEmpty()) {
++            return null;
++        }
++        final TurnLog log = log(ai);
++        unmark(log);
++        if (log.steps >= MAX_STEPS || ph.is(PhaseType.MAIN1) && hastyPower(ai) >= lifeToKill(ai)) {
++            return null; // enough: the attack kills (or the loop has gone on long enough)
++        }
++        final List<Card> creatures = new ArrayList<>();
++        final List<SpellAbility> steps = new ArrayList<>();
++        for (final SpellAbility sa : candidates) {
++            if (sa == null || sa.isLandAbility() || sa.getHostCard() == null) {
++                continue;
++            }
++            for (final ComboCatalog.Entry e : live) {
++                if (isPiece(e, sa.getHostCard())) {
++                    steps.add(sa);
++                    break;
++                }
++            }
++        }
++        if (steps.isEmpty()) {
++            return null;
++        }
++        for (final ComboCatalog.Entry e : live) {
++            for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
++                if (c.isCreature() && isPiece(e, c) && !creatures.contains(c)) {
++                    creatures.add(c);
++                }
++            }
++        }
++        final long now = progress(ai, live);
++        if (Boolean.getBoolean("mtgsim.comboloop.trace")) {
++            System.err.println("[combo-loop] steps " + steps + " creatures " + creatures + " now " + now + " :: " + state(ai));
++        }
++        long best = now + MIN_GAIN - 1;
++        SpellAbility chosen = null;
++        Card sacrificeChosen = null;
++        String chosenState = null;
++        for (final SpellAbility sa : steps) {
++            sa.setActivatingPlayer(ai);
++            boolean ok;
++            try {
++                ok = approve.test(sa) || !sa.usesTargeting() && sa.canPlay() && ComputerUtilCost.canPayCost(sa, ai, false);
++            } catch (final RuntimeException ex) {
++                ok = false;
++            }
++            if (!ok) {
++                continue;
++            }
++            // a cost that sacrifices: the combo's own creatures are tried as what it gives up (Abdel to Phyrexian Altar)
++            final List<Card> sacrifices = new ArrayList<>();
++            sacrifices.add(null);
++            if (sa.getPayCosts() != null && sa.getPayCosts().hasSpecificCostType(forge.game.cost.CostSacrifice.class)) {
++                sacrifices.addAll(creatures);
++            }
++            for (final Card sac : sacrifices) {
++                if (sac == sa.getHostCard()) {
++                    continue;
++                }
++                final Object[] tried = tryStep(ai, sa, sac, live);
++                if (tried == null) {
++                    continue;
++                }
++                final long score = (Long) tried[0];
++                final String state = (String) tried[1];
++                if (Boolean.getBoolean("mtgsim.comboloop.trace")) {
++                    System.err.println("[combo-loop]   " + sa + " sac " + sac + " -> " + (score - now) + " :: " + state);
++                }
++                if (score > best && !log.states.contains(state)) {
++                    best = score;
++                    chosen = sa;
++                    sacrificeChosen = sac;
++                    chosenState = state;
++                }
++            }
++        }
++        if (chosen == null) {
++            return null;
++        }
++        log.steps++;
++        log.states.add(chosenState);
++        if (sacrificeChosen != null) {
++            // what the AI's own cost payment gives up first; taken off again at the next step
++            log.marked = sacrificeChosen;
++            log.markedBefore = sacrificeChosen.hasSVar("SacMe") ? sacrificeChosen.getSVar("SacMe") : null;
++            sacrificeChosen.setSVar("SacMe", "10");
++        }
++        VetoLog.note(ai, "combo-loop " + chosen.getHostCard().getName() + " (" + (best - now) + ")");
++        return chosen;
++    }
++
++    private static void unmark(final TurnLog log) {
++        if (log.marked != null) {
++            if (log.markedBefore != null) {
++                log.marked.setSVar("SacMe", log.markedBefore);
++            } else {
++                log.marked.removeSVar("SacMe");
++            }
++            log.marked = null;
++            log.markedBefore = null;
++        }
++    }
++
++    /** Plays the step in a copy of the game: its progress and the state it leaves (null when it can't be played). */
++    private static Object[] tryStep(final Player ai, final SpellAbility sa, final Card sacrifice,
++                                    final List<ComboCatalog.Entry> live) {
++        try {
++            final GameSimulator sim = new GameSimulator(ai.getGame(), ai);
++            final Game copy = sim.getSimulatedGameState();
++            final Player simAi = sim.getSimulatedAiPlayer();
++            if (sacrifice != null) {
++                final Card c = sim.getGameCopier().find(sacrifice);
++                if (c == null) {
++                    return null;
++                }
++                c.setSVar("SacMe", "10");
++            }
++            if (!sim.applySpellAbility(sa)) {
++                return null;
++            }
++            // a mana ability resolves at once, outside the stack: what it set off (a sacrificed Abdel Adrian giving
++            // back what he exiled, the enters triggers of those cards) is still waiting
++            for (int i = 0; i < 5 && !copy.isGameOver(); i++) {
++                final boolean waiting = copy.getTriggerHandler().runWaitingTriggers();
++                if (!waiting && copy.getStack().isEmpty() && !copy.getStack().hasSimultaneousStackEntries()) {
++                    break;
++                }
++                GameSimulator.resolveStack(copy, simAi.getWeakestOpponent());
++            }
++            if (copy.isGameOver() && simAi.hasLost()) {
++                return null;
++            }
++            return new Object[] {progress(simAi, live), state(simAi)};
++        } catch (final RuntimeException ex) {
++            return null;
++        }
++    }
++
++    /** How well off the player is for the loop: opponents closer to death, attackers, untapped lands, the board. */
++    static long progress(final Player ai, final List<ComboCatalog.Entry> live) {
++        final GameStateEvaluator eval = new GameStateEvaluator();
++        long p = eval.getScoreForGameState(ai.getGame(), ai).value;
++        // the combo's own cards count the same wherever they are (a commander sacrificed to go round again is not lost):
++        // their value on the battlefield is taken out
++        for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
++            if (!c.isToken() && !c.isLand()) {
++                for (final ComboCatalog.Entry e : live) {
++                    if (isPiece(e, c)) {
++                        p -= eval.evalCard(ai.getGame(), ai, c);
++                        break;
++                    }
++                }
++            }
++        }
++        for (final Player opp : ai.getGame().getRegisteredPlayers()) {
++            if (opp == ai || !opp.isOpponentOf(ai)) {
++                continue;
++            }
++            if (opp.hasLost()) {
++                p += OPPONENT_LOST;
++                continue;
++            }
++            p -= (long) LIFE * Math.max(0, opp.getLife());
++            p -= (long) MILLED * opp.getCardsIn(ZoneType.Library).size();
++        }
++        if (ai.getGame().getPhaseHandler().is(PhaseType.MAIN1)) {
++            p += (long) HASTY_POWER * hastyPower(ai);
++        }
++        for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
++            if (c.isLand() && !c.isTapped()) {
++                p += UNTAPPED_LAND;
++            }
++        }
++        final List<Card> reach = new ArrayList<>(ai.getCardsIn(ZoneType.Battlefield));
++        reach.addAll(ai.getCardsIn(ZoneType.Hand));
++        reach.addAll(ai.getCardsIn(ZoneType.Command));
++        reach.addAll(ai.getCardsIn(ZoneType.Exile));
++        for (final ComboCatalog.Entry e : live) {
++            p -= (long) PIECE_LOST * (e.slotCount() - e.filled(reach));
++        }
++        return p;
++    }
++
++    /** The power of the player's untapped creatures that can attack this turn. */
++    static int hastyPower(final Player ai) {
++        int power = 0;
++        for (final Card c : ai.getCreaturesInPlay()) {
++            if (!c.isTapped() && (!c.isSick() || c.hasKeyword(Keyword.HASTE)) && c.getNetCombatDamage() > 0) {
++                power += c.getNetCombatDamage();
++            }
++        }
++        return power;
++    }
++
++    /** The life of the opponent with the least, plus a margin for a blocker: what the attack has to cover. */
++    static int lifeToKill(final Player ai) {
++        int least = Integer.MAX_VALUE;
++        int creatures = 0;
++        for (final Player opp : ai.getOpponents()) {
++            if (opp.getLife() > 0) {
++                least = Math.min(least, opp.getLife());
++                creatures += opp.getCreaturesInPlay().size();
++            }
++        }
++        return least == Integer.MAX_VALUE ? Integer.MAX_VALUE : least + 3 * (creatures + 1);
++    }
++
++    /** What the board, hands, life and libraries are, to see a state of this turn come round again. */
++    static String state(final Player ai) {
++        final StringBuilder sb = new StringBuilder();
++        for (final Player p : ai.getGame().getPlayers()) {
++            sb.append(p.getLife()).append('/').append(p.getCardsIn(ZoneType.Library).size()).append('/')
++                    .append(p.getCardsIn(ZoneType.Hand).size()).append('/').append(p.getManaPool().totalMana()).append('|');
++            for (final Card c : p.getCardsIn(ZoneType.Battlefield)) {
++                sb.append(c.getName()).append(c.isTapped() ? 'T' : 'U').append(c.getCounters()).append(',');
++            }
++            sb.append(p.getCardsIn(ZoneType.Command).size()).append(';');
++        }
++        return sb.toString();
++    }
++}
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/GameCopier.java b/forge-ai/src/main/java/forge/ai/simulation/GameCopier.java
+index eddefa4fd..bbc9af8d9 100644
+--- a/forge-ai/src/main/java/forge/ai/simulation/GameCopier.java
++++ b/forge-ai/src/main/java/forge/ai/simulation/GameCopier.java
+@@ -353,6 +353,41 @@ public class GameCopier {
+             }
+         }
+ 
++        // mtg-sim: "exile ... until this leaves the battlefield" (Abdel Adrian, Fiend Hunter) is a command on the host
++        // that a copy can't take over: the copy gets one of its own that puts the copies of the exiled cards back
++        for (Card card : origGame.getCardsIn(ZoneType.Battlefield)) {
++            if (card.getUntilLeavesBattlefield().isEmpty()) {
++                continue;
++            }
++            final Card host = cardMap.get(card);
++            if (host == null) {
++                continue;
++            }
++            final List<Card> exiled = new ArrayList<>();
++            for (Card e : card.getUntilLeavesBattlefield()) {
++                final Card copy = cardMap.get(e);
++                if (copy != null && e.isInZone(ZoneType.Exile)) {
++                    exiled.add(copy);
++                }
++            }
++            if (exiled.isEmpty()) {
++                continue;
++            }
++            host.addUntilLeavesBattlefield(exiled);
++            host.addLeavesPlayCommand(new forge.GameCommand() {
++                private static final long serialVersionUID = 1L;
++
++                @Override
++                public void run() {
++                    for (Card e : exiled) {
++                        if (e.isInZone(ZoneType.Exile)) {
++                            newGame.getAction().moveToPlay(e, e.getOwner(), null, null);
++                        }
++                    }
++                }
++            });
++        }
++
+         // Planechase: the planes sit in the command zone, but which of them are face up is a field of the game
+         if (origGame.getActivePlanes() != null) {
+             final List<Card> planes = new ArrayList<>();
+-- 
+2.43.0
+

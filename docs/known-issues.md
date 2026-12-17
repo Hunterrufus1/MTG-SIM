@@ -353,18 +353,26 @@ untaps lands, Archaeomancer returns a blink spell, Altar of the Brood mills each
 blinked again until the opponents are milled out or Thassa's Oracle wins. Forge's AI plays each card on its own
 merits and has no plan for a loop: in 40 games it never activated Phyrexian Altar, and it blinked Abdel more than
 twice in a turn only 4 times. Needs a combo planner for repeatable loops (like `AlurenPlan`), not per-card fixes.
-
-### KI-43 · Forge AI · a listed combo is put together but its loop isn't run
-Found 2026-12-17 while adding combos to the deck hints (Forge patch 0032). The AI now puts a combo the deck's
-owner lists together (casts the last card once the others are in play or in hand), but without look-ahead it then
-plays on with its ordinary heuristics: a loop such as Pestermite and Splinter Twin, or Abdel Adrian with a
-sacrifice outlet, is only repeated when each step is something the AI would do anyway. Forge's `LoopRunner` runs
-the loops of its own combo list with look-ahead on; nothing runs a loop for a listed combo. Spells in a listed combo
-(a sorcery or instant) are left to the AI's own timing too: only permanents are cast to put it together. Next:
-a loop step for listed combos (activate the pieces' abilities in turn while each round gains something), and a
-report stat for combos assembled.
+Update 2026-12-17 (KI-F35): with the combo listed in the deck hints (Abdel Adrian + Phyrexian Altar + Peregrine Drake)
+the AI now goes round it: in a puzzle Abdel is cast three times in a turn instead of once. Still open: the loop
+is only run when the deck lists it, and the step search looks one step ahead, so a round that only pays off two
+steps later (cast a blink spell, then Archaeomancer to take it back) is not found unless the first step gains
+something on its own; instant-speed steps in an opponent's turn are not tried.
 
 ## Fixed
+
+### KI-F35 · Forge AI · a listed combo was put together but its loop wasn't run
+Found 2026-12-17 while adding combos to the deck hints (Forge patch 0033), fixed the same day (patch 0034, PR 52).
+The AI put a listed combo together but then played on with its ordinary heuristics, so a loop was only repeated
+when each step was something it would do anyway: Forge's own Splinter Twin logic stopped after about fifteen
+copies of Pestermite (an opponent at 40 survived at 18), and Abdel Adrian was cast once a turn. Now, once a card of
+a listed combo is on the battlefield and the rest are there, in hand, in the command zone or exiled (under Abdel),
+the AI tries every step it could take with a card of the combo in a copy of the game (abilities, mana abilities
+with each creature of the combo as the sacrifice, casts from hand or command zone) and takes the one that gains
+most (opponents' life and library, attackers with haste, untapped lands, Forge's board score, with the combo's own
+cards counted the same wherever they are). It stops when nothing gains, a state of the turn repeats, the attackers
+already kill, or after 150 steps. Game copies now also return what an "exile until this leaves" card exiled
+(Forge's copier dropped that link). Puzzles: `ComboLoopTest` (Twin kills from 40; Abdel cast three times).
 
 ### KI-F34 · Forge AI · Abdel Adrian exiled the deck's commander and engines; Peregrine Drake was never cast; Archaeomancer ignored the plan
 Found and fixed 2026-12-17 (John's Abdel Adrian blink deck, "Ouch That Hertz": 0 wins in 20 four-player games

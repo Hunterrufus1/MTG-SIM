@@ -25,10 +25,11 @@ import forge.game.player.Player;
  * forge/patches/0013), and "don't blink" is never blinked by choice ({@code DontBlink}, patch 0031). Themes Forge's commander plan knows are also handed to it (FLAT_MC_COMMANDER_STRATEGIES), which
  * the look-ahead scores boards by.
  *
- * <p>Combos (two or three cards that win together) go on the Forge deck as its {@code Combos} AI hint (patch 0032):
+ * <p>Combos (two or three cards that win together) go on the Forge deck as its {@code Combos} AI hint (patch 0033):
  * the AI puts one together once its other cards are in play or in hand and the mana pays for the rest this turn,
- * tutors fetch the missing card, and the look-ahead scores an assembled combo like the ones it knows. Their cards are
- * also never discarded by choice.
+ * tutors fetch the missing card, and the look-ahead scores an assembled combo like the ones it knows; once it is on
+ * the table the AI goes round its loop while each round gains something (patch 0034). Their cards are also never
+ * discarded by choice.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public final class DeckHints {
@@ -138,7 +139,7 @@ public final class DeckHints {
     }
 
     /**
-     * The deck's combos as Forge's {@code Combos} deck AI hint (forge/patches/0032): cards joined by " && ", combos by
+     * The deck's combos as Forge's {@code Combos} deck AI hint (forge/patches/0033): cards joined by " && ", combos by
      * " ;; ", each name as Forge knows the card ({@code forgeName}). Null when there are none.
      */
     String combosHint(java.util.function.UnaryOperator<String> forgeName) {

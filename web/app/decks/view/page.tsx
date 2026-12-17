@@ -57,8 +57,8 @@ function CombosEditor({
       <legend className="text-sm font-semibold">Combos</legend>
       <p className="text-xs text-ink-2">
         Two or three cards that win together. Once the other cards are in play or in hand and the mana pays for the
-        rest, the AI puts the combo together, and its tutors look for the missing card. The AI doesn&apos;t discard
-        these cards by choice.
+        rest, the AI puts the combo together, then repeats its loop for as long as each round gains something. Its
+        tutors look for the missing card, and it doesn&apos;t discard these cards by choice.
       </p>
       <div className="grid gap-2 sm:grid-cols-3">
         {picks.map((p, i) => (

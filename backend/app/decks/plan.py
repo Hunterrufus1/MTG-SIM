@@ -34,7 +34,8 @@ Tag = Literal["cast_early", "key", "keep", "sacrifice_first", "blink", "no_blink
 TAGS: tuple[str, ...] = get_args(Tag)
 
 # Combos: two or three cards of the deck that win together. The AI puts one together once its other cards are
-# in play or in hand, and tutors fetch the missing card (Forge patch 0032).
+# in play or in hand, tutors fetch the missing card (Forge patch 0033), and once it is on the table the AI
+# repeats its loop while each round gains something (patch 0034).
 MAX_COMBOS = 20
 MIN_COMBO_CARDS = 2
 MAX_COMBO_CARDS = 3
