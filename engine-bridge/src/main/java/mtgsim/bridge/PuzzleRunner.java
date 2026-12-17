@@ -156,6 +156,12 @@ public final class PuzzleRunner {
         noCap.maxEvents = req.rules.maxEvents;
         EventLogger logger = new EventLogger(game, noCap, seatByPlayerId, events);
         game.subscribeToEvents(logger);
+        for (int seat = 0; seat < req.hints.size() && seat < req.players; seat++) {
+            DeckHints h = req.hints.get(seat);
+            if (h != null && !h.combos.isEmpty()) {
+                logger.setCombos(seat, h.combos, GameRunner::forgeName);
+            }
+        }
 
         Map<Player, DeckHints> hintsOf = new HashMap<>();
         for (Player p : game.getRegisteredPlayers()) {

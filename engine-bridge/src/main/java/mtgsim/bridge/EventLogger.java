@@ -76,6 +76,13 @@ public final class EventLogger {
     // per seat counters for the result
     final int[] mulligans;
     final int[] commanderCasts;
+    /** Per seat: the deck's listed combos (deck hints), as the deck names the cards and as Forge does. */
+    private final List<List<String>>[] combos;
+    private final List<List<String>>[] comboForgeNames;
+    /** Per seat: the round each combo was first assembled in (-1: not yet). */
+    final int[][] comboRound;
+    /** Per seat: the names of the spells the player cast this game (a combo's instant or sorcery counts once cast). */
+    private final java.util.Set<String>[] castNames;
     final int[] damageDealt;
     final int[] eliminationRound;
     final int[] eliminatedBySeat;
@@ -99,6 +106,22 @@ public final class EventLogger {
         this.seats = seatByPlayerId.size();
         mulligans = new int[seats];
         commanderCasts = new int[seats];
+        @SuppressWarnings("unchecked")
+        List<List<String>>[] c = new List[seats];
+        @SuppressWarnings("unchecked")
+        List<List<String>>[] f = new List[seats];
+        @SuppressWarnings("unchecked")
+        java.util.Set<String>[] cn = new java.util.Set[seats];
+        combos = c;
+        comboForgeNames = f;
+        castNames = cn;
+        comboRound = new int[seats][];
+        for (int i = 0; i < seats; i++) {
+            combos[i] = List.of();
+            comboForgeNames[i] = List.of();
+            castNames[i] = new java.util.HashSet<>();
+            comboRound[i] = new int[0];
+        }
         damageDealt = new int[seats];
         eliminationRound = new int[seats];
         eliminatedBySeat = new int[seats];
@@ -261,6 +284,13 @@ public final class EventLogger {
                 commanderCasts[seat(host.getOwner())]++;
             }
             emit(n);
+            if (spell && host != null && e.si() != null && e.si().getActivatingPlayer() != null) {
+                int caster = seat(e.si().getActivatingPlayer());
+                if (caster >= 0 && caster < seats) {
+                    castNames[caster].add(host.getName());
+                    checkCombos(caster);
+                }
+            }
         } else if (ev instanceof GameEventSpellResolved e) {
             ObjectNode n = base("resolve");
             n.set("source", card(e.spell().getHostCard()));
@@ -342,6 +372,9 @@ public final class EventLogger {
             if (to == ZoneType.Battlefield && e.card() != null) {
                 // a creature can enter with counters, or with its stats changed by a static ability
                 emitStats(battlefield().get(e.card().getId()));
+            }
+            if (to == ZoneType.Battlefield && e.to().player() != null) {
+                checkCombos(seat(e.to().player()));
             }
         } else if (ev instanceof GameEventCardCounters e) {
             if (e.card() != null) {
@@ -464,6 +497,75 @@ public final class EventLogger {
         }
         n.put("type", type);
         return n;
+    }
+
+    /** The seat's listed combos (deck hints), and how Forge names their cards; logged once each when assembled. */
+    void setCombos(int seat, List<List<String>> deckNames, java.util.function.UnaryOperator<String> forgeName) {
+        combos[seat] = deckNames;
+        List<List<String>> f = new java.util.ArrayList<>();
+        for (List<String> combo : deckNames) {
+            List<String> names = new java.util.ArrayList<>();
+            for (String n : combo) {
+                String fn = forgeName.apply(n);
+                names.add(fn == null ? n : fn);
+            }
+            f.add(names);
+        }
+        comboForgeNames[seat] = f;
+        comboRound[seat] = new int[deckNames.size()];
+        java.util.Arrays.fill(comboRound[seat], -1);
+    }
+
+    /** The combos the seat's listed combos as JSON for the result: cards and the round each was first assembled in. */
+    ArrayNode combosAssembled(int seat) {
+        ArrayNode out = JSON.createArrayNode();
+        for (int i = 0; i < combos[seat].size(); i++) {
+            if (comboRound[seat][i] >= 0) {
+                ObjectNode n = out.addObject();
+                ArrayNode cards = n.putArray("cards");
+                combos[seat].get(i).forEach(cards::add);
+                n.put("round", comboRound[seat][i]);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Logs each of the seat's listed combos the first time it is assembled: every card of it is on the battlefield
+     * under the seat's control, or (an instant or sorcery) was cast by the seat this game. Public information only.
+     */
+    private void checkCombos(Integer seat) {
+        if (seat == null || seat < 0 || seat >= seats || combos[seat].isEmpty()) {
+            return;
+        }
+        java.util.Set<String> inPlay = null;
+        for (int i = 0; i < combos[seat].size(); i++) {
+            if (comboRound[seat][i] >= 0) {
+                continue;
+            }
+            if (inPlay == null) {
+                inPlay = new java.util.HashSet<>();
+                for (Player p : game.getPlayers()) {
+                    if (seat.equals(seatByPlayerId.get(p.getId()))) {
+                        for (Card c : p.getCardsIn(ZoneType.Battlefield)) {
+                            inPlay.add(c.getName());
+                        }
+                    }
+                }
+            }
+            boolean all = true;
+            for (String n : comboForgeNames[seat].get(i)) {
+                all &= inPlay.contains(n) || castNames[seat].contains(n);
+            }
+            if (all) {
+                comboRound[seat][i] = round();
+                ObjectNode n = base("combo_assembled");
+                n.put("seat", seat);
+                ArrayNode cards = n.putArray("cards");
+                combos[seat].get(i).forEach(cards::add);
+                emit(n);
+            }
+        }
     }
 
     void emit(ObjectNode n) {

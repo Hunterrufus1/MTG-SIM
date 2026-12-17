@@ -229,3 +229,56 @@ def test_simultaneous_eliminations_pick_most_specific() -> None:
         ],
     }
     assert win_type(res) == "poison"
+
+
+def test_combo_stats_count_games_rounds_and_wins_with_and_without() -> None:
+    from dataclasses import replace
+
+    from app.stats.core import combo_stats
+
+    twin = ("Pestermite", "Splinter Twin")
+    games = []
+    for i, (winner, assembled_round) in enumerate([(0, 4), (0, 6), (1, None), (0, None), (1, 5)]):
+        game = g(i, (0, 1), winner, 8)
+        players = tuple(
+            replace(p, combos=((twin[::-1], assembled_round),))
+            if p.slot == 0 and assembled_round is not None
+            else p
+            for p in game.players
+        )
+        games.append(replace(game, players=players))
+    rows = combo_stats(games, [[list(twin), ["Sol Ring", "Basalt Monolith"]], []])
+    assert len(rows) == 2 and rows[1] == []
+    twin_row, never = rows[0]
+    assert twin_row["cards"] == list(twin)
+    # assembled in 3 of 5 games (card order doesn't matter), first in rounds 4, 6 and 5
+    assert (twin_row["assembled"].successes, twin_row["assembled"].trials) == (3, 5)
+    assert twin_row["round"].mean == 5 and twin_row["round"].median == 5
+    # won 2 of the 3 games with it, 1 of the 2 without
+    assert (twin_row["win_rate_assembled"].successes, twin_row["win_rate_assembled"].trials) == (2, 3)
+    assert (twin_row["win_rate_not_assembled"].successes, twin_row["win_rate_not_assembled"].trials) == (1, 2)
+    assert never["assembled"].successes == 0 and never["round"].count == 0
+
+
+def test_report_has_combos_only_when_a_deck_lists_some() -> None:
+    games = [g(0, (0, 1), 0, 5)]
+    assert "combos" not in report(games, ["A", "B"])
+    assert "combos" not in report(games, ["A", "B"], combos=[[], []])
+    rep = report(games, ["A", "B"], combos=[[["X", "Y"]], []])
+    assert rep["combos"][0][0]["assembled"]["successes"] == 0
+
+
+def test_summarize_reads_assembled_combos() -> None:
+    result = {
+        "seed": 1,
+        "seat_order": [1, 0],
+        "end_reason": "win",
+        "winner_slot": 1,
+        "players": [
+            {"slot": 1, "seat": 0, "won": True, "combos_assembled": [{"cards": ["A", "B"], "round": 3}]},
+            {"slot": 0, "seat": 1},
+        ],
+    }
+    s = summarize(0, result)
+    assert s.player(1).combos == ((("A", "B"), 3),)
+    assert s.player(0).combos == ()

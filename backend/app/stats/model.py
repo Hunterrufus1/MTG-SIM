@@ -36,6 +36,8 @@ class PlayerSummary:
     elimination_cause: str | None = None  # Forge GameLossReason name
     last_loss_combat: bool = False
     eliminated_by_slot: int | None = None
+    # the deck's listed combos (deck hints) this player assembled: (cards, round first assembled)
+    combos: tuple[tuple[tuple[str, ...], int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -120,6 +122,10 @@ def summarize(index: int, result: dict[str, Any]) -> GameSummary:
                 elimination_cause=p.get("elimination_cause"),
                 last_loss_combat=bool(p.get("last_loss_combat", False)),
                 eliminated_by_slot=None if by_seat is None else seat_order[int(by_seat)],
+                combos=tuple(
+                    (tuple(str(c) for c in a.get("cards", [])), int(a.get("round", 0)))
+                    for a in p.get("combos_assembled", [])
+                ),
             )
         )
     return GameSummary(
