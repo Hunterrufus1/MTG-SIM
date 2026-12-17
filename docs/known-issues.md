@@ -367,6 +367,12 @@ and instant-speed steps in an opponent's turn are not tried.
 
 ## Fixed
 
+### KI-F38 · Sim · replay test failed now and then: test card ids came from hash()
+Found 2026-12-17 on PR 57's CI, fixed in the same PR. The play log and replay tests gave each card the id
+`hash(name) % 1000`, and Python changes string hashes on every run, so about one run in a thousand two cards
+shared an id and `test_stolen_cards_sit_under_their_controller` lost Authority of the Consuls
+(`PYTHONHASHSEED=729` reproduces it). The ids are now `zlib.crc32` of the name, the same on every run.
+
 ### KI-F37 · Forge AI · never used Niko, Light of Hope's {2},{T} ability
 Found and fixed 2026-12-17 (Forge patch 0035, PR 57). The card script was complete, but `ChangeZoneAi` only read the first
 step after the exile to tell a blink from removal. Niko's next step makes the Shards copies (a Clone), and the
