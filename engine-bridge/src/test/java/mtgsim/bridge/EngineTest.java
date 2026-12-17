@@ -950,4 +950,23 @@ class EngineTest {
         // asked one by one, 40 tokens take over three times the questions of 12 (about 2,700 against 815)
         assertTrue(asked[1] <= asked[0] * 2, "questions: 12 tokens " + asked[0] + ", 40 tokens " + asked[1]);
     }
+
+    @Test
+    void wideChumpBlocksCheckDangerInGroups() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // 40 Goblin tokens attack an AI on 8 life with 40 Saprolings. Chump blocks used to re-check the danger after each
+        // block (a full damage prediction); past 16 attackers it is checked once per group of blocks, and blocks past
+        // the safe point are taken back. The AI still survives.
+        String goblins = String.join(";", java.util.Collections.nCopies(40, "T:r_1_1_goblin"));
+        String saps = String.join(";", java.util.Collections.nCopies(40, "T:g_1_1_saproling"));
+        long before = forge.ai.AiBlockController.CHUMP_DANGER_CHECKS.get();
+        List<ObjectNode> events = puzzle("activeplayer=p1", "activephase=MAIN1", "p0life=8", "p1life=40",
+                "p0battlefield=" + saps + ";Forest", "p0library=Forest;Forest;Forest;Forest;Forest;Forest",
+                "p1battlefield=" + goblins + ";Mountain",
+                "p1library=Mountain;Mountain;Mountain;Mountain;Mountain;Mountain");
+        long checks = forge.ai.AiBlockController.CHUMP_DANGER_CHECKS.get() - before;
+        assertTrue(events.stream().noneMatch(e -> e.path("type").asText().equals("game_end")
+                && e.path("winner_seat").asInt(-1) == 1), "the AI died");
+        assertTrue(checks > 0 && checks <= 40, checks + " danger checks");
+    }
 }
