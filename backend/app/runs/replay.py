@@ -117,6 +117,20 @@ class _Board:
         self.zones[was]["bf"].remove(ref)
         self.zones[seat]["bf"].append(ref)
 
+    def eliminate(self, seat: int) -> None:
+        """A player loses. Every card they own leaves the game, stolen ones too (CR 800.4a); Forge logs no
+        moves for those. Cards they had taken from others go back or into exile, which it does log. When only
+        two players are left the game is over and Forge leaves the final board as it was."""
+        if len(self.zones) - len(self.out) > 2:
+            gone = {ref for ref, c in self.cards.items() if c.get("owner") == seat}
+            for z in self.zones:
+                for cards in z.values():
+                    cards[:] = [ref for ref in cards if ref not in gone]
+            self.stack = [ref for ref in self.stack if ref not in gone]
+            if 0 <= seat < len(self.zones):
+                self.zones[seat]["hand"].clear()  # hidden cards have no recorded owner
+        self.out.add(seat)
+
     def move(self, c: dict[str, Any], frm: str | None, to: str, seat: Any = None) -> None:
         """Move a card. ``seat`` is the zone's player from the event: on the battlefield, the controller."""
         name = str(c.get("card", ""))
@@ -234,7 +248,7 @@ class _Board:
             if isinstance(seat, int) and 0 <= seat < len(self.life):
                 self.life[seat] = int(e.get("to", self.life[seat]))
         elif kind == "player_eliminated" and isinstance(e.get("seat"), int):
-            self.out.add(e["seat"])
+            self.eliminate(e["seat"])
 
     def frame(self) -> dict[str, Any]:
         on_board = {ref for z in self.zones for ref in z["bf"]}

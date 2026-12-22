@@ -641,6 +641,47 @@ class EngineTest {
         assertTrue(stolen, "Llanowar Elves didn't come back under seat 0");
     }
 
+    private static List<String> zone(ObjectNode result, int seat, String zone) {
+        List<String> names = new ArrayList<>();
+        result.get("players").get(seat).get("zones").get(zone).forEach(c -> names.add(c.asText()));
+        return names;
+    }
+
+    @Test
+    void stolenCreaturesLeaveWithTheirOwner() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // Seat 0 kills seat 1 (CR 800.4a). What seat 1 owns leaves the game, whoever controls it: Serra Angel, stolen
+        // with Control Magic, and Grizzly Bears, put onto the battlefield under seat 0's control. Of the cards seat 1
+        // took from seat 2, Hill Giant (Control Magic) goes back and Craw Wurm (reanimated) is exiled.
+        PuzzleRunner.Request req = new PuzzleRunner.Request();
+        req.puzzleId = "stolen";
+        req.players = 3;
+        req.state = List.of("activeplayer=p0", "activephase=MAIN1", "p0life=40", "p1life=3", "p2life=40",
+                "p0hand=Lava Spike",
+                "p0battlefield=Mountain;Grizzly Bears|Owner:P1;Control Magic|AttachedTo:5",
+                "p1battlefield=Serra Angel|Id:5;Craw Wurm|Owner:P2;Control Magic|AttachedTo:6",
+                "p2battlefield=Hill Giant|Id:6",
+                "p0library=Mountain;Mountain;Mountain", "p1library=Island;Island;Island",
+                "p2library=Mountain;Mountain;Mountain");
+        List<ObjectNode> events = new ArrayList<>();
+        ObjectNode r = new PuzzleRunner().run(req, events::add);
+        assertTrue(r.get("players").get(1).get("lost").asBoolean(), "seat 1 didn't die: " + r);
+        // both thefts happened before the death
+        int died = 0;
+        while (!events.get(died).path("type").asText().equals("player_eliminated")) {
+            died++;
+        }
+        for (String[] theft : new String[][] {{"Serra Angel", "0"}, {"Hill Giant", "1"}}) {
+            assertTrue(events.subList(0, died).stream().anyMatch(e -> e.path("type").asText().equals("control_change")
+                    && e.path("card").path("card").asText().equals(theft[0])
+                    && e.path("seat").asText().equals(theft[1])), theft[0] + " wasn't stolen");
+        }
+        assertEquals(List.of("Mountain"), zone(r, 0, "battlefield"), r.toString());
+        assertEquals(List.of(), zone(r, 1, "battlefield"), r.toString());
+        assertEquals(List.of("Hill Giant"), zone(r, 2, "battlefield"), r.toString());
+        assertEquals(List.of("Craw Wurm"), zone(r, 2, "exile"), r.toString());
+    }
+
     @Test
     void castsJyotiFromTheCommandZone() throws Exception {
         assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");

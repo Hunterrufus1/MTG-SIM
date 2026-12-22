@@ -162,6 +162,55 @@ def test_stolen_cards_sit_under_their_controller() -> None:
     assert r["cards"][str(auth["id"])]["owner"] == 0  # still Elves' card
 
 
+def test_a_dead_players_cards_leave_with_them() -> None:
+    """Forge logs no moves for the cards a dead player owns, stolen or not (KI-F40)."""
+    angel, bears, tomb = card("Serra Angel", 1), card("Grizzly Bears", 1), card("Entomb", 1)
+    giant, wurm, held = card("Hill Giant", 2), card("Craw Wurm", 2), card("Island", 1)
+    life = {"life": [40, 40, 40]}
+
+    def enters(c: dict[str, Any], seat: int) -> dict[str, Any]:
+        return {
+            "type": "zone_change",
+            "turn": 1,
+            "card": c,
+            "from": "Hand",
+            "to": "Battlefield",
+            "seat": seat,
+        }
+
+    events: list[dict[str, Any]] = [
+        {"type": "game_start", "turn": 0, "starting_seat": 0, "state": life},
+        {"type": "draw", "turn": 0, "seat": 1, "card": held, "from": "Library", "to": "Hand"},
+        {"type": "turn_start", "turn": 1, "seat": 0, "state": life},
+        enters(angel, 1),
+        enters(giant, 2),
+        {"type": "zone_change", "turn": 1, "card": tomb, "from": "Hand", "to": "Graveyard", "seat": 1},
+        enters(bears, 0),  # seat 1's card, under seat 0's control
+        enters(wurm, 1),
+        {"type": "control_change", "turn": 1, "card": angel, "seat": 0, "from_seat": 1},
+        {"type": "control_change", "turn": 1, "card": giant, "seat": 1, "from_seat": 2},
+        {"type": "player_eliminated", "turn": 1, "seat": 1, "cause": "LifeReachedZero"},
+        {"type": "control_change", "turn": 1, "card": giant, "seat": 2, "from_seat": 1},
+        {"type": "zone_change", "turn": 1, "card": wurm, "from": "Battlefield", "to": "Exile", "seat": 2},
+        {"type": "turn_start", "turn": 1, "seat": 2, "state": life},
+        # the last loss ends the game, so the final board stays up
+        {"type": "player_eliminated", "turn": 1, "seat": 2, "cause": "LifeReachedZero"},
+        {"type": "game_end", "turn": 1, "winner_seat": 0, "end_reason": "win"},
+    ]
+    r = replay(events, ["Elves", "Dragons", "Wizards"], [[], ["Shivan Dragon"], []])
+    boards = full_boards(r["steps"])
+    texts = [s["text"] for s in r["steps"]]
+    before = boards[next(i for i, t in enumerate(texts) if "is eliminated" in t) - 1]
+    assert sorted(names_in(before, r["cards"], 0, "bf")) == ["Grizzly Bears", "Serra Angel"]
+    assert sorted(names_in(before, r["cards"], 1, "bf")) == ["Craw Wurm", "Hill Giant"]
+    assert before["seats"][1]["hand"] == 1
+    last = boards[-1]
+    assert names_in(last, r["cards"], 0, "bf") == []
+    assert last["seats"][1] == {"bf": [], "gy": [], "ex": [], "cz": [], "hand": 0, "out": True}
+    assert names_in(last, r["cards"], 2, "bf") == ["Hill Giant"]
+    assert names_in(last, r["cards"], 2, "ex") == ["Craw Wurm"]
+
+
 def test_entering_under_another_players_control_says_so() -> None:
     zombie = card("Gravedigger Target", 0)
     events = [

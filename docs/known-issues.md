@@ -415,6 +415,15 @@ kept above 3 loyalty when opponents have attackers.
 
 ## Fixed
 
+### KI-F40 · Replay · a dead player's cards stayed on the board, stolen creatures included
+Found and fixed 2026-12-22. When a player leaves a game that goes on, everything they own leaves with them
+(CR 800.4a). Forge does this right: owned cards go whoever controls them, cards the dead player had stolen
+go back, and ones they had reanimated are exiled (`EngineTest.stolenCreaturesLeaveWithTheirOwner`; in 8
+four-player games no board snapshot after a death listed a dead player's creature). But Forge logs no zone
+change for the owned cards, so the replay and live boards kept them. `runs/replay.py` now removes them at
+`player_eliminated`, which also corrects games already saved. The loss that ends the game leaves the final
+board up, as Forge does. Display only: results and stats were never affected.
+
 ### KI-F39 · Sim · replay test failed now and then: test card ids came from hash()
 Found 2026-12-17 on PR 57's CI, fixed in the same PR. The play log and replay tests gave each card the id
 `hash(name) % 1000`, and Python changes string hashes on every run, so about one run in a thousand two cards
