@@ -1,0 +1,25 @@
+From 549f625979646bd666b7e2a4d9bee350d70d1e98 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Tue, 29 Dec 2026 16:50:43 +0000
+Subject: [PATCH] mtg-sim: a cast that failed this turn is not picked again
+
+---
+ forge-ai/src/main/java/forge/ai/AiController.java | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
+index 3c3c98b6..0199be11 100644
+--- a/forge-ai/src/main/java/forge/ai/AiController.java
++++ b/forge-ai/src/main/java/forge/ai/AiController.java
+@@ -3471,6 +3471,11 @@ public class AiController {
+                     }
+ 
+                     sa.setActivatingPlayer(player);
++                    // mtg-sim: a cast that failed this turn is not picked again. canPlaySa checks this too, but the rulings
++                    // below approve some spells without asking it, and the AI then retried one up to 999 times in a row
++                    if (hasFailedToCast(sa)) {
++                        continue;
++                    }
+                     SpellAbility root = sa.getRootAbility();
+ 
+                     // a Living End style deck plays its cycling, fuel and cascade by its own rules, see ComboPlan

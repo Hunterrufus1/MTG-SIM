@@ -32,20 +32,17 @@ public final class RulesConfig {
     public int maxSeconds = 600;
 
     /**
-     * CPU-time limit per turn (wall clock: 3 times this): a game whose current turn has run this long is stuck (an AI loop or a
-     * Forge hang) and ends as a draw, instead of waiting out max_seconds. 0 turns it off.
+     * CPU-time limit between two game actions (wall clock: 3 times this): a game in which nothing has happened for
+     * this long (EventLogger.isAction) is stuck (an AI loop or a Forge hang) and ends as a draw, instead of waiting
+     * out max_seconds. A long turn on a big board is fine as long as it keeps moving. 0 turns it off.
      */
-    @JsonProperty("max_turn_seconds")
-    public int maxTurnSeconds = 180;
+    @JsonProperty("max_action_seconds")
+    public int maxActionSeconds = 45;
 
     /** Guard against loops: the game ends as a draw after this many logged events. */
     @JsonProperty("max_events")
     public int maxEvents = 200_000;
 
-    /**
-     * Seconds the AI may think per decision. Forge's default is 5; a deadline that fires changes
-     * the game, so batches use a large value to stay deterministic under load.
-     */
     /** Forge's Monte Carlo look-ahead (AiController's flat MC search). Off by default: it is slower. */
     @JsonProperty("ai_flat_mc")
     public boolean aiFlatMc = false;
@@ -127,8 +124,13 @@ public final class RulesConfig {
     @JsonProperty("ai_paid_cost_abilities")
     public boolean aiPaidCostAbilities = true;
 
+    /**
+     * Seconds the AI may think per decision; past that it passes and the game goes on. Forge's default is 5; a
+     * deadline that fires changes the game, so batches use a large value to stay deterministic under load. It must
+     * stay well under max_action_seconds, or a slow decision ends the game instead of being cut short.
+     */
     @JsonProperty("ai_timeout_s")
-    public int aiTimeoutSeconds = 60;
+    public int aiTimeoutSeconds = 30;
 
     /**
      * A run of at least this many identical triggers (Scute Swarm's landfall on a board of Scutes) resolves without
@@ -164,8 +166,8 @@ public final class RulesConfig {
         if (turnCap < 0 || turnCap == 1) {
             throw new IllegalArgumentException("turn_cap must be 0 (none) or at least 2");
         }
-        if (maxTurnSeconds < 0) {
-            throw new IllegalArgumentException("max_turn_seconds must be 0 (off) or more");
+        if (maxActionSeconds < 0) {
+            throw new IllegalArgumentException("max_action_seconds must be 0 (off) or more");
         }
         if (tokenCap < 0) {
             throw new IllegalArgumentException("token_cap must be 0 (off) or more");

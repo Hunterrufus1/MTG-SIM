@@ -272,8 +272,9 @@ public final class GameRunner {
         final Throwable[] crash = new Throwable[1];
         runner.setUncaughtExceptionHandler((t, ex) -> crash[0] = ex);
         runner.start();
-        // Wait for the game, checking once a second that the current turn hasn't stalled. A stuck game
-        // (an AI loop or a Forge hang) is stopped after max_turn_seconds instead of max_seconds.
+        // Wait for the game, checking once a second that something still happens in it. A stuck game
+        // (an AI loop or a Forge hang) is stopped after max_action_seconds without a game action instead of
+        // max_seconds; how long a turn takes doesn't matter.
         // Both limits count the engine's CPU time (CpuClock), so a busy computer running many engines doesn't
         // stop games that are only slow on the clock. A game that uses no CPU at all (a deadlock) is still
         // stopped by the wall clock at WALL_BACKSTOP times the limit.
@@ -295,11 +296,17 @@ public final class GameRunner {
                 stopDetail = "the game used more than " + req.rules.maxSeconds + " s of CPU time";
                 break;
             }
-            if (req.rules.maxTurnSeconds > 0 && (logger.cpuSecondsIntoTurn() > req.rules.maxTurnSeconds
-                    || logger.secondsIntoTurn() > WALL_BACKSTOP * req.rules.maxTurnSeconds)) {
-                stopDetail = "round " + logger.round() + " made no progress for " + req.rules.maxTurnSeconds
-                        + " s of CPU time (stuck turn)";
-                break;
+            if (req.rules.maxActionSeconds > 0) {
+                if (logger.cpuSecondsSinceAction() > req.rules.maxActionSeconds) {
+                    stopDetail = "no game action for " + req.rules.maxActionSeconds + " s of CPU time in round "
+                            + logger.round();
+                    break;
+                }
+                if (logger.secondsSinceAction() > WALL_BACKSTOP * req.rules.maxActionSeconds) {
+                    stopDetail = "no game action for " + WALL_BACKSTOP * req.rules.maxActionSeconds + " s in round "
+                            + logger.round();
+                    break;
+                }
             }
         }
         if (runner.isAlive()) {
