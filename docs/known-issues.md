@@ -422,6 +422,15 @@ kept above 3 loyalty when opponents have attackers.
 
 ## Fixed
 
+### KI-F42 · Replay · a dead player's cards stayed on the board, stolen creatures included
+Found and fixed 2026-12-22. When a player leaves a game that goes on, everything they own leaves with them
+(CR 800.4a). Forge does this right: owned cards go whoever controls them, cards the dead player had stolen
+go back, and ones they had reanimated are exiled (`EngineTest.stolenCreaturesLeaveWithTheirOwner`; in 8
+four-player games no board snapshot after a death listed a dead player's creature). But Forge logs no zone
+change for the owned cards, so the replay and live boards kept them. `runs/replay.py` now removes them at
+`player_eliminated`, which also corrects games already saved. The loss that ends the game leaves the final
+board up, as Forge does. Display only: results and stats were never affected.
+
 ### KI-F41 · Forge AI · the AI retried a cast that can't work up to 999 times in a row
 Found and fixed 2026-12-29 while testing the 45 s inactivity limit (KI-17). With the card Flashback in hand and spells
 in the graveyard, `castsFlaggedSpell` (patch 0020) approves it without choosing a target, so the cast fails. Forge
@@ -430,6 +439,17 @@ again until Forge's 999-try cap, then passed without casting anything else. On a
 each time, twice in a row, with nothing happening: one of 24 test games timed out that a longer limit let finish.
 Patch 0038 skips a cast that failed this turn (`StormDeckTest.aCastThatFailedIsNotTriedAgain`). Still open: choosing
 a target for Flashback, so that it is cast.
+
+### KI-F40 · Sim · a game ended "without a winner (error)" once an opponent whose commander had dealt damage was out
+Found 2026-12-17 (a tester's four-player game with John's Abdel Adrian deck "Ouch that Hertz", round 13, right after a
+land drop), fixed the same day (patch 0037). The player had taken commander damage from Obuun, Mul Daya Ancestor, and
+Obuun's player was already eliminated, so Obuun had left the game with them (CR 800.4a). Forge's game copier copies each
+player's commander damage and threw "Couldn't map" for the gone commander. The combo loop (patch 0034) scores the real
+game before each step with Forge's evaluator, which copies the game, outside any catch, so the throw ended the game.
+Reproduced with a stand-in Abdel blink deck against three sample decks: 1 of 16 games ended this way. Game copies now
+skip the commanders of players who have left the game (their damage and casts no longer matter), and a failure inside
+the combo loop is logged and the AI plays on without it. The same 16 games now all finish. Test:
+`EliminatedCommanderTest` (a game copy and a combo-loop step after the commander's player has lost).
 
 ### KI-F39 · Sim · replay test failed now and then: test card ids came from hash()
 Found 2026-12-17 on PR 57's CI, fixed in the same PR. The play log and replay tests gave each card the id
