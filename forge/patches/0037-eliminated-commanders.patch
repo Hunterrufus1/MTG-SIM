@@ -1,0 +1,55 @@
+From 3eb0f3d74ea30e15c1518fa3802dc96d41eff90f Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Thu, 17 Dec 2026 20:50:32 +0000
+Subject: [PATCH] mtg-sim: game copies skip the commanders of players who have
+ left the game; a failing combo loop no longer ends the game
+
+---
+ .../main/java/forge/ai/simulation/ComboLoop.java  | 15 +++++++++++++++
+ .../main/java/forge/ai/simulation/GameCopier.java |  4 +++-
+ 2 files changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/ComboLoop.java b/forge-ai/src/main/java/forge/ai/simulation/ComboLoop.java
+index d6c7d1d9..5905340d 100644
+--- a/forge-ai/src/main/java/forge/ai/simulation/ComboLoop.java
++++ b/forge-ai/src/main/java/forge/ai/simulation/ComboLoop.java
+@@ -116,6 +116,21 @@ public final class ComboLoop {
+      */
+     public static SpellAbility next(final Player ai, final List<SpellAbility> candidates,
+                                     final Predicate<SpellAbility> approve) {
++        try {
++            return nextStep(ai, candidates, approve);
++        } catch (final RuntimeException ex) {
++            // mtg-sim: the loop is an extra on top of the AI's own play; a failure in it (a game copy that can't be
++            // made) must not end the game, so the AI plays on without it
++            System.err.println("mtgsim: combo loop skipped: " + ex);
++            if (ai != null) {
++                VetoLog.note(ai, "combo-loop failed: " + ex);
++            }
++            return null;
++        }
++    }
++
++    private static SpellAbility nextStep(final Player ai, final List<SpellAbility> candidates,
++                                         final Predicate<SpellAbility> approve) {
+         if (ai == null || candidates == null || ai.getGame().isSimulationCopy()) {
+             return null;
+         }
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/GameCopier.java b/forge-ai/src/main/java/forge/ai/simulation/GameCopier.java
+index bbc9af8d..fdc259d6 100644
+--- a/forge-ai/src/main/java/forge/ai/simulation/GameCopier.java
++++ b/forge-ai/src/main/java/forge/ai/simulation/GameCopier.java
+@@ -160,7 +160,9 @@ public class GameCopier {
+ 
+         for (Player origPlayer : playerMap.keySet()) {
+             Player newPlayer = playerMap.get(origPlayer);
+-            origPlayer.copyCommandersToSnapshot(newPlayer, gameObjectMap::map);
++            // mtg-sim: commander damage and casts remember the commanders of players who have left the game, whose
++            // cards left with them (CR 800.4a) and were not copied: those map to nothing, which the player skips
++            origPlayer.copyCommandersToSnapshot(newPlayer, c -> c == null || !c.getOwner().isInGame() ? null : gameObjectMap.map(c));
+             origPlayer.copyEffectCardsToSnapshot(newPlayer, gameObjectMap::map);
+             ((PlayerZoneBattlefield) newPlayer.getZone(ZoneType.Battlefield)).setTriggers(true);
+         }
+-- 
+2.43.0
+
