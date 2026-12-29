@@ -415,6 +415,15 @@ kept above 3 loyalty when opponents have attackers.
 
 ## Fixed
 
+### KI-F42 · Replay · a dead player's cards stayed on the board, stolen creatures included
+Found and fixed 2026-12-22. When a player leaves a game that goes on, everything they own leaves with them
+(CR 800.4a). Forge does this right: owned cards go whoever controls them, cards the dead player had stolen
+go back, and ones they had reanimated are exiled (`EngineTest.stolenCreaturesLeaveWithTheirOwner`; in 8
+four-player games no board snapshot after a death listed a dead player's creature). But Forge logs no zone
+change for the owned cards, so the replay and live boards kept them. `runs/replay.py` now removes them at
+`player_eliminated`, which also corrects games already saved. The loss that ends the game leaves the final
+board up, as Forge does. Display only: results and stats were never affected.
+
 ### KI-F40 · Sim · a game ended "without a winner (error)" once an opponent whose commander had dealt damage was out
 Found 2026-12-17 (a tester's four-player game with John's Abdel Adrian deck "Ouch that Hertz", round 13, right after a
 land drop), fixed the same day (patch 0037). The player had taken commander damage from Obuun, Mul Daya Ancestor, and
