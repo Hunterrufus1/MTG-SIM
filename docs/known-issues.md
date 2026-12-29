@@ -415,7 +415,7 @@ kept above 3 loyalty when opponents have attackers.
 
 ## Fixed
 
-### KI-F40 · Replay · a dead player's cards stayed on the board, stolen creatures included
+### KI-F42 · Replay · a dead player's cards stayed on the board, stolen creatures included
 Found and fixed 2026-12-22. When a player leaves a game that goes on, everything they own leaves with them
 (CR 800.4a). Forge does this right: owned cards go whoever controls them, cards the dead player had stolen
 go back, and ones they had reanimated are exiled (`EngineTest.stolenCreaturesLeaveWithTheirOwner`; in 8

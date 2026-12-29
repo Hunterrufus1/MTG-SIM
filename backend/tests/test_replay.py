@@ -163,7 +163,7 @@ def test_stolen_cards_sit_under_their_controller() -> None:
 
 
 def test_a_dead_players_cards_leave_with_them() -> None:
-    """Forge logs no moves for the cards a dead player owns, stolen or not (KI-F40)."""
+    """Forge logs no moves for the cards a dead player owns, stolen or not (KI-F42)."""
     angel, bears, tomb = card("Serra Angel", 1), card("Grizzly Bears", 1), card("Entomb", 1)
     giant, wurm, held = card("Hill Giant", 2), card("Craw Wurm", 2), card("Island", 1)
     life = {"life": [40, 40, 40]}
