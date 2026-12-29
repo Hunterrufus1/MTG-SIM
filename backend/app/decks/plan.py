@@ -29,8 +29,9 @@ THEMES: tuple[str, ...] = get_args(Theme)
 MAX_THEMES = 2
 
 # Tags on single cards: cast it early, key card of the deck, don't discard it, sacrifice it first, blink it
-# first (the deck's blink spells pick it before anything else) and don't blink it (never blinked by choice).
-Tag = Literal["cast_early", "key", "keep", "sacrifice_first", "blink", "no_blink"]
+# first (the deck's blink spells pick it before anything else), don't blink it (never blinked by choice) and
+# tutor for it (the deck's tutors, fetch lands and other library searches take it first, Forge patch 0039).
+Tag = Literal["cast_early", "key", "keep", "sacrifice_first", "blink", "no_blink", "tutor"]
 TAGS: tuple[str, ...] = get_args(Tag)
 
 # Combos: two or more cards of the deck that win together. The AI puts one together once its other cards

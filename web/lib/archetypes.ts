@@ -68,6 +68,7 @@ export const TAGS: { id: string; label: string; text: string }[] = [
   { id: "sacrifice_first", label: "Sacrifice first", text: "the first thing to sacrifice" },
   { id: "blink", label: "Blink this", text: "the first thing the deck's blink spells pick" },
   { id: "no_blink", label: "Don't blink", text: "the deck's blink spells leave it alone" },
+  { id: "tutor", label: "Tutor for this", text: "the first card its tutors, fetch lands and other searches take" },
 ];
 
 /** Tags a card can't have together. */

@@ -22,7 +22,9 @@ import forge.game.player.Player;
  * {@code PlayMain1}), a "key card" is valued higher ({@code AIEvaluationModifier}) and never discarded by choice, a
  * "keep" card is not discarded by choice ({@code DoNotDiscardIfAble}), "sacrifice first" marks fodder
  * ({@code SacMe}), "blink" is what the deck's blink spells pick first ({@code BlinkMe}, read by
- * forge/patches/0013), and "don't blink" is never blinked by choice ({@code DontBlink}, patch 0031). Themes Forge's commander plan knows are also handed to it (FLAT_MC_COMMANDER_STRATEGIES), which
+ * forge/patches/0013), and "don't blink" is never blinked by choice ({@code DontBlink}, patch 0031), and
+ * "tutor" is what the deck's tutors, fetch lands and other library searches take first ({@code TutorFor}, patch 0039).
+ * Themes Forge's commander plan knows are also handed to it (FLAT_MC_COMMANDER_STRATEGIES), which
  * the look-ahead scores boards by.
  *
  * <p>Combos (two or more cards that win together) go on the Forge deck as its {@code Combos} AI hint (patch 0033):
@@ -45,7 +47,8 @@ public final class DeckHints {
     public static final int MAX_COMBO_CARDS = 10;
 
     public static final int MAX_THEMES = 2;
-    public static final List<String> TAGS = List.of("cast_early", "key", "keep", "sacrifice_first", "blink", "no_blink");
+    public static final List<String> TAGS = List.of("cast_early", "key", "keep", "sacrifice_first", "blink", "no_blink",
+            "tutor");
 
     /** An enters trigger in rules text: "when this creature enters", "whenever another creature you control enters". */
     static final java.util.regex.Pattern ENTERS_TRIGGER = java.util.regex.Pattern.compile("\\bwhen(ever)? [^.]*?\\benters\\b");
@@ -246,7 +249,7 @@ public final class DeckHints {
                 }
             }
         }
-        List<String> tags = cards.getOrDefault(c.getName(), List.of());
+        List<String> tags = tagsOf(c.getPaperCard().getName());
         if (tags.contains("cast_early")) {
             priority += CAST_EARLY_PRIORITY;
             c.setSVar("PlayMain1", "ALWAYS");
@@ -273,6 +276,27 @@ public final class DeckHints {
         if (tags.contains("no_blink")) {
             c.setSVar("DontBlink", "TRUE");
         }
+        if (tags.contains("tutor")) {
+            c.setSVar("TutorFor", "TRUE");
+        }
+    }
+
+    /**
+     * The tags of a card by Forge's name for it. The deck names a two-faced card "Front // Back"; Forge names it by its
+     * front face, except for split cards.
+     */
+    List<String> tagsOf(String forgeName) {
+        List<String> exact = cards.get(forgeName);
+        if (exact != null) {
+            return exact;
+        }
+        String front = forgeName + " // ";
+        for (Map.Entry<String, List<String>> e : cards.entrySet()) {
+            if (e.getKey().startsWith(front)) {
+                return e.getValue();
+            }
+        }
+        return List.of();
     }
 
     private static boolean isInt(String v) {

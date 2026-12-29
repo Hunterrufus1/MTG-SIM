@@ -415,6 +415,12 @@ kept above 3 loyalty when opponents have attackers.
 
 ## Fixed
 
+### KI-F43 · Forge AI · card tags did nothing on two-faced cards
+Found and fixed 2026-12-29 while adding the "Tutor for this" tag. The deck names a two-faced card "Front // Back" and
+Forge by its front face, and `DeckHints` looked tags up by Forge's name only, so a tag on such a card (Agadeem's
+Awakening // Agadeem, the Undercrypt) was saved and never used. `DeckHints.tagsOf` now finds it by the front face too
+(combos already did). `DeckHintsTest`, `TutorTagTest`.
+
 ### KI-F39 · Sim · replay test failed now and then: test card ids came from hash()
 Found 2026-12-17 on PR 57's CI, fixed in the same PR. The play log and replay tests gave each card the id
 `hash(name) % 1000`, and Python changes string hashes on every run, so about one run in a thousand two cards

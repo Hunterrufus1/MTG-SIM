@@ -1,0 +1,269 @@
+From de6a1399d28533473e1e3029d9f93e3aaf1c9ef5 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Tue, 29 Dec 2026 23:18:28 +0000
+Subject: [PATCH] mtg-sim: cards the deck marks TutorFor are what its library
+ searches take first, flagged tutors included
+
+---
+ .../src/main/java/forge/ai/AiController.java  |   7 +
+ .../src/main/java/forge/ai/TutorMarks.java    | 139 ++++++++++++++++++
+ .../java/forge/ai/ability/ChangeZoneAi.java   |   4 +-
+ .../src/main/java/forge/ai/ability/DigAi.java |  12 ++
+ .../forge/ai/simulation/ComboCatalog.java     |  11 +-
+ 5 files changed, 170 insertions(+), 3 deletions(-)
+ create mode 100644 forge-ai/src/main/java/forge/ai/TutorMarks.java
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
+index 3c3c98b6..fe4f8f51 100644
+--- a/forge-ai/src/main/java/forge/ai/AiController.java
++++ b/forge-ai/src/main/java/forge/ai/AiController.java
+@@ -2411,6 +2411,7 @@ public class AiController {
+             final Card h = spellAbility.getHostCard();
+             return h != null && ((ComputerUtilCard.isCardRemAIDeck(h) && !flatMc && !castsFlaggedPermanent(h) && !castsFlaggedLoot(spellAbility)
+                     && !castsFlaggedSpell(spellAbility)
++                    && !TutorMarks.castsFlaggedTutor(player, spellAbility) // mtg-sim: Vampiric Tutor for a marked card
+                     && !(CardLogic.enabled(player) && CardLogic.copiesFromGraveyard(spellAbility)) // mtg-sim: Mizzix's Mastery
+                     && !("Scapeshift".equals(h.getName()) && RampPlan.valakutAccessible(player) && RampPlan.scapeshiftLethal(player)))
+                     || ("Scapeshift".equals(h.getName()) && RampPlan.scapeshiftMustWait(player))
+@@ -4095,6 +4096,12 @@ public class AiController {
+             return simPicker.chooseCardToHiddenOriginChangeZone(destination, origin, sa, fetchList, player2, decider);
+         }
+ 
++        if (decider == player && player2 == player && sa.getApi() != ApiType.Learn) {
++            final Card marked = TutorMarks.pick(player, destination, origin, sa, fetchList); // mtg-sim deck hint
++            if (marked != null) {
++                return marked;
++            }
++        }
+         if (decider == player && sa.getApi() != ApiType.Learn) {
+             // the win card of a cheating spell, the creature to put into the graveyard: what the deck is built for
+             final Card tinkered = flatMonteCarloActive() && destination == ZoneType.Battlefield && origin.contains(ZoneType.Library)
+diff --git a/forge-ai/src/main/java/forge/ai/TutorMarks.java b/forge-ai/src/main/java/forge/ai/TutorMarks.java
+new file mode 100644
+index 00000000..4637322a
+--- /dev/null
++++ b/forge-ai/src/main/java/forge/ai/TutorMarks.java
+@@ -0,0 +1,139 @@
++package forge.ai;
++
++import java.util.Collections;
++import java.util.Comparator;
++import java.util.List;
++
++import forge.ai.ability.ChangeZoneAi;
++import forge.ai.simulation.ComboCatalog;
++import forge.game.Game;
++import forge.game.ability.ApiType;
++import forge.game.card.Card;
++import forge.game.card.CardCollection;
++import forge.game.card.CardCollectionView;
++import forge.game.card.CardLists;
++import forge.game.card.CardPredicates;
++import forge.game.player.Player;
++import forge.game.player.PlayerPredicates;
++import forge.game.spellability.SpellAbility;
++import forge.game.zone.ZoneType;
++
++/**
++ * mtg-sim: cards the deck's owner marked to be searched for (the SVar {@code TutorFor}, set by the bridge from the deck
++ * hints). Whenever the AI looks through its own library for a card to take (a tutor, a fetch land, a "look at the top
++ * cards" that keeps one), it takes a marked card it does not have yet before anything else; only the last missing card
++ * of a combo the owner listed goes first. A deck without marks plays as before.
++ */
++public final class TutorMarks {
++    private TutorMarks() {
++    }
++
++    public static final String SVAR = "TutorFor";
++    /** Life the AI keeps at least when it casts a flagged tutor that costs life (Vampiric Tutor). */
++    static final int MIN_LIFE = 6;
++
++    /**
++     * The marked card to take from the cards a search of the AI's own library found, or null when it found none (or
++     * the search is not for a card to have: an exile, a graveyard filled with something other than a creature).
++     */
++    public static Card pick(final Player ai, final ZoneType destination, final List<ZoneType> origin,
++                            final SpellAbility sa, final Iterable<Card> found) {
++        if (destination == null || origin == null || !origin.contains(ZoneType.Library)) {
++            return null;
++        }
++        final String logic = sa.getParamOrDefault("AILogic", "");
++        if ("WorstCard".equals(logic) || "Intuition".equals(logic)) {
++            return null; // a card to lose, and a pile chosen as a whole
++        }
++        final CardCollection marked = wanted(ai, destination, sa, found);
++        if (marked.isEmpty()) {
++            return null;
++        }
++        final List<Card> pieces = ComboCatalog.missingDeckPieces(ai, found);
++        if (!pieces.isEmpty()) {
++            return pieces.get(0);
++        }
++        return best(ai, marked, destination);
++    }
++
++    /** The marked cards of the pool that the AI has neither in hand nor in play and that do something where they go. */
++    private static CardCollection wanted(final Player ai, final ZoneType destination, final SpellAbility sa,
++                                         final Iterable<Card> pool) {
++        final CardCollection out = new CardCollection();
++        if (destination != ZoneType.Hand && destination != ZoneType.Battlefield && destination != ZoneType.Library
++                && destination != ZoneType.Graveyard) {
++            return out;
++        }
++        if (destination == ZoneType.Library && sa.getParamOrDefault("LibraryPosition", "0").startsWith("-")) {
++            return out; // to the bottom
++        }
++        CardCollectionView have = null;
++        for (final Card c : pool) {
++            if (!c.hasSVar(SVAR) || !ai.equals(c.getOwner())) {
++                continue;
++            }
++            if (destination == ZoneType.Graveyard && !c.isCreature()) {
++                continue; // Entomb: a creature to bring back
++            }
++            if (destination == ZoneType.Battlefield && c.isAura() && !sa.hasParam("FaceDown") && !canEnchant(ai, c)) {
++                continue;
++            }
++            if (have == null) {
++                have = ai.getCardsIn(ZoneType.Hand, ZoneType.Battlefield);
++            }
++            if (!have.anyMatch(CardPredicates.nameEquals(c.getName()))) {
++                out.add(c);
++            }
++        }
++        return out;
++    }
++
++    private static boolean canEnchant(final Player ai, final Card aura) {
++        final Game game = ai.getGame();
++        return game.getPlayers().stream().anyMatch(PlayerPredicates.canBeAttached(aura, null))
++                || game.getCardsIn(ZoneType.Battlefield).anyMatch(CardPredicates.canBeAttached(aura, null))
++                || game.getCardsIn(ZoneType.Graveyard).anyMatch(CardPredicates.canBeAttached(aura, null));
++    }
++
++    /**
++     * Of several marked cards: among lands the one whose colour the AI is shortest of; otherwise, for a card that still
++     * has to be cast, the best one the mana of the next turn pays for, or the cheapest when it pays for none.
++     */
++    private static Card best(final Player ai, final CardCollection marked, final ZoneType destination) {
++        if (marked.size() == 1) {
++            return marked.get(0);
++        }
++        if (marked.allMatch(CardPredicates.LANDS)) {
++            return ChangeZoneAi.basicManaFixing(ai, marked);
++        }
++        if (destination == ZoneType.Hand || destination == ZoneType.Library) {
++            final Card soon = ChangeZoneAi.nearTermPileCard(ai, marked);
++            return soon != null ? soon : Collections.min(marked, Comparator.comparingInt(Card::getCMC));
++        }
++        return ComputerUtilCard.getBestAI(marked);
++    }
++
++    /**
++     * A tutor whose script says AI:RemoveDeck:All (Vampiric Tutor, Merchant Scroll), which the AI otherwise never casts:
++     * it is cast, when its own AI agrees, while it can find a marked card. Only a plain search that at most costs some
++     * life besides (not Summoner's Pact, which has to be paid for later).
++     */
++    public static boolean castsFlaggedTutor(final Player ai, final SpellAbility sa) {
++        if (!sa.isSpell() || sa.getApi() != ApiType.ChangeZone || !"Library".equals(sa.getParam("Origin"))
++                || sa.usesTargeting() || sa.hasParam("DefinedPlayer") || sa.isCurse()) {
++            return false;
++        }
++        for (SpellAbility sub = sa.getSubAbility(); sub != null; sub = sub.getSubAbility()) {
++            if (sub.getApi() != ApiType.LoseLife || ai.getLife() < MIN_LIFE) {
++                return false;
++            }
++        }
++        final ZoneType destination = ZoneType.smartValueOf(sa.getParam("Destination"));
++        final CardCollectionView library = ai.getSearchableLibrary(sa, ai);
++        if (destination == null || destination == ZoneType.Graveyard || library == null) {
++            return false;
++        }
++        final String type = sa.getParamOrDefault("ChangeType", "Card");
++        return !wanted(ai, destination, sa, CardLists.getValidCards(library, type, ai, sa.getHostCard(), sa)).isEmpty();
++    }
++}
+diff --git a/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java b/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
+index dbc7cfd3..2990ad1a 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
+@@ -562,7 +562,7 @@ public class ChangeZoneAi extends SpellAbilityAi {
+      *            a List<Card> object.
+      * @return a {@link forge.game.card.Card} object.
+      */
+-    private static Card basicManaFixing(final Player ai, List<Card> list) { // Search for a Basic Land
++    public static Card basicManaFixing(final Player ai, List<Card> list) { // Search for a Basic Land
+         final CardCollectionView combined = CardCollection.combine(ai.getCardsIn(ZoneType.Battlefield), ai.getCardsIn(ZoneType.Hand));
+         final List<String> basics = new ArrayList<>();
+ 
+@@ -637,7 +637,7 @@ public class ChangeZoneAi extends SpellAbilityAi {
+     }
+ 
+     /** The best card of the list that the AI can cast with the mana of its next turn, a land when it has none in hand. */
+-    private static Card nearTermPileCard(final Player ai, final CardCollection list) {
++    public static Card nearTermPileCard(final Player ai, final CardCollection list) {
+         int mana = ComputerUtilMana.getAvailableManaEstimate(ai, false);
+         final boolean landInHand = ai.getCardsIn(ZoneType.Hand).anyMatch(CardPredicates.LANDS);
+         if (landInHand) {
+diff --git a/forge-ai/src/main/java/forge/ai/ability/DigAi.java b/forge-ai/src/main/java/forge/ai/ability/DigAi.java
+index 1b034d96..6d3a9b3d 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/DigAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/DigAi.java
+@@ -19,6 +19,7 @@ import forge.game.spellability.SpellAbility;
+ import forge.game.zone.ZoneType;
+ import forge.util.TextUtil;
+ 
++import java.util.List;
+ import java.util.Map;
+ 
+ public class DigAi extends SpellAbilityAi {
+@@ -168,6 +169,17 @@ public class DigAi extends SpellAbilityAi {
+             return null;
+         }
+ 
++        if (sa.getActivatingPlayer() == ai && relatedPlayer == ai
++                && "Library".equalsIgnoreCase(sa.getParamOrDefault("SourceZone", "Library"))) {
++            // mtg-sim: a card the deck's owner marked to be searched for
++            final ZoneType to = ZoneType.smartValueOf(sa.getParamOrDefault("DestinationZone", "Hand"));
++            final Card marked = to != ZoneType.Hand && to != ZoneType.Battlefield ? null
++                    : TutorMarks.pick(ai, to, List.of(ZoneType.Library), sa, valid);
++            if (marked != null) {
++                return marked;
++            }
++        }
++
+         if ("Battlefield".equalsIgnoreCase(sa.getParamOrDefault("DestinationZone", "")) && relatedPlayer == ai
+                 && sa.getActivatingPlayer() == ai) {
+             // a second copy of a legend it already controls only goes to the legend rule (Birthing Ritual, Phelia)
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/ComboCatalog.java b/forge-ai/src/main/java/forge/ai/simulation/ComboCatalog.java
+index 6d0c9a28..26974ef7 100644
+--- a/forge-ai/src/main/java/forge/ai/simulation/ComboCatalog.java
++++ b/forge-ai/src/main/java/forge/ai/simulation/ComboCatalog.java
+@@ -225,6 +225,15 @@ public final class ComboCatalog {
+      * Empty when no combo is one card short.
+      */
+     public static List<Card> missingPieces(final Player ai, final Iterable<Card> pool) {
++        return ai == null ? new ArrayList<>() : missingPieces(ai, pool, ownEntries(ai));
++    }
++
++    /** The same for the combos the deck's owner listed only (mtg-sim deck hints). */
++    public static List<Card> missingDeckPieces(final Player ai, final Iterable<Card> pool) {
++        return missingPieces(ai, pool, deckEntries(ai));
++    }
++
++    private static List<Card> missingPieces(final Player ai, final Iterable<Card> pool, final List<Entry> entries) {
+         final List<Card> out = new ArrayList<>();
+         if (ai == null || pool == null) {
+             return out;
+@@ -237,7 +246,7 @@ public final class ComboCatalog {
+         }
+         final List<Card> candidates = new ArrayList<>();
+         final java.util.Map<Card, Integer> rank = new java.util.HashMap<>();
+-        for (final Entry e : ownEntries(ai)) {
++        for (final Entry e : entries) {
+             Set<String> empty = null;
+             int open = 0;
+             for (final Set<String> slot : e.slots) {
+-- 
+2.43.0
+
