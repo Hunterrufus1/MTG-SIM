@@ -30,12 +30,18 @@ import forge.game.GameState;
 import forge.game.GameType;
 import forge.game.Match;
 import forge.game.card.Card;
+import forge.game.event.GameEventCardStatsChanged;
+import forge.game.event.GameEventPlayerPriority;
+import forge.game.event.GameEventTurnPhase;
+import forge.game.phase.PhaseType;
 import forge.game.player.Player;
+import forge.game.player.PlayerView;
 import forge.game.player.RegisteredPlayer;
 import forge.game.replacement.ReplacementHandler;
 import forge.game.spellability.Spell;
 import forge.game.zone.ZoneType;
 import forge.player.GamePlayerUtil;
+import forge.trackable.Tracker;
 
 /**
  * The speed changes: CPU-time game limits, and Forge's performance mode (tap and untap replacements looked for only
@@ -83,7 +89,7 @@ class SpeedChangesTest {
     void cpuClockCountsWork() {
         // Only that work counts: the clock is the whole process's CPU time, so just after start-up the JIT and
         // the garbage collector add to it too (CI saw 540 ms during a 500 ms sleep). That waiting doesn't count
-        // is checked end to end by idleTurnUnderTheBackstopIsNotStopped.
+        // is checked end to end by idleWaitUnderTheBackstopIsNotStopped.
         assumeTrue(CpuClock.measuresCpu(), "no process CPU time on this JVM");
         long cpu0 = CpuClock.nanos();
         long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
@@ -97,10 +103,10 @@ class SpeedChangesTest {
     }
 
     @Test
-    void idleTurnUnderTheBackstopIsNotStopped() throws Exception {
+    void idleWaitUnderTheBackstopIsNotStopped() throws Exception {
         assumeTrue(assets != null && CpuClock.measuresCpu(), "MTGSIM_FORGE_ASSETS not set");
         GameRunner.Request req = duel(7);
-        req.rules.maxTurnSeconds = 2;
+        req.rules.maxActionSeconds = 2;
         // a 4 s wait uses no CPU: before, the 2 s wall-clock limit stopped the game here; now only the CPU
         // limit (2 s) or the wall-clock backstop (3 x 2 s) can
         ObjectNode r = new GameRunner().run(req, e -> {
@@ -112,16 +118,16 @@ class SpeedChangesTest {
                 }
             }
         });
-        // only the slept turn matters: on a slow runner a later turn can really use 2 s of CPU (KI-F29)
+        // only the slept turn matters: on a slow runner a later decision can really use 2 s of CPU (KI-F29)
         boolean stoppedAtTheWait = r.get("end_reason").asText().equals("timeout") && r.get("rounds").asInt() <= 2;
         assertFalse(stoppedAtTheWait, r.toString());
     }
 
     @Test
-    void busyTurnIsStoppedByCpuTime() throws Exception {
+    void busyGameWithoutActionsIsStoppedByCpuTime() throws Exception {
         assumeTrue(assets != null && CpuClock.measuresCpu(), "MTGSIM_FORGE_ASSETS not set");
         GameRunner.Request req = duel(7);
-        req.rules.maxTurnSeconds = 2;
+        req.rules.maxActionSeconds = 2;
         ObjectNode r = new GameRunner().run(req, e -> {
             if (e.get("type").asText().equals("turn_start") && e.get("turn").asInt() == 2) {
                 long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
@@ -133,7 +139,49 @@ class SpeedChangesTest {
             }
         });
         assertEquals("timeout", r.get("end_reason").asText());
-        assertTrue(r.get("error").asText().contains("CPU time (stuck turn)"), r.toString());
+        assertTrue(r.get("error").asText().contains("no game action for 2 s of CPU time in round 2"), r.toString());
+    }
+
+    @Test
+    void longTurnThatKeepsMovingIsNotStopped() throws Exception {
+        assumeTrue(assets != null && CpuClock.measuresCpu(), "MTGSIM_FORGE_ASSETS not set");
+        GameRunner.Request req = duel(7);
+        req.rules.maxActionSeconds = 3;
+        req.rules.turnCap = 8;
+        // each action takes 0.8 s, so one turn takes far longer than the limit but never stands still for it
+        java.util.Set<String> actions = java.util.Set.of("draw", "zone_change", "land_played", "spell_cast", "resolve");
+        long limit = TimeUnit.SECONDS.toNanos(req.rules.maxActionSeconds);
+        long[] turn = new long[1]; // time spent in the current turn
+        long[] longest = new long[1];
+        ObjectNode r = new GameRunner().run(req, e -> {
+            if (e.get("type").asText().equals("turn_start")) {
+                turn[0] = 0;
+            } else if (actions.contains(e.get("type").asText()) && longest[0] < 2 * limit) {
+                long start = System.nanoTime();
+                while (System.nanoTime() - start < TimeUnit.MILLISECONDS.toNanos(800)) {
+                    Thread.onSpinWait();
+                }
+                turn[0] += System.nanoTime() - start;
+                longest[0] = Math.max(longest[0], turn[0]);
+            }
+        });
+        assertTrue(longest[0] > limit, "no turn had enough actions to pass the limit: " + longest[0]);
+        assertEquals("turn_cap", r.get("end_reason").asText(), r.toString());
+    }
+
+    @Test
+    void onlyEventsThatMoveTheGameCountAsActions() {
+        EventLogger logger = new EventLogger(null, new RulesConfig(), Map.of(0, 0, 1, 1), e -> { });
+        PlayerView a = new PlayerView(0, new Tracker());
+        PlayerView b = new PlayerView(1, new Tracker());
+        assertTrue(logger.isAction(new GameEventTurnPhase(a, PhaseType.MAIN1, "")));
+        assertTrue(logger.isAction(new GameEventPlayerPriority(a, PhaseType.MAIN1, a)));
+        // an AI that keeps picking a spell it can't pay for gets priority back each time: going nowhere
+        assertFalse(logger.isAction(new GameEventPlayerPriority(a, PhaseType.MAIN1, a)));
+        assertFalse(logger.isAction(new GameEventCardStatsChanged(List.of())));
+        // passing to the next player moves the game on
+        assertTrue(logger.isAction(new GameEventPlayerPriority(a, PhaseType.MAIN1, b)));
+        assertTrue(logger.isAction(new GameEventPlayerPriority(a, PhaseType.MAIN1, a)));
     }
 
     /** Whether each named card on p0's battlefield could untap in p0's untap step and could be tapped. */

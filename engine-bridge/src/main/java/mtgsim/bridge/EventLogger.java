@@ -28,12 +28,14 @@ import forge.game.event.GameEventBlockersDeclared;
 import forge.game.event.EventValueChangeType;
 import forge.game.event.GameEventCardChangeZone;
 import forge.game.event.GameEventCardCounters;
+import forge.game.event.GameEventCardDamaged;
 import forge.game.event.GameEventCardStatsChanged;
 import forge.game.event.GameEventGameStarted;
 import forge.game.event.GameEventLandPlayed;
 import forge.game.event.GameEventMulligan;
 import forge.game.event.GameEventPlayerDamaged;
 import forge.game.event.GameEventPlayerLivesChanged;
+import forge.game.event.GameEventPlayerPriority;
 import forge.game.event.GameEventSpellAbilityCast;
 import forge.game.event.GameEventSpellResolved;
 import forge.game.event.GameEventTurnBegan;
@@ -64,9 +66,11 @@ public final class EventLogger {
     private RoundCounter rounds;
     private int seq = 0;
     private String endReason = null;
-    // when the current turn began, read by the runner's stall check on another thread
-    private volatile long turnStartNanos = System.nanoTime();
-    private volatile long turnStartCpuNanos = CpuClock.nanos();
+    // when the last game action happened (see isAction), read by the runner's stall check on another thread
+    private volatile long lastActionNanos = System.nanoTime();
+    private volatile long lastActionCpuNanos = CpuClock.nanos();
+    /** Who last got priority, by player id (-1: nobody yet). */
+    private int priorityPlayer = -1;
     // card id -> seat controlling it on the battlefield, to spot control changes (Forge moves a stolen
     // permanent between battlefields without a GameEventCardChangeZone)
     private final Map<Integer, Integer> battlefieldSeat = new HashMap<>();
@@ -143,14 +147,43 @@ public final class EventLogger {
         return endReason;
     }
 
-    /** Seconds since the current turn began (or since the logger was made, before the first turn). */
-    public double secondsIntoTurn() {
-        return (System.nanoTime() - turnStartNanos) / 1e9;
+    /** Seconds since the last game action (or since the logger was made, before the first one). */
+    public double secondsSinceAction() {
+        return (System.nanoTime() - lastActionNanos) / 1e9;
     }
 
-    /** CPU seconds the engine has used since the current turn began (see CpuClock). */
-    public double cpuSecondsIntoTurn() {
-        return (CpuClock.nanos() - turnStartCpuNanos) / 1e9;
+    /** CPU seconds the engine has used since the last game action (see CpuClock). */
+    public double cpuSecondsSinceAction() {
+        return (CpuClock.nanos() - lastActionCpuNanos) / 1e9;
+    }
+
+    /**
+     * Whether an event means the game moved on: a turn or step began, a player did something or passed priority to
+     * the next player, or something changed in play. Left out are events a stuck AI can cause without getting
+     * anywhere: stats re-applied, lands tapped and mana added for a spell that is then not cast, and priority coming
+     * back to the same player.
+     */
+    boolean isAction(GameEvent ev) {
+        if (ev instanceof GameEventPlayerPriority e) {
+            int p = e.priority() == null ? -1 : e.priority().getId();
+            boolean moved = p != priorityPlayer;
+            priorityPlayer = p;
+            return moved;
+        }
+        return ev instanceof GameEventGameStarted
+                || ev instanceof GameEventMulligan
+                || ev instanceof GameEventTurnBegan
+                || ev instanceof GameEventTurnPhase
+                || ev instanceof GameEventLandPlayed
+                || ev instanceof GameEventSpellAbilityCast
+                || ev instanceof GameEventSpellResolved
+                || ev instanceof GameEventAttackersDeclared
+                || ev instanceof GameEventBlockersDeclared
+                || ev instanceof GameEventPlayerDamaged
+                || ev instanceof GameEventCardDamaged
+                || ev instanceof GameEventPlayerLivesChanged
+                || ev instanceof GameEventCardChangeZone
+                || ev instanceof GameEventCardCounters;
     }
 
     public int round() {
@@ -167,6 +200,10 @@ public final class EventLogger {
 
     @Subscribe
     public void receive(GameEvent ev) {
+        if (isAction(ev)) {
+            lastActionNanos = System.nanoTime();
+            lastActionCpuNanos = CpuClock.nanos();
+        }
         try {
             handle(ev);
         } catch (RuntimeException e) {
@@ -228,8 +265,6 @@ public final class EventLogger {
             if (turnStarts == 0) {
                 emitOpeningHands();
             }
-            turnStartNanos = System.nanoTime();
-            turnStartCpuNanos = CpuClock.nanos();
             ObjectNode n = base("turn_start");
             n.put("seat", seat);
             n.put("forge_turn", e.turnNumber());

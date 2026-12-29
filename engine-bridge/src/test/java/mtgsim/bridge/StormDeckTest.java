@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -13,8 +14,21 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import forge.ai.AiProps;
+import forge.deck.Deck;
+import forge.game.Game;
+import forge.game.GameEndReason;
+import forge.game.GameRules;
+import forge.game.GameState;
+import forge.game.GameType;
+import forge.game.Match;
+import forge.game.event.GameEventPlayerPriority;
+import forge.game.event.GameEventTurnBegan;
+import forge.game.player.RegisteredPlayer;
+import forge.player.GamePlayerUtil;
+
 /**
- * Plays from John's Ral, Monsoon Mage storm deck that the AI got wrong (Forge patch 0035). Plays puzzles, so it needs
+ * Plays from John's Ral, Monsoon Mage storm deck that the AI got wrong (Forge patches 0035 and 0038). Plays puzzles, so it needs
  * Forge's assets (skipped otherwise).
  */
 class StormDeckTest {
@@ -181,5 +195,55 @@ class StormDeckTest {
         assertTrue(cast("Mizzix's Mastery"), "Mizzix's Mastery was not cast: " + r);
         assertFalse(zone(r, 0, "graveyard").contains("Lava Axe"), r.toString());
         assertTrue(r.get("players").get(1).get("lost").asBoolean(), "the copied Lava Axe should kill: " + r);
+    }
+
+    /** Counts how often a player gets priority. */
+    public static final class PriorityCounter {
+        int count = 0;
+
+        @com.google.common.eventbus.Subscribe
+        public void receive(GameEventPlayerPriority e) {
+            count++;
+        }
+    }
+
+    @Test
+    void aCastThatFailedIsNotTriedAgain() throws Exception {
+        assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
+        // The AI approves the card Flashback without a target, so the cast fails (patch 0038). It used to pick it again
+        // up to 999 times in a row, getting priority back each time: a minute without a game action on a big board.
+        GameRules rules = new GameRules(GameType.Puzzle);
+        rules.setAppliedVariants(EnumSet.of(GameType.Puzzle));
+        rules.setGamesPerMatch(1);
+        String profile = GameRunner.derivedProfile("", "flaggedspells", AiProps.FLAGGED_SPELLS, "true");
+        List<RegisteredPlayer> players = new ArrayList<>();
+        for (int seat = 0; seat < 2; seat++) {
+            RegisteredPlayer rp = new RegisteredPlayer(new Deck());
+            rp.setStartingHand(0);
+            rp.setPlayer(GamePlayerUtil.createAiPlayer("P" + seat, seat, profile));
+            players.add(rp);
+        }
+        Match match = new Match(rules, players, "failed-cast");
+        Game game = match.createGame();
+        game.setNoGUIUser();
+        GameState state = new GameState();
+        state.parse(List.of(state("p0battlefield=Mountain;Mountain;Mountain;Mountain;Mountain", "p0hand=Flashback",
+                "p0graveyard=Lava Axe;Lava Spike;Divination", "p0library=Island;Island;Island;Island;Island;Island")));
+        PriorityCounter priority = new PriorityCounter();
+        Thread t = new Thread(() -> match.startGame(game, () -> {
+            state.applyToGame(game);
+            game.subscribeToEvents(priority);
+            // the first turn only
+            game.subscribeToEvents(new Object() {
+                @com.google.common.eventbus.Subscribe
+                public void receive(GameEventTurnBegan e) {
+                    game.setGameOver(GameEndReason.Draw);
+                }
+            });
+        }), "Game failed cast");
+        t.start();
+        t.join(60_000);
+        assertFalse(t.isAlive(), "the turn did not end");
+        assertTrue(priority.count > 0 && priority.count < 100, "priority was given " + priority.count + " times in a turn");
     }
 }
