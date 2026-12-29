@@ -137,11 +137,11 @@ class EngineTest {
     }
 
     @Test
-    void stuckTurnIsStoppedEarly() throws Exception {
+    void stuckGameIsStoppedEarly() throws Exception {
         assumeTrue(assets != null, "MTGSIM_FORGE_ASSETS not set");
         GameRunner.Request req = duel(7);
-        req.rules.maxTurnSeconds = 2;
-        // the event sink runs on the game thread, so sleeping in it stalls the turn like a stuck AI.
+        req.rules.maxActionSeconds = 2;
+        // the event sink runs on the game thread, so sleeping in it stalls the game like a stuck AI.
         // Without the stall check the game would carry on after the sleep and end normally.
         ObjectNode r = new GameRunner().run(req, e -> {
             if (e.get("type").asText().equals("turn_start") && e.get("turn").asInt() == 2) {
@@ -153,7 +153,7 @@ class EngineTest {
             }
         });
         assertEquals("timeout", r.get("end_reason").asText());
-        assertTrue(r.get("error").asText().contains("stuck turn"), r.toString());
+        assertTrue(r.get("error").asText().contains("no game action for "), r.toString());
     }
 
     static ObjectNode deckPlan(List<ObjectNode> events, int seat) {

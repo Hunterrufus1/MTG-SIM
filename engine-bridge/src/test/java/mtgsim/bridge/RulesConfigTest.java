@@ -19,7 +19,9 @@ class RulesConfigTest {
         assertEquals(21, r.commanderDamage);
         assertNull(r.firstMulliganFree);
         assertEquals(25, r.turnCap);
-        assertEquals(180, r.maxTurnSeconds);
+        assertEquals(45, r.maxActionSeconds);
+        // the AI gives up on a slow decision before the game counts as stuck
+        assertTrue(r.aiTimeoutSeconds < r.maxActionSeconds);
         r.validate();
     }
 

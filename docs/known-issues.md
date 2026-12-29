@@ -54,7 +54,7 @@ measure the detector's false-positive rate.
 Found 2026-11-23, Phase 0. `AiController` and `AvailableActions` use `System.nanoTime()` deadlines
 for some decisions, and `Game.AI_TIMEOUT` defaults to 5 s. On a loaded machine, a decision can time
 out differently, so the same seed can play a different game. **Mitigated:** the bridge sets
-`AI_TIMEOUT` to 60 s, and 20 of 20 seeded replays matched. It isn't eliminated, though. A very slow
+`AI_TIMEOUT` to 60 s (30 s since 2026-12-29, KI-17), and 20 of 20 seeded replays matched. It isn't eliminated, though. A very slow
 host, or many workers per core, could still diverge. A full fix would patch those deadlines to count
 actions instead of time.
 
@@ -150,6 +150,13 @@ limits counted wall-clock time, so with many engines sharing the cores, slow tur
 limits now count the engine's CPU time (`CpuClock`), with the wall clock as a backstop at three times the
 limit, and the client's watchdog and the stale-run check wait correspondingly longer. Patch 0014 also cuts
 the slowest block search (KI-34). Reopen with the run's decks if "s of CPU time (stuck turn)" draws persist.
+
+Update 2026-12-29: the per-turn limit is replaced (John's request). A game now times out when 45 s of CPU time
+pass without any game action (`max_action_seconds`, error "no game action for 45 s of CPU time in round R"), so a
+long turn that keeps moving is no longer cut off. The 600 s limit on a whole game is unchanged. See forge-notes.
+The other side of it: an optional loop that keeps taking actions (KI-47) used to stop at 180 s and now runs until
+Forge spots it, 200,000 events or 600 s. In 24 test games one such turn (Glorious Protector and Felidar Guardian
+going round, seed 1, game 11) ran 354 s of CPU time and then ran out of memory (KI-32).
 
 ### KI-18 · Replay · what the board view can't show yet
 Found 2026-11-24, Phase 3. The replay board is rebuilt from the event log, which doesn't record
@@ -414,6 +421,15 @@ the same round; 10 of 11 Prodigies died. The +1 was used 4 times. A planeswalker
 kept above 3 loyalty when opponents have attackers.
 
 ## Fixed
+
+### KI-F41 · Forge AI · the AI retried a cast that can't work up to 999 times in a row
+Found and fixed 2026-12-29 while testing the 45 s inactivity limit (KI-17). With the card Flashback in hand and spells
+in the graveyard, `castsFlaggedSpell` (patch 0020) approves it without choosing a target, so the cast fails. Forge
+notes the failure, but only `canPlaySa` looked at the note and our own approvals skip it, so the AI picked Flashback
+again until Forge's 999-try cap, then passed without casting anything else. On a big storm board that took about 30 s
+each time, twice in a row, with nothing happening: one of 24 test games timed out that a longer limit let finish.
+Patch 0038 skips a cast that failed this turn (`StormDeckTest.aCastThatFailedIsNotTriedAgain`). Still open: choosing
+a target for Flashback, so that it is cast.
 
 ### KI-F39 · Sim · replay test failed now and then: test card ids came from hash()
 Found 2026-12-17 on PR 57's CI, fixed in the same PR. The play log and replay tests gave each card the id
