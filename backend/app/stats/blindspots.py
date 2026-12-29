@@ -6,7 +6,7 @@ mind:
 - ``unplayable``: Forge marks the card's script ``AI:RemoveDeck:All`` (see ``app.cards.forge_ai``).
 - ``rarely_cast``: across the deck's past runs, the AI drew the card in at least ``MIN_DRAWN`` games and
   cast it in at most ``MAX_CAST_SHARE`` of them. Instants are left out (holding one up is often right),
-  and so are cards already in the first list.
+  and so are lands (played, one a turn, not cast) and cards already in the first list.
 """
 
 from __future__ import annotations
@@ -46,7 +46,10 @@ def rarely_cast(
     types = type_lines or {}
     out: list[dict[str, Any]] = []
     for c in cards:
-        if c.card in skipped or c.games_drawn < MIN_DRAWN or "Instant" in types.get(c.card, ""):
+        type_line = types.get(c.card, "")
+        if c.card in skipped or c.games_drawn < MIN_DRAWN or "Instant" in type_line:
+            continue
+        if "Land" in type_line.split(" // ")[0]:
             continue
         share = c.games_cast / c.games_drawn
         if share <= MAX_CAST_SHARE:

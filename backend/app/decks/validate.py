@@ -13,6 +13,12 @@ from app.decks.parser import ParsedDeck
 
 BANLISTS = {"official": "commander", "duel": "duel", "none": None}
 BASIC_OK = {"Plains", "Island", "Swamp", "Mountain", "Forest", "Wastes"}
+
+
+def is_basic_land(name: str) -> bool:
+    return name in BASIC_OK or name.startswith("Snow-Covered ")
+
+
 ANY_NUMBER = {
     "Relentless Rats",
     "Shadowborn Apostle",
@@ -101,12 +107,7 @@ def validate_deck(
         if info is None:
             v.errors.append(_unknown(name, cards))
             continue
-        if (
-            qty > 1
-            and name not in BASIC_OK
-            and name not in ANY_NUMBER
-            and not name.startswith("Snow-Covered")
-        ):
+        if qty > 1 and not is_basic_land(name) and name not in ANY_NUMBER:
             v.errors.append(f"{name}: {qty} copies; singleton allows 1")
         if fmt is not None and info.legality(fmt) == "banned":
             v.errors.append(f"{name} is banned ({banned_list} list)")

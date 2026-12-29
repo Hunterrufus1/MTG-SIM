@@ -219,7 +219,7 @@ function CardTable({ rows }: { rows: CardRow[] }) {
         <Table
           caption="Win rate when drawn"
           head={["Card", "Drawn in", "Win rate drawn", "Not drawn", "Difference"]}
-          rows={shown.slice(0, 60).map((r) => [
+          rows={shown.map((r) => [
             <span key="c" className={r.low_sample ? "text-muted" : ""}>
               {r.card}
             </span>,
@@ -273,7 +273,7 @@ function ImpactTable({ rows }: { rows: CardImpact[] }) {
         <Table
           caption="Card impact"
           head={["Card", "Cast in", "Impact", "Verdict", "Reliability"]}
-          rows={shown.slice(0, 60).map((r) => {
+          rows={shown.map((r) => {
             const rel = RELIABILITY[r.reliability ?? "little"];
             return [
               <span key="c" className={r.reliability === "little" ? "text-muted" : ""}>
@@ -466,7 +466,7 @@ export function ReportView({ rep }: { rep: Report }) {
       {rep.card_win_rate && (
         <Section
           title="Win rate when a card is drawn"
-          note="Lands and commanders left out. Long games draw more cards, so compare the difference column, not the raw rate."
+          note="Basic lands and commanders left out. Long games draw more cards, so compare the difference column, not the raw rate."
         >
           <div role="tablist" className="flex flex-wrap gap-2">
             {names.map((d, i) => (
@@ -489,7 +489,7 @@ export function ReportView({ rep }: { rep: Report }) {
       {rep.card_impact && (
         <Section
           title={`Card impact: ${names[deckTab] ?? ""}`}
-          note="Win rate in the games this deck cast the card, minus the deck's overall win rate. Helps or Hurts only when the whole 95% range is on one side of zero; pick the deck in the tabs above."
+          note="Win rate in the games this deck cast the card (or played it, for a nonbasic land), minus the deck's overall win rate. Helps or Hurts only when the whole 95% range is on one side of zero; pick the deck in the tabs above."
         >
           <ImpactTable rows={rep.card_impact[deckTab] ?? []} />
         </Section>
