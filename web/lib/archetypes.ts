@@ -62,7 +62,7 @@ export const THEMES: { id: string; label: string; text: string }[] = [
 ];
 
 export const TAGS: { id: string; label: string; text: string }[] = [
-  { id: "cast_early", label: "Cast early", text: "cast it as soon as it can" },
+  { id: "cast_early", label: "Cast early", text: "cast it as soon as it can; a land is played before other lands" },
   { id: "key", label: "Key card", text: "worth more, never discarded by choice" },
   { id: "keep", label: "Keep", text: "never discarded by choice" },
   { id: "sacrifice_first", label: "Sacrifice first", text: "the first thing to sacrifice" },

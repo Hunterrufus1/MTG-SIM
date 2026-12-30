@@ -422,6 +422,12 @@ kept above 3 loyalty when opponents have attackers.
 
 ## Fixed
 
+### KI-F44 · Forge AI · "cast early" did nothing on lands
+Reported by John and fixed 2026-12-30: a tagged Field of the Dead stayed in hand while Islands were played. The tag only
+set how early a spell is tried, and the AI picks its land drop elsewhere (`chooseBestLandToPlay`, `LandPlanner`), by
+colours, whether the land enters tapped, and mana, never by its trigger. A tagged land is now played before untagged
+ones, tapped or not (Forge patch 0040, AI_VERSION forge-default-32), even if that delays a spell. `LandTagTest`.
+
 ### KI-F43 · Forge AI · card tags did nothing on two-faced cards
 Found and fixed 2026-12-29 while adding the "Tutor for this" tag. The deck names a two-faced card "Front // Back" and
 Forge by its front face, and `DeckHints` looked tags up by Forge's name only, so a tag on such a card (Agadeem's
