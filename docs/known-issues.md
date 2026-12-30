@@ -420,6 +420,14 @@ Found 2026-12-17 (same Ral deck, after PR 55). Ral now always flips with 5 or 6 
 the same round; 10 of 11 Prodigies died. The +1 was used 4 times. A planeswalker the deck depends on should be
 kept above 3 loyalty when opponents have attackers.
 
+### KI-52 · Forge engine · a tester lost although lifelink should have saved them (not reproduced)
+Reported through John 2026-12-30, without a game or card names. Forge adds lifelink's life before it takes off the
+damage of the same step (`GameAction.dealDamage`) and checks for 0 life after both, so lifelink does save the player:
+`LifelinkTest` covers an unblocked attacker, trample, lifelink from another card, four players and noncombat damage.
+Losses that look like this but follow the rules: first strike damage kills before regular lifelink damage is dealt (the
+play log now says "first-strike combat damage"); "whenever this deals damage, you gain that much life" (Spirit Link) is
+a trigger and comes too late; 21 commander damage and poison ignore life. Needs the tester's game to go further.
+
 ## Fixed
 
 ### KI-F46 · Forge AI · took big hits with spare token blockers idle (was KI-50)

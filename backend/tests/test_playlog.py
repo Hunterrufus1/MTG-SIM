@@ -122,6 +122,23 @@ def test_public_log_reads_like_a_game() -> None:
     assert log["turns"][1]["life"] == [40, 40] and log["turns"][1]["active"] == 0
 
 
+def test_first_strike_damage_is_named() -> None:
+    """A player killed by first strike loses before their lifelink blocker deals damage: the log says why."""
+    knight = card("White Knight", 1)
+    hit = {"type": "damage", "turn": 1, "source": knight, "target": {"player": 0}, "amount": 2}
+    events = [
+        {"type": "turn_start", "turn": 1, "seat": 1, "state": {"life": [2, 40]}},
+        {**hit, "combat": True, "phase": "combat_first_strike_damage"},
+        {**hit, "combat": True, "phase": "combat_damage"},
+        {**hit, "combat": False, "phase": "combat_first_strike_damage"},
+    ]
+    assert lines(public_log(events, NAMES)) == [
+        "White Knight deals 2 first-strike combat damage to Elves",
+        "White Knight deals 2 combat damage to Elves",
+        "White Knight deals 2 damage to Elves",
+    ]
+
+
 def test_caster_is_who_cast_it_not_the_owner() -> None:
     """Tinybones lets seat 1 cast seat 0's exiled card: the log names seat 1 (KI-20)."""
     events = [

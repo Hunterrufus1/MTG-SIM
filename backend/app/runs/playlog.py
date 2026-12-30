@@ -196,6 +196,8 @@ def build_log(events: Iterable[Event], names: list[str]) -> dict[str, Any]:
             hit = (e.get("target") or {}).get("player")
             amount = int(e.get("amount", 0))
             how = "combat damage" if e.get("combat") else "damage"
+            if e.get("phase") == "combat_first_strike_damage" and e.get("combat"):
+                how = "first-strike combat damage"  # a step of its own, before regular damage
             log.add(f"{_card(e.get('source'))} deals {amount} {how} to {log.who(hit)}", hit)
             if isinstance(hit, int):
                 pending[hit] = pending.get(hit, 0) + amount
