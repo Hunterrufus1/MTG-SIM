@@ -135,6 +135,9 @@ public final class PuzzleRunner {
             if (req.rules.aiPaidCostAbilities) {
                 profile = GameRunner.derivedProfile(profile, "paidcost", forge.ai.AiProps.PAID_COST_ABILITIES, "true");
             }
+            if (req.rules.aiTokenBlocks) {
+                profile = GameRunner.derivedProfile(profile, "tokenblocks", forge.ai.AiProps.TOKEN_BLOCKS, "true");
+            }
             rp.setPlayer(GamePlayerUtil.createAiPlayer("P" + seat, seat, profile));
             players.add(rp);
         }

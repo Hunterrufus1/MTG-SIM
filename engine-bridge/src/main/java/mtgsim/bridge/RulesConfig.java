@@ -125,6 +125,17 @@ public final class RulesConfig {
     public boolean aiPaidCostAbilities = true;
 
     /**
+     * Spare creature tokens block when the damage they stop is worth more than they are, at any life total (Forge
+     * patch 0042). Forge alone chump blocks only when combat would leave the player under about 4 life.
+     */
+    @JsonProperty("ai_token_blocks")
+    public boolean aiTokenBlocks = true;
+
+    /** Deck slots that get ai_token_blocks; empty means every deck. For measuring one deck's gain in a game. */
+    @JsonProperty("ai_token_blocks_slots")
+    public java.util.List<Integer> aiTokenBlocksSlots = new java.util.ArrayList<>();
+
+    /**
      * Seconds the AI may think per decision; past that it passes and the game goes on. Forge's default is 5; a
      * deadline that fires changes the game, so batches use a large value to stay deterministic under load. It must
      * stay well under max_action_seconds, or a slow decision ends the game instead of being cut short.

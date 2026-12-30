@@ -1,5 +1,6 @@
 {
   "passing": [
+    "block-01-spare-tokens",
     "flagged-01-windfall",
     "flagged-02-past-in-flames",
     "hold-up-01-counter-the-burn",

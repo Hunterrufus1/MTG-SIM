@@ -1,0 +1,17 @@
+id: block-01-spare-tokens
+category: block
+description: From a real game (KI-50). Eight pumped, indestructible cats attack for 40 into eight Zombie and four Treefolk tokens; don't stop at one block and fall to 7.
+players: 2
+seat: 0
+turns: 0
+state: |
+  activeplayer=p1
+  activephase=COMBAT_DECLARE_ATTACKERS
+  p0life=40
+  p0battlefield=T:b_2_2_zombie;T:b_2_2_zombie;T:b_2_2_zombie;T:b_2_2_zombie;T:b_2_2_zombie;T:b_2_2_zombie;T:b_2_2_zombie;T:b_2_2_zombie;T:g_3_4_treefolk_reach;T:g_3_4_treefolk_reach;T:g_3_4_treefolk_reach;T:g_3_4_treefolk_reach
+  p0library=Forest;Forest;Forest
+  p1life=41
+  p1battlefield=Roaming Throne|Counters:P1P1=3|Attacking;Ajani's Chosen|Counters:P1P1=3|Attacking;Leonin Vanguard|Counters:P1P1=5|Attacking;Leonin Elder|Counters:P1P1=4|Attacking;Trained Caracal|Counters:P1P1=3|Attacking;T:w_1_1_cat|Counters:P1P1=3|Attacking;T:w_1_1_cat|Counters:P1P1=3|Attacking;T:w_1_1_cat|Counters:P1P1=3|Attacking;Avacyn, Angel of Hope
+  p1library=Plains;Plains;Plains
+accept:
+  - life_at_least: {seat: 0, life: 25}

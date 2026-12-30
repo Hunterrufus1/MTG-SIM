@@ -422,6 +422,20 @@ kept above 3 loyalty when opponents have attackers.
 
 ## Fixed
 
+### KI-F46 · Forge AI · took big hits with spare token blockers idle (was KI-50)
+Found and fixed 2026-12-30 (John's game: 8 Zombie and 4 Treefolk tokens, 40 life, 8 attackers, one block, 33 damage).
+`AiBlockController` makes chump blocks only while combat would end below 4 life (`AI_IN_DANGER_THRESHOLD`) and stops at
+the first block that gets it back there, so what a token is worth against the damage it stops was never compared. Forge
+patch 0042 (`forge.ai.TokenBlocks`, rule `ai_token_blocks`, on by default) compares them at any life total: see
+`docs/forge-notes.md`. The same combat now ends at 32 life instead of 7. Only tokens do this; nontoken creatures
+still chump only in danger. `TokenBlocksTest`, puzzle `block-01-spare-tokens`.
+
+### KI-F45 · Forge AI · one attacker it couldn't gang-block cancelled every other gang block (was KI-51)
+Found and fixed 2026-12-30. In `AiBlockController.makeGangBlocks` an attacker with fewer than two usable blockers hit
+`return` instead of `continue`, so attackers after it were never considered for a double or triple block. Three Grizzly
+Bears double-blocked Axebane Beast in 7 of 30 tries, and in 0 of 30 with an Air Elemental attacking beside it (7 of 30
+since Forge patch 0041). `TokenBlocksTest`.
+
 ### KI-F44 · Forge AI · "cast early" did nothing on lands
 Reported by John and fixed 2026-12-30: a tagged Field of the Dead stayed in hand while Islands were played. The tag only
 set how early a spell is tried, and the AI picks its land drop elsewhere (`chooseBestLandToPlay`, `LandPlanner`), by

@@ -1,0 +1,35 @@
+From 97c02cc207d9b061b42edf9d00caa4579fbcef50 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Wed, 30 Dec 2026 03:54:40 +0000
+Subject: [PATCH 1/2] mtg-sim: an attacker without two usable blockers no
+ longer cancels gang blocks on the others
+
+---
+ forge-ai/src/main/java/forge/ai/AiBlockController.java | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiBlockController.java b/forge-ai/src/main/java/forge/ai/AiBlockController.java
+index d120be86..0b0c53ce 100644
+--- a/forge-ai/src/main/java/forge/ai/AiBlockController.java
++++ b/forge-ai/src/main/java/forge/ai/AiBlockController.java
+@@ -494,7 +494,7 @@ public class AiBlockController {
+                         && !ComputerUtilCombat.canDestroyBlockerBeforeFirstStrike(c, attacker, false);
+             });
+             if (usableBlockers.size() < 2) {
+-                return;
++                continue; // mtg-sim: was return, which gave up on every attacker after this one
+             }
+ 
+             final Card leader = ComputerUtilCard.getBestCreatureAI(usableBlockers);
+@@ -634,7 +634,7 @@ public class AiBlockController {
+             blockers = getPossibleBlockers(combat, attacker, blockersLeft, false);
+             List<Card> usableBlockers = getSafeBlockers(combat, attacker, blockers);
+             if (usableBlockers.size() < 2) {
+-                return;
++                continue; // mtg-sim: was return, which gave up on every attacker after this one
+             }
+ 
+             final Card leader = ComputerUtilCard.getWorstCreatureAI(usableBlockers);
+-- 
+2.43.0
+

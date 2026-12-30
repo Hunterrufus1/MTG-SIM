@@ -4,7 +4,7 @@ A puzzle (``data/puzzles/*.yaml``) sets up a board with Forge's GameState keys, 
 given number of turns, and passes when the final state meets any one accepted answer:
 
     id: lethal-01
-    category: lethal            # lethal | must_answer | hold_up | threat
+    category: lethal            # lethal | must_answer | hold_up | threat | block
     description: Swing with everything for exactly lethal.
     players: 2
     seat: 0                     # the seat being tested
@@ -22,6 +22,7 @@ given number of turns, and passes when the final state meets any one accepted an
       - win: true               # the tested seat won
       - survives: true          # the tested seat is still in the game
       - life_at_most: {seat: 1, life: 0}
+      - life_at_least: {seat: 0, life: 25}
       - in_zone: {seat: 1, zone: graveyard, card: Phyrexian Arena}
       - not_in_zone: {seat: 1, zone: battlefield, card: Phyrexian Arena}
 """
@@ -36,8 +37,8 @@ import yaml
 
 from app.engine.bridge import Bridge, BridgeError
 
-CATEGORIES = ("lethal", "must_answer", "hold_up", "threat")
-_CHECKS = {"eliminated", "win", "survives", "life_at_most", "in_zone", "not_in_zone"}
+CATEGORIES = ("lethal", "must_answer", "hold_up", "threat", "block")
+_CHECKS = {"eliminated", "win", "survives", "life_at_most", "life_at_least", "in_zone", "not_in_zone"}
 
 
 class PuzzleError(ValueError):
@@ -143,6 +144,9 @@ def _check(check: dict[str, Any], pz: Puzzle, result: dict[str, Any]) -> bool:
     if kind == "life_at_most":
         p = players[int(arg["seat"])]
         return bool(p["lost"]) or int(p["life"]) <= int(arg["life"])
+    if kind == "life_at_least":
+        p = players[int(arg["seat"])]
+        return not p["lost"] and int(p["life"]) >= int(arg["life"])
     if kind in ("in_zone", "not_in_zone"):
         zone = players[int(arg["seat"])]["zones"].get(str(arg["zone"]).lower(), [])
         present = str(arg["card"]) in zone
