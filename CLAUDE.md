@@ -29,7 +29,7 @@ export MTGSIM_FORGE_ASSETS=$PWD/../.forge/forge-gui MTGSIM_BRIDGE_JAR=$PWD/../en
 ```
 
 ## Run
-- Batch: `mtgsim run --decks a.txt b.txt c.txt d.txt --games 100 --rules standard [--seed N] [--workers N] [--set commander_damage=0]`. Writes `runs/run-<seed>/` (run.json, results.jsonl, games/*.jsonl.gz, report.json).
+- Batch: `mtgsim run --decks a.txt b.txt c.txt d.txt --games 100 (or `--minutes 30`: as many as fit) --rules standard [--seed N] [--workers N] [--set commander_damage=0]`. Writes `runs/run-<seed>/` (run.json, results.jsonl, games/*.jsonl.gz, report.json).
 - Benchmark: `mtgsim benchmark [--games 200] [--mc | --mc-one-seat] [--compare data/benchmarks/<old>.json]` plays the fixed pod (four sample decks, fixed seed, standard rules) and writes blunders per 100 turns per deck and per Forge archetype plus seconds per game. Judge every AI change against the baselines in `data/benchmarks/`.
 - Archetype benchmark: `mtgsim benchmark --archetypes [--games-per-pair 6] [--compare data/benchmarks/archetypes-<old>.json]` plays a 1v1 round robin of eight Forge precons of different archetypes (`runs/archetypes.py`: the four samples plus `storm` (Goblin Storm), `spells` (Prismari Performance), `blink` (Phantom Premonition) and `reanimator` (Revival Trance) in `data/decks/`) and writes each deck's win rate, non-combat wins and play numbers (spells per turn, unused lands, castable cards held, storm cards cast first in the turn) plus the spread of win rates. An AI change for one archetype should narrow the spread without hurting the others.
 - Puzzles: `mtgsim puzzles --dir ../data/puzzles --baseline ../data/puzzles/baseline.json`.

@@ -1,6 +1,6 @@
 # mtg-sim
 
-Commander (EDH) simulator: add 2 or 4 decklists, pick a rules variant and a run size, and get win-rate stats with confidence intervals, replays and card impact. Built on the [Forge](https://github.com/Card-Forge/forge) rules engine. Everything runs on your own computer.
+Commander (EDH) simulator: add 2 or 4 decklists, pick a rules variant and a number of games or a time limit, and get win-rate stats with confidence intervals, replays and card impact. Built on the [Forge](https://github.com/Card-Forge/forge) rules engine. Everything runs on your own computer.
 
 ## Download and run
 

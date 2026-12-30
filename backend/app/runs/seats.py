@@ -7,7 +7,9 @@ block of n games puts each deck in each seat once, and each ordered pair of neig
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import count
 
 # Rows are seat orders: row[seat] = deck slot. Seat 0 takes the first turn.
 _WILLIAMS = {
@@ -25,12 +27,10 @@ class SeatPlan:
 
 def seat_orders(players: int, games: int) -> SeatPlan:
     """Seat order for each game. ``balanced`` is False when games don't split evenly across seats."""
-    if players not in _WILLIAMS:
-        raise ValueError("only 2 or 4 players are supported")
     if games < 1:
         raise ValueError("games must be at least 1")
-    base = _WILLIAMS[players]
-    orders = [list(base[i % players]) for i in range(games)]
+    order = endless_seat_orders(players)
+    orders = [next(order) for _ in range(games)]
     balanced = games % players == 0
     note = None
     if not balanced:
@@ -39,6 +39,14 @@ def seat_orders(players: int, games: int) -> SeatPlan:
             f"{games // players + 1} times and others {games // players}."
         )
     return SeatPlan(orders, balanced, note)
+
+
+def endless_seat_orders(players: int) -> Iterator[list[int]]:
+    """The same seat orders, game after game, for a run that doesn't know how many games it will play."""
+    if players not in _WILLIAMS:
+        raise ValueError("only 2 or 4 players are supported")
+    base = _WILLIAMS[players]
+    return (list(base[i % players]) for i in count())
 
 
 def game_seed(run_seed: int, index: int) -> int:

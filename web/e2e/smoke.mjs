@@ -54,6 +54,22 @@ async function run(label, viewport) {
   await page.getByRole("radio", { name: "1v1" }).click();
   await page.getByLabel("Deck 1 (first seat in game 1)").selectOption({ label: `elves-${label}-${stamp}` });
   await page.getByLabel("Deck 2").selectOption({ label: `dragons-${label}-${stamp}` });
+  // any number of games, and a time limit
+  await page.getByRole("radio", { name: /^Your own number/ }).click();
+  await page.getByLabel("Number of games").fill("0");
+  await page.getByText(/^Type a whole number from 1 to/).waitFor();
+  if (await page.getByRole("button", { name: "Start", exact: true }).isEnabled())
+    throw new Error(`${label}: a run of 0 games can be started`);
+  await page.getByLabel("Number of games").fill("2,500");
+  await page.getByRole("button", { name: "Start 2,500 games" }).waitFor();
+  await noSideScroll(page, `${label} new run, own number`);
+  await shot(page, `${label}-new-run-custom`);
+  await page.getByRole("radio", { name: /^Time limit/ }).click();
+  await page.getByLabel("Play for").fill("1.5");
+  await page.getByLabel("Unit").selectOption("hours");
+  await page.getByRole("button", { name: "Play for 1 h 30 min" }).waitFor();
+  await noSideScroll(page, `${label} new run, time limit`);
+  await shot(page, `${label}-new-run-time`);
   await page.getByRole("radio", { name: /^10 games/ }).click();
   await noSideScroll(page, `${label} new run`);
   await shot(page, `${label}-new-run`);

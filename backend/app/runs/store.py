@@ -113,7 +113,7 @@ def build_report(session: Session, run: Run, with_cards: bool) -> tuple[dict[str
     names = [rd.name for rd in run.decks]
     combos = [list((rd.hints or {}).get("combos", [])) for rd in run.decks]
     rep, card_rows = full_report(games, names, run.seat_note, blunders, usage, with_cards, combos)
-    rep["games_planned"] = run.game_count
+    rep["games_planned"] = run.game_count or None  # None: a timed run that's still playing
     rep["games_failed"] = run.games_failed
     rep["partial"] = run.status not in ("finished", "cancelled", "failed")
     rep["rules"] = run.rules

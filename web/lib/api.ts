@@ -92,6 +92,8 @@ export type Presets = {
   presets: Record<string, Record<"4p" | "1v1", Rules>>;
   options: Record<string, (number | string)[]>;
   run_sizes: number[];
+  max_games: number;
+  max_minutes: number;
 };
 
 export type Run = {
@@ -99,7 +101,11 @@ export type Run = {
   status: "queued" | "running" | "cancelling" | "cancelled" | "finished" | "failed";
   format: "4p" | "1v1";
   mode: string;
+  /** Games to play. A run with a time limit has 0 until it ends, then the number it played. */
   game_count: number;
+  time_limit_s?: number | null;
+  /** Seconds spent playing so far, without time the app was closed. */
+  time_used_s?: number;
   games_done: number;
   games_failed: number;
   decks: {
@@ -192,7 +198,7 @@ export type Report = {
   card_win_rate?: CardRow[][];
   card_impact?: CardImpact[][];
   combos?: ComboRow[][];
-  games_planned?: number;
+  games_planned?: number | null;
   games_failed?: number;
 };
 

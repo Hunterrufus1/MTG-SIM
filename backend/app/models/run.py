@@ -25,7 +25,11 @@ class Run(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     format: Mapped[str] = mapped_column(String(8))
     rules: Mapped[dict[str, Any]] = mapped_column(JSON)
+    # games to play. A run with a time limit doesn't know: 0 until it ends, then the games it played
     game_count: Mapped[int] = mapped_column(Integer)
+    time_limit_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # time spent playing up to the last saved game, without the time the app was closed
+    time_used_s: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     mode: Mapped[str] = mapped_column(String(12), default="batch")
     status: Mapped[str] = mapped_column(String(12), default="queued", index=True)
     notify: Mapped[bool] = mapped_column(default=False)

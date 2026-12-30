@@ -8,8 +8,9 @@ export default function Home() {
       <section className="py-4">
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Simulate your Commander pod</h1>
         <p className="mt-3 max-w-2xl text-lg text-ink-2">
-          Add 2 or 4 decklists, pick the rules, and let the Forge engine play 10, 100 or 1,000 games. You get win rates
-          with 95% intervals, win turns, seat effects, how games end, and which cards show up in wins.
+          Add 2 or 4 decklists, pick the rules, and let the Forge engine play as many games as you like, or as many as
+          fit in the time you have. You get win rates with 95% intervals, win turns, seat effects, how games end, and
+          which cards show up in wins.
         </p>
         <div className="mt-5 flex flex-wrap gap-3">
           <ButtonLink href="/decks">Add decks</ButtonLink>
