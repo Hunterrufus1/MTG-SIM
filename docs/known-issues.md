@@ -426,6 +426,14 @@ kept above 3 loyalty when opponents have attackers.
 
 ## Fixed
 
+### KI-F47 · Forge engine · a tester lost although lifelink should have saved them: not a bug (was KI-52)
+Reported through John and closed 2026-12-30 (PR 68): not reproduced, and taken to be a correct loss. Forge adds lifelink's life before it takes off the
+damage of the same step (`GameAction.dealDamage`) and checks for 0 life after both, so lifelink does save the player:
+`LifelinkTest` covers an unblocked attacker, trample, lifelink from another card, four players and noncombat damage.
+Losses that look like this but follow the rules: first strike damage kills before regular lifelink damage is dealt (the
+play log now says "first-strike combat damage"); "whenever this deals damage, you gain that much life" (Spirit Link) is
+a trigger and comes too late; 21 commander damage and poison ignore life.
+
 ### KI-F46 · Forge AI · took big hits with spare token blockers idle (was KI-50)
 Found and fixed 2026-12-30 (John's game: 8 Zombie and 4 Treefolk tokens, 40 life, 8 attackers, one block, 33 damage).
 `AiBlockController` makes chump blocks only while combat would end below 4 life (`AI_IN_DANGER_THRESHOLD`) and stops at
