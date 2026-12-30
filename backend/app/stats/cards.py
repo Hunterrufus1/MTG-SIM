@@ -1,8 +1,9 @@
 """Per-card stats: win rate in the games where a card was drawn, and where it was cast.
 
 "Drawn" means the card reached its owner's hand from the library: it was in the kept opening hand,
-or was drawn or tutored to hand later. Lands and commanders are left out. A card counts once per
-game however many times it was drawn.
+or was drawn or tutored to hand later. Basic lands and commanders are left out. A card counts once per
+game however many times it was drawn. A nonbasic land counts as "cast" in the games its owner played it
+from hand (or another zone) as a land drop; one fetched straight onto the battlefield is neither.
 
 Read these with care:
 - Small samples: a card drawn in 12 games has a 95% interval about 50 points wide. Rows drawn in
@@ -22,6 +23,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.decks.validate import is_basic_land
 from app.stats.core import Rate, wilson
 from app.stats.model import GameSummary
 
@@ -32,14 +34,15 @@ SOLID_GAMES = 100
 
 @dataclass
 class CardUsage:
-    """Cards each seat drew and cast in one game (names, lands and commanders already removed)."""
+    """Cards each seat drew and cast in one game (names, basic lands and commanders already removed)."""
 
     drawn: dict[int, set[str]] = field(default_factory=dict)
     cast: dict[int, set[str]] = field(default_factory=dict)
 
 
 def _countable(card: dict[str, Any]) -> bool:
-    return bool(card.get("card")) and not card.get("land") and not card.get("commander")
+    name = card.get("card")
+    return bool(name) and not card.get("commander") and not is_basic_land(str(name))
 
 
 def card_usage(events: Iterable[dict[str, Any]], commanders: Sequence[Sequence[str]] = ()) -> CardUsage:
@@ -48,6 +51,7 @@ def card_usage(events: Iterable[dict[str, Any]], commanders: Sequence[Sequence[s
     excluded = [set(c) | {n.split(" // ")[0] for n in c} for c in commanders]
     usage = CardUsage()
     hands: dict[int, dict[int, str]] = {}  # before play starts: seat -> card id -> name
+    in_hand_as: dict[Any, tuple[str, bool]] = {}  # card id -> name and "is a land" when last drawn
     playing = False
 
     def skip(seat: int, name: str) -> bool:
@@ -67,6 +71,8 @@ def card_usage(events: Iterable[dict[str, Any]], commanders: Sequence[Sequence[s
                 continue
             seat, name, cid = int(owner), str(card["card"]), card.get("id")
             to_hand = ev.get("from") == "Library" and ev.get("to") == "Hand"
+            if to_hand:
+                in_hand_as[cid] = (name, bool(card.get("land")))
             if not playing:
                 if to_hand:
                     hands.setdefault(seat, {})[cid] = name
@@ -87,6 +93,16 @@ def card_usage(events: Iterable[dict[str, Any]], commanders: Sequence[Sequence[s
                 and not skip(int(owner), str(src["card"]))
             ):
                 usage.cast.setdefault(int(owner), set()).add(str(src["card"]))
+        elif kind == "land_played":
+            card = ev.get("card", {})
+            owner = card.get("owner")
+            if owner is None or ev.get("seat", owner) != owner or not _countable(card):
+                continue
+            # A two-faced card played as its back face is logged by that face: count it under the name it
+            # was drawn by, and not at all when that is a spell (Boggart Trawler played as Boggart Bog)
+            name, land = in_hand_as.get(card.get("id"), (str(card["card"]), True))
+            if land and not skip(int(owner), name):
+                usage.cast.setdefault(int(owner), set()).add(name)
     return usage
 
 

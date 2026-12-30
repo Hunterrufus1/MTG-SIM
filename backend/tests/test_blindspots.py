@@ -126,6 +126,10 @@ def test_rarely_cast() -> None:
         == "Mizzix's Mastery"
     )
     assert rarely_cast([CardRuns("X", 10, 3)]) == []
+    # a land is played, not cast; a spell with a land on the back is still a spell
+    faces = {"Bojuka Bog": "Land", "Boggart Trawler": "Creature — Goblin // Land"}
+    found = rarely_cast([CardRuns("Bojuka Bog", 10, 0), CardRuns("Boggart Trawler", 10, 0)], type_lines=faces)
+    assert [r["card"] for r in found] == ["Boggart Trawler"]
 
 
 def test_blind_spots_route(env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

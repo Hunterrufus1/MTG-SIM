@@ -147,7 +147,7 @@ def print_card_win_rates(rep: dict[str, Any], shown: int) -> None:
     from app.stats.cards import MIN_GAMES
 
     print()
-    print(f"Win rate when drawn (lands and commanders left out; cards drawn in {MIN_GAMES}+ games):")
+    print(f"Win rate when drawn (basic lands and commanders left out; cards drawn in {MIN_GAMES}+ games):")
     for i, d in enumerate(rep["decks"]):
         rows = [r for r in rep["card_win_rate"][i] if not r["low_sample"]]
         hidden = len(rep["card_win_rate"][i]) - len(rows)

@@ -110,3 +110,46 @@ def test_usage_skips_a_two_faced_commander_by_its_front_face() -> None:
     ]
     u = card_usage(events, commanders=[["Liliana, Heretical Healer // Liliana, Defiant Necromancer"]])
     assert u.drawn[0] == {"Sol Ring"}
+
+
+def test_usage_counts_nonbasic_lands_but_not_basics() -> None:
+    def draw(card: dict) -> dict:
+        return {"type": "draw", "from": "Library", "to": "Hand", "card": card}
+
+    def play(seat: int, card: dict) -> dict:
+        return {"type": "land_played", "seat": seat, "card": card}
+
+    events = [
+        draw(c("Command Tower", 0, 1, land=True)),
+        draw(c("Swamp", 0, 2, land=True)),
+        draw(c("Snow-Covered Forest", 0, 3, land=True)),
+        {"type": "turn_start", "seat": 0},
+        play(0, c("Command Tower", 0, 1, land=True)),
+        play(0, c("Swamp", 0, 2, land=True)),
+        draw(c("Bojuka Bog", 0, 4, land=True)),  # drawn, never played
+        # fetched straight onto the battlefield: neither drawn nor played
+        {
+            "type": "zone_change",
+            "from": "Library",
+            "to": "Battlefield",
+            "card": c("Blood Crypt", 0, 5, land=True),
+        },
+        play(1, c("Reliquary Tower", 0, 6, land=True)),  # an opponent played it
+    ]
+    u = card_usage(events, commanders=[[], []])
+    assert u.drawn == {0: {"Command Tower", "Bojuka Bog"}}
+    assert u.cast == {0: {"Command Tower"}}
+
+
+def test_usage_counts_two_faced_lands_by_the_name_they_were_drawn_by() -> None:
+    """The log names a card played as its back face by that face."""
+    events = [
+        {"type": "turn_start", "seat": 0},
+        {"type": "draw", "from": "Library", "to": "Hand", "card": c("Branchloft Pathway", 0, 1, land=True)},
+        {"type": "draw", "from": "Library", "to": "Hand", "card": c("Boggart Trawler", 0, 2)},
+        {"type": "land_played", "seat": 0, "card": c("Boulderloft Pathway", 0, 1, land=True)},
+        {"type": "land_played", "seat": 0, "card": c("Boggart Bog", 0, 2, land=True)},
+    ]
+    u = card_usage(events)
+    assert u.drawn == {0: {"Branchloft Pathway", "Boggart Trawler"}}
+    assert u.cast == {0: {"Branchloft Pathway"}}
