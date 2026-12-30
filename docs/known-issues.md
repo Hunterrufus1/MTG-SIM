@@ -420,6 +420,20 @@ Found 2026-12-17 (same Ral deck, after PR 55). Ral now always flips with 5 or 6 
 the same round; 10 of 11 Prodigies died. The +1 was used 4 times. A planeswalker the deck depends on should be
 kept above 3 loyalty when opponents have attackers.
 
+### KI-50 · Forge AI · takes big hits with spare token blockers idle
+Found 2026-12-30 (John's game: 8 Zombie and 4 Treefolk tokens, 40 life, 8 attackers, one block, 33 damage taken).
+Rebuilt as a puzzle state with indestructible attackers, the AI blocks only Roaming Throne and goes from 40 to 7 every
+time; at 60 life it blocks nothing. `AiBlockController` makes chump blocks only while `lifeInDanger` is true, which
+means ending the combat below 4 life (`AI_IN_DANGER_THRESHOLD` in the Default profile), and it stops at the first
+block that gets it back to 4. What a token is worth against the damage it would stop is never compared: 10 Saprolings let a
+9/9 through at 40, 30, 20 and 14 life and block it at 12. In 12 pod games (seed 77) the defender had an idle token of
+2/2 or smaller in 43 of 192 defences, and in 14 of those let through an attacker of 3 or more power without evasion.
+
+### KI-51 · Forge AI · one attacker it can't gang-block cancels every other gang block
+Found 2026-12-30, while looking into KI-50. In `AiBlockController.makeGangBlocks`, an attacker with fewer than two
+usable blockers hits `return` instead of `continue`, so attackers after it are never considered for a double or
+triple block. Three Grizzly Bears sometimes double-block a lone Axebane Beast, and never do when an Air Elemental attacks with it.
+
 ## Fixed
 
 ### KI-F43 · Forge AI · card tags did nothing on two-faced cards
