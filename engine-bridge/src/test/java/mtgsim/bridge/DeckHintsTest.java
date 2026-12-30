@@ -58,6 +58,17 @@ class DeckHintsTest {
     }
 
     @Test
+    void tagsOnTwoFacedCardsAreFoundByForgesName() {
+        DeckHints h = hints(List.of(), Map.of("Agadeem's Awakening // Agadeem, the Undercrypt", List.of("tutor"),
+                "Fire // Ice", List.of("keep"), "Sol Ring", List.of("key")));
+        h.validate();
+        assertEquals(List.of("tutor"), h.tagsOf("Agadeem's Awakening"));
+        assertEquals(List.of("keep"), h.tagsOf("Fire // Ice"));
+        assertEquals(List.of("key"), h.tagsOf("Sol Ring"));
+        assertEquals(List.of(), h.tagsOf("Agadeem"));
+    }
+
+    @Test
     void emptyHintsChangeNothing() {
         assertTrue(new DeckHints().isEmpty());
         assertTrue(hints(List.of(), Map.of("Sol Ring", List.of())).isEmpty());

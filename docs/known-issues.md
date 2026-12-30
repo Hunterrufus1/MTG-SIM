@@ -422,6 +422,12 @@ kept above 3 loyalty when opponents have attackers.
 
 ## Fixed
 
+### KI-F43 · Forge AI · card tags did nothing on two-faced cards
+Found and fixed 2026-12-29 while adding the "Tutor for this" tag. The deck names a two-faced card "Front // Back" and
+Forge by its front face, and `DeckHints` looked tags up by Forge's name only, so a tag on such a card (Agadeem's
+Awakening // Agadeem, the Undercrypt) was saved and never used. `DeckHints.tagsOf` now finds it by the front face too
+(combos already did). `DeckHintsTest`, `TutorTagTest`.
+
 ### KI-F42 · Replay · a dead player's cards stayed on the board, stolen creatures included
 Found and fixed 2026-12-22. When a player leaves a game that goes on, everything they own leaves with them
 (CR 800.4a). Forge does this right: owned cards go whoever controls them, cards the dead player had stolen
