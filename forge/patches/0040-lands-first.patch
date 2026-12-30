@@ -1,0 +1,28 @@
+From 78ac13de6514df4a7e32ea643d4de12b22b363bf Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Wed, 30 Dec 2026 01:48:46 +0000
+Subject: [PATCH] mtg-sim: lands the deck marks PlayLandFirst are played before
+ its other lands
+
+---
+ forge-ai/src/main/java/forge/ai/AiController.java | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
+index b03e9692a8..88edd462d2 100644
+--- a/forge-ai/src/main/java/forge/ai/AiController.java
++++ b/forge-ai/src/main/java/forge/ai/AiController.java
+@@ -1998,6 +1998,13 @@ public class AiController {
+         }
+         if (landsWannaPlay != null) {
+             landsWannaPlay = filterLandsToPlay(landsWannaPlay);
++            if (landsWannaPlay != null && landsWannaPlay.size() > 1) {
++                // mtg-sim deck hint: a land its owner wants down early goes ahead of every other land, tapped or not
++                final CardCollection first = CardLists.filter(landsWannaPlay, CardPredicates.hasSVar("PlayLandFirst"));
++                if (!first.isEmpty()) {
++                    landsWannaPlay = first;
++                }
++            }
+             if (landsWannaPlay != null && landsWannaPlay.size() > 1) {
+                 // a land that makes no mana yet (Temple of the False God with four lands to come) waits for the others
+                 final CardCollection working = CardLists.filter(landsWannaPlay,

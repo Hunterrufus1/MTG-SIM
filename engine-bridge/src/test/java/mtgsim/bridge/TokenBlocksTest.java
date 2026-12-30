@@ -15,8 +15,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * Spare tokens block when the damage they stop is worth more than they are (Forge patch 0041, rule ai_token_blocks),
- * and one attacker that can't be gang-blocked no longer cancels the other gang blocks (patch 0040). Needs Forge's
+ * Spare tokens block when the damage they stop is worth more than they are (Forge patch 0042, rule ai_token_blocks),
+ * and one attacker that can't be gang-blocked no longer cancels the other gang blocks (patch 0041). Needs Forge's
  * assets (skipped otherwise).
  */
 class TokenBlocksTest {

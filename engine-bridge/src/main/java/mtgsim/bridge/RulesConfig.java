@@ -126,7 +126,7 @@ public final class RulesConfig {
 
     /**
      * Spare creature tokens block when the damage they stop is worth more than they are, at any life total (Forge
-     * patch 0041). Forge alone chump blocks only when combat would leave the player under about 4 life.
+     * patch 0042). Forge alone chump blocks only when combat would leave the player under about 4 life.
      */
     @JsonProperty("ai_token_blocks")
     public boolean aiTokenBlocks = true;

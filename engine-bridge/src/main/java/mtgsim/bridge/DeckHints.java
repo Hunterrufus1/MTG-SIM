@@ -19,7 +19,7 @@ import forge.game.player.Player;
  *
  * <p>Both work through the per-card AI settings Forge's card scripts already use (SVars), so they change play with
  * look-ahead off too: a card that fits a theme or is tagged "cast early" is tried earlier ({@code AIPriorityModifier},
- * {@code PlayMain1}), a "key card" is valued higher ({@code AIEvaluationModifier}) and never discarded by choice, a
+ * {@code PlayMain1}; a land so tagged is played before the deck's other lands, {@code PlayLandFirst}, patch 0040), a "key card" is valued higher ({@code AIEvaluationModifier}) and never discarded by choice, a
  * "keep" card is not discarded by choice ({@code DoNotDiscardIfAble}), "sacrifice first" marks fodder
  * ({@code SacMe}), "blink" is what the deck's blink spells pick first ({@code BlinkMe}, read by
  * forge/patches/0013), and "don't blink" is never blinked by choice ({@code DontBlink}, patch 0031), and
@@ -253,6 +253,10 @@ public final class DeckHints {
         if (tags.contains("cast_early")) {
             priority += CAST_EARLY_PRIORITY;
             c.setSVar("PlayMain1", "ALWAYS");
+            // a land drop is chosen apart from spells; a spell with a land on its back is still meant to be cast
+            if (c.isLand()) {
+                c.setSVar("PlayLandFirst", "TRUE");
+            }
         }
         if (priority != 0) {
             c.setSVar("AIPriorityModifier", String.valueOf(intSVar(c, "AIPriorityModifier") + priority));
