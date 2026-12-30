@@ -65,6 +65,9 @@ def test_evaluate_checks() -> None:
     assert evaluate(pz2, result({}, {"life": 2})).passed
     zones = {"battlefield": [], "graveyard": ["X"], "hand": [], "exile": [], "library": [], "command": []}
     assert evaluate(pz2, result({}, {"zones": zones})).passed
+    high = parse_puzzle({**base(), "accept": [{"life_at_least": {"seat": 1, "life": 5}}]})
+    assert evaluate(high, result({}, {"life": 5})).passed
+    assert not evaluate(high, result({}, {"life": 4})).passed
     pz3 = parse_puzzle({**base(), "accept": [{"survives": True}]})
     assert evaluate(pz3, result({}, {})).passed
     assert not evaluate(pz3, result({"lost": True}, {})).passed

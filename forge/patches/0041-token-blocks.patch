@@ -1,0 +1,292 @@
+From c17b722f52d69d0bdd4b282f8f63c8f5ef4ba9d2 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Wed, 30 Dec 2026 03:58:43 +0000
+Subject: [PATCH 2/2] mtg-sim: spare tokens block when the damage they stop is
+ worth more than they are
+
+---
+ .../main/java/forge/ai/AiBlockController.java |   6 +
+ forge-ai/src/main/java/forge/ai/AiProps.java  |   2 +
+ .../src/main/java/forge/ai/TokenBlocks.java   | 240 ++++++++++++++++++
+ 3 files changed, 248 insertions(+)
+ create mode 100644 forge-ai/src/main/java/forge/ai/TokenBlocks.java
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiBlockController.java b/forge-ai/src/main/java/forge/ai/AiBlockController.java
+index 0b0c53ce..c1a7e1a7 100644
+--- a/forge-ai/src/main/java/forge/ai/AiBlockController.java
++++ b/forge-ai/src/main/java/forge/ai/AiBlockController.java
+@@ -1399,6 +1399,12 @@ public class AiBlockController {
+         // non-lethal blockers that won't kill the attacker but won't die to it as well
+         makeGangNonLethalBlocks(combat);
+ 
++        // mtg-sim: spare tokens stop damage at any life total, not only when life is in danger
++        if (TokenBlocks.enabled(ai) && !ComputerUtil.hasAFogEffect(ai, ai, checkingOther)
++                && TokenBlocks.assign(ai, combat, attackers, blockersLeft)) {
++            removeUnpayableBlocks(combat);
++        }
++
+         //Check for validity of blocks in case something slipped through
+         for (Card attacker : attackers) {
+             if (!CombatUtil.canAttackerBeBlockedWithAmount(attacker, combat.getBlockers(attacker).size(), combat)) {
+diff --git a/forge-ai/src/main/java/forge/ai/AiProps.java b/forge-ai/src/main/java/forge/ai/AiProps.java
+index e5794770..b2ef0e0b 100644
+--- a/forge-ai/src/main/java/forge/ai/AiProps.java
++++ b/forge-ai/src/main/java/forge/ai/AiProps.java
+@@ -205,6 +205,8 @@ public enum AiProps {
+     PAID_COST_ABILITIES("false"),
+     /** mtg-sim: sacrifice creatures to an outlet when the damage and death drains kill an opponent (see {@link SacrificeKill}). */
+     SACRIFICE_FINISH("false"),
++    /** mtg-sim: spare creature tokens block when the damage they stop is worth more than they are (see {@link TokenBlocks}). */
++    TOKEN_BLOCKS("false"),
+     /** mtg-sim: add up every opponent's next attack before the AI's next turn (see ComputerUtil.predictNextCombatsRemainingLife). */
+     CRACK_BACK("false"),
+     /** Mulligan and bottom cards by the deck plan (see OpeningHand); also part of maximum strength. */
+diff --git a/forge-ai/src/main/java/forge/ai/TokenBlocks.java b/forge-ai/src/main/java/forge/ai/TokenBlocks.java
+new file mode 100644
+index 00000000..236f18c7
+--- /dev/null
++++ b/forge-ai/src/main/java/forge/ai/TokenBlocks.java
+@@ -0,0 +1,240 @@
++package forge.ai;
++
++import java.util.ArrayDeque;
++import java.util.ArrayList;
++import java.util.Deque;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++
++import forge.game.card.Card;
++import forge.game.combat.Combat;
++import forge.game.combat.CombatUtil;
++import forge.game.cost.CostPart;
++import forge.game.cost.CostSacrifice;
++import forge.game.keyword.Keyword;
++import forge.game.player.Player;
++import forge.game.spellability.SpellAbility;
++import forge.game.staticability.StaticAbilityAssignCombatDamageAsUnblocked;
++import forge.game.trigger.Trigger;
++import forge.game.trigger.TriggerType;
++import forge.game.zone.ZoneType;
++import forge.util.AITimeoutTracker;
++
++/**
++ * mtg-sim: blocks by spare creature tokens. Forge chump blocks only when combat would leave the AI under about 4 life,
++ * so it takes 33 damage from 40 life with a dozen tokens idle. With {@link AiProps#TOKEN_BLOCKS} on, once Forge has
++ * chosen its blocks, each attacker still unblocked is weighed against the cheapest token that can block it, in life:
++ * the damage stopped (worth more as the life left after combat drops) against what the token is worth.
++ *
++ * <p>Kept back: tokens with abilities of their own, and as many tokens as the opponents still to play before the AI's
++ * next turn have bigger attackers for. Nothing here is random, so a predicted block and the real one agree.
++ */
++final class TokenBlocks {
++    /** Points of {@link ComputerUtilCard#evaluateCreature} per point of life: a 1/1 token is about 2 life, a 2/2 about 4. */
++    static final double POINTS_PER_LIFE = 12;
++    /** What evaluateCreature gives any creature before its power, toughness and abilities. */
++    static final int BASE_VALUE = 80;
++    /** Life left after combat from which a point of life counts as more than one. */
++    static final double COMFORTABLE_LIFE = 30;
++    /** Life left after combat under which no tokens are kept back for the other opponents. */
++    static final int LOW_LIFE = 10;
++    /** A poison counter in life: 10 of them lose the game, 40 life do. */
++    static final int LIFE_PER_POISON = 4;
++    /** An attacker's combat damage trigger (draw a card, make a token) in life. */
++    static final int DAMAGE_TRIGGER = 4;
++    /** A token is worth this much more to a player who has a sacrifice outlet for it. */
++    static final double OUTLET_FACTOR = 1.5;
++
++    private TokenBlocks() {
++    }
++
++    static boolean enabled(final Player ai) {
++        return AiProfileUtil.getBoolProperty(ai, AiProps.TOKEN_BLOCKS);
++    }
++
++    /** An unblocked attacker: the life it takes and what stopping it is worth on top of that. */
++    private record Threat(Card attacker, int damage, int extra) {
++        int total() {
++            return damage + extra;
++        }
++    }
++
++    /** Adds the blocks to the combat. True if it made any. */
++    static boolean assign(final Player ai, final Combat combat, final List<Card> attackers, final List<Card> blockersLeft) {
++        // identical tokens give the same answers, so ask about the first of each group
++        final Map<Object, Deque<Card>> groups = new LinkedHashMap<>();
++        int spare = 0;
++        for (final Card c : blockersLeft) {
++            if (c.isToken() && !combat.isBlocking(c) && !hasOwnAbilities(c) && CombatUtil.canBlock(c, combat)
++                    && !c.hasKeyword("CARDNAME can't attack or block alone.") && !c.hasKeyword("CARDNAME can't block alone.")) {
++                final Object key = AiBlockController.pairKey(c, combat);
++                groups.computeIfAbsent(key == null ? c : key, k -> new ArrayDeque<>()).add(c);
++                spare++;
++            }
++        }
++        if (spare == 0) {
++            return false;
++        }
++
++        final List<Threat> threats = new ArrayList<>();
++        for (final Card attacker : attackers) {
++            if (!combat.isBlocked(attacker) && combat.getBlockers(attacker).isEmpty()
++                    && ai.equals(combat.getDefenderByAttacker(attacker)) && canBeChumped(ai, attacker)) {
++                final int damage = ComputerUtilCombat.damageIfUnblocked(attacker, ai, combat, false);
++                final int poison = ComputerUtilCombat.sumPoisonIfUnblocked(List.of(attacker), ai);
++                final int extra = poison * LIFE_PER_POISON + (hasDamageTrigger(attacker, ai) ? DAMAGE_TRIGGER : 0);
++                if (damage + poison > 0) {
++                    threats.add(new Threat(attacker, damage, extra));
++                }
++            }
++        }
++        if (threats.isEmpty()) {
++            return false;
++        }
++        threats.sort((a, b) -> Integer.compare(b.total(), a.total())); // stable: ties keep Forge's order
++
++        final double outlet = hasSacrificeOutlet(ai) ? OUTLET_FACTOR : 1;
++        final List<int[]> later = laterAttackers(ai, combat.getAttackingPlayer());
++        int lifeAfter = ComputerUtilCombat.lifeThatWouldRemain(ai, combat);
++        boolean made = false;
++        for (final Threat t : threats) {
++            AITimeoutTracker.check();
++            if (spare == 0) {
++                break;
++            }
++            if (lifeAfter >= LOW_LIFE && spare <= reserve(later, t.damage())) {
++                continue;
++            }
++            final double stopped = t.damage() * lifeWeight(ai, t, lifeAfter) + t.extra();
++            Deque<Card> best = null;
++            double bestGain = 0;
++            for (final Deque<Card> group : groups.values()) {
++                final Card token = group.peek();
++                if (token == null || !CombatUtil.canBlock(t.attacker(), token, combat)) {
++                    continue;
++                }
++                double gain = stopped - outlet * value(token);
++                if (ComputerUtilCombat.canDestroyAttacker(ai, t.attacker(), token, combat, false, true)) {
++                    gain += value(t.attacker());
++                }
++                if (gain > bestGain) {
++                    bestGain = gain;
++                    best = group;
++                }
++            }
++            if (best != null) {
++                combat.addBlocker(t.attacker(), best.poll());
++                spare--;
++                lifeAfter += t.damage();
++                made = true;
++            }
++        }
++        return made;
++    }
++
++    /** A creature in points of life. */
++    private static double value(final Card c) {
++        return Math.max(0, ComputerUtilCard.evaluateCreature(c) - BASE_VALUE) / POINTS_PER_LIFE;
++    }
++
++    /** One creature can block it, and that stops its damage. */
++    private static boolean canBeChumped(final Player ai, final Card attacker) {
++        return !attacker.hasKeyword(Keyword.TRAMPLE)
++                && CombatUtil.getMinNumBlockersForAttacker(attacker, ai) <= 1
++                && !StaticAbilityAssignCombatDamageAsUnblocked.assignCombatDamageAsUnblocked(attacker)
++                && !ComputerUtilCombat.attackerHasThreateningAfflict(attacker, ai);
++    }
++
++    /** How much a point of this attacker's damage counts: more on low life, or when its commander damage adds up. */
++    private static double lifeWeight(final Player ai, final Threat t, final int lifeAfter) {
++        double weight = Math.max(1, COMFORTABLE_LIFE / Math.max(1, lifeAfter));
++        final int limit = ai.getGame().getRules().getCommanderDamageToLose();
++        if (limit > 0 && t.attacker().isCommander()) {
++            final int left = limit - ai.getCommanderDamage(t.attacker()) - t.damage();
++            weight = Math.max(weight, 0.75 * limit / Math.max(1, left));
++        }
++        return weight;
++    }
++
++    /** Abilities of its own (mana, activated, static, triggers other than dying) make a token more than a body. */
++    private static boolean hasOwnAbilities(final Card c) {
++        if (!c.getManaAbilities().isEmpty() || !c.getStaticAbilities().isEmpty()) {
++            return true;
++        }
++        for (final SpellAbility sa : c.getSpellAbilities()) {
++            if (sa.isAbility()) {
++                return true;
++            }
++        }
++        for (final Trigger t : c.getTriggers()) {
++            final boolean dies = t.getMode() == TriggerType.ChangesZone && "Battlefield".equals(t.getParam("Origin"))
++                    && t.getParamOrDefault("ValidCard", "").startsWith("Card.Self");
++            if (!dies) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private static boolean hasDamageTrigger(final Card attacker, final Player ai) {
++        for (final Trigger t : attacker.getTriggers()) {
++            if (t.getMode() == TriggerType.DamageDone && !"False".equals(t.getParam("CombatDamage"))
++                    && t.requirementsCheck(attacker.getGame()) && t.matchesValidParam("ValidSource", attacker)
++                    && t.matchesValidParam("ValidTarget", ai)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    /** Whether the player has an ability that sacrifices other creatures. */
++    private static boolean hasSacrificeOutlet(final Player ai) {
++        for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
++            for (final SpellAbility sa : c.getAllSpellAbilities()) {
++                if (!sa.isAbility() || sa.getPayCosts() == null) {
++                    continue;
++                }
++                for (final CostPart part : sa.getPayCosts().getCostParts()) {
++                    if (part instanceof CostSacrifice && !part.payCostFromSource()
++                            && (part.getType().contains("Creature") || part.getType().contains("Permanent"))) {
++                        return true;
++                    }
++                }
++            }
++        }
++        return false;
++    }
++
++    /**
++     * The creatures of each opponent who has a turn between this combat and the AI's next turn, by combat damage.
++     * Each entry is {damage, how many opponents that player can attack}.
++     */
++    private static List<int[]> laterAttackers(final Player ai, final Player attacking) {
++        final List<int[]> later = new ArrayList<>();
++        Player p = ai.getGame().getNextPlayerAfter(attacking);
++        while (p != null && !p.equals(ai) && !p.equals(attacking)) {
++            if (p.isOpponentOf(ai)) {
++                final int targets = Math.max(1, p.getOpponents().size());
++                for (final Card c : p.getCreaturesInPlay()) {
++                    if (!c.hasKeyword(Keyword.DEFENDER)) {
++                        later.add(new int[] {c.getNetCombatDamage(), targets});
++                    }
++                }
++            }
++            p = ai.getGame().getNextPlayerAfter(p);
++        }
++        return later;
++    }
++
++    /** Tokens to keep for later attackers that hit harder than this one, each counted by its odds of picking the AI. */
++    private static int reserve(final List<int[]> later, final int damage) {
++        double expected = 0;
++        for (final int[] c : later) {
++            if (c[0] > damage) {
++                expected += 1.0 / c[1];
++            }
++        }
++        return (int) (expected + 1e-9);
++    }
++}
+-- 
+2.43.0
+

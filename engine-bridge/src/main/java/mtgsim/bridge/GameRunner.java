@@ -205,6 +205,10 @@ public final class GameRunner {
             if (req.rules.aiPaidCostAbilities) {
                 profile = derivedProfile(profile, "paidcost", AiProps.PAID_COST_ABILITIES, "true");
             }
+            if (req.rules.aiTokenBlocks
+                    && (req.rules.aiTokenBlocksSlots.isEmpty() || req.rules.aiTokenBlocksSlots.contains(slot))) {
+                profile = derivedProfile(profile, "tokenblocks", AiProps.TOKEN_BLOCKS, "true");
+            }
             String forced = spec.forcedArchetype();
             if (forced != null) {
                 profile = forcedProfile(profile, forced);
