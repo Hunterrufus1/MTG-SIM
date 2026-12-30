@@ -113,6 +113,10 @@ the site is hosted.
 Found 2026-11-24, Phase 2. While a run is going, each request to the progress page rebuilds the
 report from all games so far. That's fine at 1,000 games, but it should be cached if many people
 watch runs at once.
+Update 2026-12-30: runs can now be any size up to 100,000 games. A 1v1 report takes about 0.1 s and 80 MB
+at 1,000 games and 0.5 s and 145 MB at 5,000, and both grow with the number of games, so 100,000 would take
+about 10 s and 2 GB. The run page now asks for a new report only every 2% more games once a run is past
+2,000. To do: add games to a running total instead of rebuilding.
 
 ### KI-16 · Sim · engine stops while starting under Docker Desktop on Windows
 Found 2026-11-24, Phase 2. John's first local run (Docker Desktop on Windows) failed about 5 s after

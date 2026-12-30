@@ -170,8 +170,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     if len(args.decks) not in (2, 4):
         print("give 2 or 4 decks", file=sys.stderr)
         return 2
-    if args.games < 1:
-        print("--games must be at least 1", file=sys.stderr)
+    if args.minutes is not None and args.games is not None:
+        print("give --games or --minutes, not both", file=sys.stderr)
+        return 2
+    games = None if args.minutes is not None else 10 if args.games is None else args.games
+    if (games is not None and games < 1) or (args.minutes is not None and args.minutes <= 0):
+        print("--games must be at least 1 and --minutes more than 0", file=sys.stderr)
         return 2
     decks = _load_decks(args.decks)
     rules = _rules(args, len(decks))
@@ -180,18 +184,28 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 1
     seed = args.seed if args.seed is not None else random.SystemRandom().randrange(1, 2**31)
     out = Path(args.out or f"runs/run-{seed}")
-    workers = args.workers or max(1, min(cpu_count(), args.games))
-    print(
-        f"Running {args.games} games, seed {seed}, {workers} worker(s), rules {rules.preset}. Output: {out}"
-    )
+    workers = args.workers or max(1, min(cpu_count(), games or cpu_count()))
+    size = f"{games} games" if games is not None else f"as many games as fit in {args.minutes:g} min"
+    print(f"Running {size}, seed {seed}, {workers} worker(s), rules {rules.preset}. Output: {out}")
 
-    def progress(done: int, total: int, rec: Any) -> None:
+    def progress(done: int, total: int | None, rec: Any) -> None:
         status = "ok" if rec.result else f"FAILED: {rec.error}"
-        print(f"  game {done}/{total} ({rec.index}) {status}", file=sys.stderr)
+        of = f"/{total}" if total else ""
+        print(f"  game {done}{of} ({rec.index}) {status}", file=sys.stderr)
 
     out.mkdir(parents=True, exist_ok=True)
     with BridgePool(BridgeConfig.from_env(), workers, stderr_dir=out) as pool:
-        res = run_batch(pool, decks, rules, args.games, seed, out, args.ai_profile, progress)
+        res = run_batch(
+            pool,
+            decks,
+            rules,
+            games,
+            seed,
+            out,
+            args.ai_profile,
+            progress,
+            time_limit_s=None if args.minutes is None else args.minutes * 60,
+        )
     finished = sorted(res.finished, key=lambda r: r.index)
     games = [summarize(r.index, r.result) for r in finished if r.result is not None]
     by_index = {r.index: r for r in finished}
@@ -278,7 +292,7 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
     workers = args.workers or max(1, min(cpu_count(), args.games))
     print(f"Benchmark {version}: {args.games} games, seed {args.seed}, {workers} worker(s). Output: {out}")
 
-    def progress(done: int, total: int, rec: Any) -> None:
+    def progress(done: int, total: int | None, rec: Any) -> None:
         status = "ok" if rec.result else f"FAILED: {rec.error}"
         print(f"  game {done}/{total} ({rec.index}) {status}", file=sys.stderr)
 
@@ -403,7 +417,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     run = sub.add_parser("run", help="run a batch of AI games and print stats")
     run.add_argument("--decks", nargs="+", required=True, help="2 or 4 decklist text files")
-    run.add_argument("--games", type=int, default=10)
+    run.add_argument("--games", type=int, help="games to play (default 10)")
+    run.add_argument("--minutes", type=float, help="play as many games as fit in this time instead")
     run.add_argument("--rules", default="standard", help="preset: standard or duel")
     run.add_argument(
         "--set",

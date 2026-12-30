@@ -1,13 +1,14 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { planText } from "@/lib/archetypes";
 import { api, type Report, type Run } from "@/lib/api";
 import { ReportView } from "@/components/report";
 import { GameList } from "@/components/games";
 import { Button, ButtonLink, Card, ErrorNote, PageTitle, StatusBadge } from "@/components/ui";
 import { links } from "@/lib/links";
+import { duration, games, runSize } from "@/lib/runsize";
 
 const ACTIVE = new Set(["queued", "running", "cancelling"]);
 const CANCEL_WAIT_MS = 5000;
@@ -21,13 +22,18 @@ function RunPage({ id }: { id: string }) {
   const [pollError, setPollError] = useState<unknown>(null); // from loading; cleared by the next good poll
   const [cancelStep, setCancelStep] = useState<null | "checking" | { playing: number; ago: number }>(null);
 
+  const reported = useRef(0); // games in the report on screen
+
   const load = useCallback(async () => {
     try {
       const r = await api<Run>(`/runs/${id}`);
       setRun(r);
-      if (r.games_done > 0 || !ACTIVE.has(r.status)) {
+      // each partial report is built from every game so far, so a very big run refreshes it less often
+      const step = r.games_done >= 2000 ? r.games_done * 0.02 : 0;
+      if (!ACTIVE.has(r.status) || (r.games_done > 0 && r.games_done - reported.current >= step)) {
         const s = await api<{ stats: Report }>(`/runs/${id}/stats`);
         setRep(s.stats);
+        reported.current = s.stats.games;
       }
       setPollError(null);
     } catch (e) {
@@ -40,7 +46,7 @@ function RunPage({ id }: { id: string }) {
   }, [load]);
   useEffect(() => {
     if (!run || !ACTIVE.has(run.status)) return;
-    const t = setInterval(load, run.game_count >= 1000 ? 15000 : 5000);
+    const t = setInterval(load, Math.max(run.game_count, run.games_done) >= 1000 ? 15000 : 5000);
     return () => clearInterval(t);
   }, [run, load]);
 
@@ -78,14 +84,16 @@ function RunPage({ id }: { id: string }) {
 
   if (!run) return pollError ? <ErrorNote error={pollError} /> : <p className="text-muted">Loading…</p>;
   const done = run.games_done + run.games_failed;
-  const progress = run.game_count ? done / run.game_count : 0;
+  const limit = run.time_limit_s ?? 0; // seconds; 0 when the run plays a set number of games
+  const used = Math.min(run.time_used_s ?? 0, limit);
+  const progress = limit ? used / limit : run.game_count ? done / run.game_count : 0;
+  const timeUp = limit > 0 && used >= limit;
   return (
     <div className="space-y-5">
       <PageTitle
         sub={
           <>
-            {run.decks.map((d) => d.name).join(" vs ")} · {run.game_count.toLocaleString()} games · {run.rules.preset}{" "}
-            rules
+            {run.decks.map((d) => d.name).join(" vs ")} · {runSize(run)} · {run.rules.preset} rules
           </>
         }
       >
@@ -125,10 +133,12 @@ function RunPage({ id }: { id: string }) {
                 ? `Waiting in the queue${run.queue_position ? ` (${run.queue_position} ahead)` : ""}`
                 : run.status === "cancelling"
                   ? "Stopping the games in progress…"
-                  : "Playing games"}
+                  : timeUp
+                    ? "Time's up. Finishing the games in progress"
+                    : "Playing games"}
             </span>
             <span className="tabular text-ink-2">
-              {done.toLocaleString()} / {run.game_count.toLocaleString()}
+              {limit ? `${games(done)} so far` : `${done.toLocaleString()} / ${run.game_count.toLocaleString()}`}
               {run.games_failed > 0 && ` (${run.games_failed} failed)`}
             </span>
           </div>
@@ -136,15 +146,25 @@ function RunPage({ id }: { id: string }) {
             className="h-2 overflow-hidden rounded-full bg-surface-2"
             role="progressbar"
             aria-valuemin={0}
-            aria-valuemax={run.game_count}
-            aria-valuenow={done}
+            aria-valuemax={limit || run.game_count}
+            aria-valuenow={limit ? used : done}
+            aria-label={limit ? "Time used" : "Games played"}
           >
             <div className="h-full bg-accent transition-all" style={{ width: `${100 * progress}%` }} />
           </div>
-          {run.status === "running" && run.games_per_hour ? (
+          {limit > 0 && run.status === "running" && !timeUp ? (
+            <p className="text-sm tabular">
+              {duration((limit - used) / 60)} left of {duration(limit / 60)}
+              {run.games_per_hour
+                ? ` · about ${games(Math.max(done, Math.round((run.games_per_hour * limit) / 3600)))} by the end`
+                : ""}
+            </p>
+          ) : null}
+          {!limit && run.status === "running" && run.games_per_hour ? (
             <p className="text-sm tabular">
               {Math.round(run.games_per_hour).toLocaleString()} games per hour
-              {done < run.game_count && ` · about ${timeLeft((run.game_count - done) / run.games_per_hour)} left`}
+              {done < run.game_count &&
+                ` · about ${duration((60 * (run.game_count - done)) / run.games_per_hour)} left`}
             </p>
           ) : null}
           <p className="text-sm text-ink-2">
@@ -217,13 +237,4 @@ export default function Page() {
       <Inner />
     </Suspense>
   );
-}
-
-/** "40 min" or "2 h 15 min" for a number of hours. */
-function timeLeft(hours: number): string {
-  const minutes = Math.max(1, Math.round(hours * 60));
-  if (minutes < 60) return `${minutes} min`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m ? `${h} h ${m} min` : `${h} h`;
 }

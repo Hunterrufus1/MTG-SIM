@@ -104,3 +104,8 @@ With 4 games at once (a 4-core computer with 16 GB):
 | 10 games | about 2 minutes |
 | 100 games | about 15 to 20 minutes |
 | 1,000 games | about 2.5 to 3.5 hours |
+
+A run can also be any number of games up to 100,000, or have a time limit of 1 minute to 7 days. A run with
+a time limit starts no new game once the time is up; the games being played finish and count, because
+dropping them would leave out the longest games and skew the stats. The clock starts when the engines are up
+and leaves out the time the app was closed (`runs.time_used_s`).

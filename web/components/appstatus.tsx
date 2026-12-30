@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type AppStatus, type AppUpdate, type Run } from "@/lib/api";
 import { links } from "@/lib/links";
+import { runSize } from "@/lib/runsize";
 import { Button } from "@/components/ui";
 
 const ACTIVE = new Set(["queued", "running", "cancelling"]);
@@ -190,8 +191,8 @@ export function RunNotifier() {
             const names = r.decks.map((d) => d.name).join(" vs ");
             const text =
               r.status === "finished"
-                ? `Your ${r.game_count.toLocaleString()}-game run is ready: ${names}`
-                : `Your ${r.game_count.toLocaleString()}-game run failed: ${names}`;
+                ? `Your run is ready (${runSize(r)}): ${names}`
+                : `Your run failed (${runSize(r)}): ${names}`;
             setDone((d) => [...d.filter((x) => x.id !== r.id), { id: r.id, text }]);
             if (typeof Notification !== "undefined" && Notification.permission === "granted") {
               try {

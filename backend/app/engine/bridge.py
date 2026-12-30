@@ -14,7 +14,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable, Iterable, Iterator
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -335,7 +335,10 @@ class BridgePool:
         self, requests: Iterable[Json], on_event: Callable[[Json], EventSink | None] | None = None
     ) -> Iterator[tuple[Json, Json | BridgeError]]:
         """Yields (request, result or error) as each game finishes, so progress moves even while one long
-        game is still running. Games run in parallel; callers use the request to tell them apart."""
+        game is still running. Games run in parallel; callers use the request to tell them apart.
+
+        ``requests`` is read one at a time, just as an engine is ready to play the next game, so a
+        generator can decide when to stop (a run with a time limit ends that way)."""
 
         def one(req: Json) -> tuple[Json, Json | BridgeError]:
             try:
@@ -347,14 +350,38 @@ class BridgePool:
                 log.exception("game %s failed", req.get("game_id"))
                 return req, BridgeError(f"{type(e).__name__}: {e}")
 
+        waiting = iter(requests)
+        waiting_lock = threading.Lock()
+        closed = threading.Event()
+        done: queue.Queue[tuple[Json, Json | BridgeError] | None] = queue.Queue()
+
+        def play() -> None:
+            try:
+                while not closed.is_set():
+                    with waiting_lock:
+                        req = next(waiting, None)
+                    if req is None:
+                        return
+                    done.put(one(req))
+            finally:
+                done.put(None)  # this engine has no more games
+
         # Closing the generator early (a cancelled run) drops the games that haven't started; the
         # ones already running finish first.
         ex = ThreadPoolExecutor(self.size, thread_name_prefix="Game mtgsim pool")
         try:
-            futures = [ex.submit(one, r) for r in requests]
-            for f in as_completed(futures):
-                yield f.result()
+            players = [ex.submit(play) for _ in range(self.size)]
+            playing = self.size
+            while playing:
+                item = done.get()
+                if item is None:
+                    playing -= 1
+                else:
+                    yield item
+            for p in players:
+                p.result()  # an error from ``requests`` itself
         finally:
+            closed.set()
             ex.shutdown(wait=True, cancel_futures=True)
             self._stopping.clear()  # the pool is warm for the next run
 

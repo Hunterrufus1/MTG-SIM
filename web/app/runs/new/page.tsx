@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { links } from "@/lib/links";
+import { duration, games } from "@/lib/runsize";
 import { askForNotifications } from "@/components/appstatus";
 import { api, ApiError, type DeckSummary, type Presets, type Rules, type Run } from "@/lib/api";
 import { Button, ButtonLink, Card, ErrorNote, Field, PageTitle } from "@/components/ui";
@@ -14,7 +15,13 @@ const SIZE_TEXT: Record<number, string> = {
   100: "Standard report.",
   1000: "Deep run with card impact. Plays in the background while the app is open; you get a notification.",
 };
-const WATCH = 1; // a spectate run: one game, watched live
+type Size = number | "watch" | "custom" | "time"; // a number is one of the preset sizes
+
+/** A whole number from what the user typed ("2,500" works), or null. */
+function wholeNumber(text: string): number | null {
+  const t = text.replace(/[,\s]/g, "");
+  return /^\d+$/.test(t) ? Number(t) : null;
+}
 
 function NewRun() {
   const router = useRouter();
@@ -26,7 +33,10 @@ function NewRun() {
   const [preset, setPreset] = useState("standard");
   const [custom, setCustom] = useState(false);
   const [rules, setRules] = useState<Rules | null>(null);
-  const [size, setSize] = useState(100);
+  const [size, setSize] = useState<Size>(100);
+  const [customGames, setCustomGames] = useState("250");
+  const [timeText, setTimeText] = useState("30");
+  const [timeUnit, setTimeUnit] = useState<"minutes" | "hours">("minutes");
   const [notify, setNotify] = useState(true);
   const [lookAhead, setLookAhead] = useState(false);
   const [seed, setSeed] = useState("");
@@ -51,7 +61,17 @@ function NewRun() {
   }, [base]);
 
   const chosen = slots.slice(0, players);
-  const ready = chosen.every((s) => s !== "") && rules !== null;
+  const count = size === "watch" ? 1 : size === "custom" ? wholeNumber(customGames) : size === "time" ? null : size;
+  const typedTime = /^\d*\.?\d+$/.test(timeText.trim()) ? Number(timeText) : NaN;
+  const minutes = size === "time" ? Math.round(typedTime * (timeUnit === "hours" ? 60 : 1)) : null;
+  const sizeProblem =
+    size === "custom" && presets && (count === null || count < 1 || count > presets.max_games)
+      ? `Type a whole number from 1 to ${presets.max_games.toLocaleString()}.`
+      : minutes !== null && presets && !(minutes >= 1 && minutes <= presets.max_minutes)
+        ? `Type a time from 1 minute to ${presets.max_minutes / 60} hours.`
+        : null;
+  const decksChosen = chosen.every((s) => s !== "") && rules !== null;
+  const ready = decksChosen && sizeProblem === null;
   const dupes = useMemo(() => new Set(chosen).size !== chosen.length, [chosen]);
 
   function pickPod(id: string) {
@@ -77,24 +97,26 @@ function NewRun() {
     }
   }
 
+  const alwaysNotify = (count ?? 0) >= 1000;
+
   async function start(force = false) {
     if (!rules) return;
     setBusy(true);
     setError(null);
     const body = {
       deck_ids: chosen,
-      game_count: size,
-      mode: size === WATCH ? "spectate" : "batch",
+      ...(minutes !== null ? { time_limit_minutes: minutes } : { game_count: count }),
+      mode: size === "watch" ? "spectate" : "batch",
       rules: custom ? { ...rules, preset: "custom" } : { preset },
       seed: seed ? Number(seed) : undefined,
-      notify: size >= 1000 ? true : size === WATCH ? false : notify,
+      notify: alwaysNotify ? true : size === "watch" ? false : notify,
       look_ahead: lookAhead,
       force,
     };
     try {
       if (body.notify) void askForNotifications();
       const run = await api<Run>("/runs", { method: "POST", json: body });
-      router.push(size === WATCH ? links.live(run.id) : links.run(run.id));
+      router.push(size === "watch" ? links.live(run.id) : links.run(run.id));
     } catch (e) {
       setError(e);
       setBusy(false);
@@ -159,11 +181,11 @@ function NewRun() {
             </Field>
           ))}
         </div>
-        {dupes && ready && (
+        {dupes && decksChosen && (
           <p className="text-sm text-ink-2">The same deck is in more than one seat; that&apos;s allowed.</p>
         )}
         <p className="text-xs text-muted">Seats rotate across the run so every deck goes first equally often.</p>
-        {ready && (
+        {decksChosen && (
           <div className="flex flex-wrap items-end gap-2">
             <Field label="Save these decks as a pod">
               <input value={podName} onChange={(e) => setPodName(e.target.value)} placeholder="Friday night" />
@@ -266,12 +288,12 @@ function NewRun() {
 
       <Card className="space-y-4">
         <h2 className="text-lg font-semibold">Run size</h2>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Games">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup" aria-label="Run size">
           <button
             role="radio"
-            aria-checked={size === WATCH}
-            onClick={() => setSize(WATCH)}
-            className={`rounded-md border p-3 text-left ${size === WATCH ? "border-accent" : "border-line"}`}
+            aria-checked={size === "watch"}
+            onClick={() => setSize("watch")}
+            className={`flex flex-col items-start rounded-md border p-3 text-left ${size === "watch" ? "border-accent" : "border-line"}`}
           >
             <span className="block font-semibold">Watch 1 game</span>
             <span className="text-xs text-ink-2">Spectate a single game live, on the board.</span>
@@ -282,14 +304,70 @@ function NewRun() {
               role="radio"
               aria-checked={size === n}
               onClick={() => setSize(n)}
-              className={`rounded-md border p-3 text-left ${size === n ? "border-accent" : "border-line"}`}
+              className={`flex flex-col items-start rounded-md border p-3 text-left ${size === n ? "border-accent" : "border-line"}`}
             >
               <span className="block font-semibold tabular">{n.toLocaleString()} games</span>
               <span className="text-xs text-ink-2">{SIZE_TEXT[n]}</span>
             </button>
           ))}
+          {(
+            [
+              ["custom", "Your own number", "Type how many games to play."],
+              ["time", "Time limit", "As many games as fit in the time you give it."],
+            ] as const
+          ).map(([value, title, text]) => (
+            <button
+              key={value}
+              role="radio"
+              aria-checked={size === value}
+              onClick={() => setSize(value)}
+              className={`flex flex-col items-start rounded-md border p-3 text-left ${size === value ? "border-accent" : "border-line"}`}
+            >
+              <span className="block font-semibold">{title}</span>
+              <span className="text-xs text-ink-2">{text}</span>
+            </button>
+          ))}
         </div>
-        {size < 1000 && size !== WATCH && (
+        {size === "custom" && (
+          <Field label="Number of games" hint="Under 100 games is a rough read. Card impact needs about 1,000.">
+            <input
+              inputMode="numeric"
+              value={customGames}
+              onChange={(e) => setCustomGames(e.target.value)}
+              aria-invalid={sizeProblem !== null}
+            />
+          </Field>
+        )}
+        {size === "time" && (
+          <div className="space-y-1">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Play for">
+                <input
+                  inputMode="decimal"
+                  value={timeText}
+                  onChange={(e) => setTimeText(e.target.value)}
+                  aria-invalid={sizeProblem !== null}
+                />
+              </Field>
+              <Field label="Unit">
+                <select value={timeUnit} onChange={(e) => setTimeUnit(e.target.value as "minutes" | "hours")}>
+                  <option value="minutes">minutes</option>
+                  <option value="hours">hours</option>
+                </select>
+              </Field>
+            </div>
+            <p className="text-xs text-muted">
+              No new game starts once the time is up. Games already being played finish and count, so the run can go
+              over by a few minutes. The clock stops while the app is closed.
+            </p>
+          </div>
+        )}
+        {sizeProblem && (
+          <p role="alert" className="text-sm text-critical">
+            {sizeProblem}
+          </p>
+        )}
+        {!alwaysNotify && size !== "watch" && (
           <label className="flex min-h-[44px] items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -315,7 +393,14 @@ function NewRun() {
             </span>
           </span>
         </label>
-        <Field label="Seed (optional)" hint="The same seed and settings replay the same games.">
+        <Field
+          label="Seed (optional)"
+          hint={
+            size === "time"
+              ? "The same seed and settings replay the same games in the same order; how many depends on the time."
+              : "The same seed and settings replay the same games."
+          }
+        >
           <input inputMode="numeric" value={seed} onChange={(e) => setSeed(e.target.value.replace(/\D/g, ""))} />
         </Field>
       </Card>
@@ -323,7 +408,15 @@ function NewRun() {
       <ErrorNote error={error} />
       <div className="flex flex-wrap gap-3">
         <Button onClick={() => start(false)} disabled={!ready || busy}>
-          {busy ? "Starting…" : size === WATCH ? "Start and watch" : `Start ${size.toLocaleString()} games`}
+          {busy
+            ? "Starting…"
+            : size === "watch"
+              ? "Start and watch"
+              : sizeProblem
+                ? "Start"
+                : minutes !== null
+                  ? `Play for ${duration(minutes)}`
+                  : `Start ${games(count ?? 0)}`}
         </Button>
         {error instanceof ApiError && Boolean((error.detail as { decks?: unknown })?.decks) && (
           <Button variant="secondary" onClick={() => start(true)} disabled={busy}>

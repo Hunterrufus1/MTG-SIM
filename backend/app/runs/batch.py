@@ -14,7 +14,7 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any
@@ -23,7 +23,7 @@ from app.decks.parser import ParsedDeck
 from app.engine.bridge import BridgeError, BridgePool
 from app.runs.benchmark import deck_plans
 from app.runs.rules import Rules
-from app.runs.seats import game_seed, seat_orders
+from app.runs.seats import endless_seat_orders, game_seed, seat_orders
 from app.stats.blunders import GameBlunders, detect
 from app.stats.cards import CardUsage, card_usage
 
@@ -32,6 +32,9 @@ AI_VERSION = "forge-default-33"
 
 # how often a running batch checks whether its run was cancelled
 STOP_POLL_S = 2.0
+
+# a run with a time limit gives up when this many games have failed and none has finished (a broken engine)
+GIVE_UP_AFTER = 20
 
 log = logging.getLogger(__name__)
 
@@ -67,15 +70,16 @@ def run_batch(
     pool: BridgePool,
     decks: Sequence[ParsedDeck],
     rules: Rules,
-    games: int,
+    games: int | None,
     seed: int,
     out_dir: Path,
     ai_profile: str = "",
-    progress: Callable[[int, int, GameRecord], None] | None = None,
+    progress: Callable[[int, int | None, GameRecord], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
     skip: Collection[int] = (),
     ai_flat_mc: bool = False,
     flat_mc_one_seat: bool = False,
+    time_limit_s: float | None = None,
 ) -> BatchResult:
     """Play the games. ``should_stop`` is checked after each game and every couple of seconds while games
     play; when it returns True the batch stops at once (games in progress are killed and not saved, so a
@@ -87,9 +91,15 @@ def run_batch(
     measure whether it wins more; the ai_version gets "+mc1".
 
     ``skip`` lists game indices already played (a resumed run). Seeds and seats depend only on the run
-    seed and the index, so the remaining games are the same as if the run had never stopped."""
+    seed and the index, so the remaining games are the same as if the run had never stopped.
+
+    ``games=None`` with ``time_limit_s`` plays as many games as fit in that time: no game starts once the
+    time is up, and the ones being played finish and count (dropping them would leave out the longest
+    games and skew the stats)."""
+    if (games is None) == (time_limit_s is None):
+        raise ValueError("give either a number of games or a time limit")
     players = len(decks)
-    plan = seat_orders(players, games)
+    seat_note = seat_orders(players, games).note if games is not None else None
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "games").mkdir(exist_ok=True)
     bridge_decks = [d.to_bridge() for d in decks]
@@ -98,24 +108,35 @@ def run_batch(
             {
                 "format": "4p" if players == 4 else "1v1",
                 "games": games,
+                "time_limit_s": time_limit_s,
                 "seed": seed,
                 "rules": rules.to_json(),
                 "decks": bridge_decks,
                 "ai_version": ai_version(ai_flat_mc, flat_mc_one_seat),
                 "ai_profile": ai_profile,
                 "engine_version": pool.engine_version,
-                "seat_note": plan.note,
+                "seat_note": seat_note,
             },
             indent=2,
         )
     )
 
-    requests = []
-    for i, order in enumerate(plan.orders):
-        if i in skip:
-            continue
-        requests.append(
-            {
+    start = time.monotonic()
+    stop = threading.Event()
+    gave_up = threading.Event()
+
+    def requests() -> Iterator[dict[str, Any]]:
+        """The games still to play. The pool asks for one when an engine is free to play it."""
+        for i, order in enumerate(endless_seat_orders(players)):
+            if games is not None and i >= games:
+                return
+            if i in skip:
+                continue
+            if time_limit_s is not None and (
+                time.monotonic() - start >= time_limit_s or stop.is_set() or gave_up.is_set()
+            ):
+                return
+            yield {
                 "game_id": f"{i:04d}",
                 "decks": bridge_decks,
                 "seat_order": order,
@@ -127,7 +148,8 @@ def run_batch(
                 "seed": game_seed(seed, i),
                 "ai_profile": [ai_profile] * players,
             }
-        )
+
+    to_play = None if games is None else games - sum(1 for i in skip if i < games)
 
     logs: dict[str, list[dict[str, Any]]] = {}
     live: dict[str, LiveSink] = {}
@@ -146,9 +168,7 @@ def run_batch(
         live[req["game_id"]] = sink
         return sink
 
-    result = BatchResult(out_dir, seat_note=plan.note, engine_version=pool.engine_version)
-    start = time.monotonic()
-    stop = threading.Event()
+    result = BatchResult(out_dir, seat_note=seat_note, engine_version=pool.engine_version)
     finished = threading.Event()
 
     def watch() -> None:
@@ -167,9 +187,10 @@ def run_batch(
     watcher = threading.Thread(target=watch, name="batch stop watcher", daemon=True)
     if should_stop is not None:
         watcher.start()
+    any_finished = bool(skip)
     try:
         with (out_dir / "results.jsonl").open("a" if skip else "w") as results_file:
-            for done, (req, res) in enumerate(pool.map_games(requests, sink_for), start=1):
+            for done, (req, res) in enumerate(pool.map_games(requests(), sink_for), start=1):
                 if stop.is_set():
                     # cancelled: this game was killed (or finished in the same moment); don't save it
                     result.stopped = True
@@ -205,9 +226,12 @@ def run_batch(
                         deck_plans(events),
                     )
                 result.records.append(rec)
+                any_finished = any_finished or rec.result is not None
+                if not any_finished and len(result.records) >= GIVE_UP_AFTER:
+                    gave_up.set()
                 if progress:
                     progress(done + len(skip), games, rec)
-                if should_stop is not None and done < len(requests) and should_stop():
+                if should_stop is not None and done != to_play and should_stop():
                     result.stopped = True
                     break
     finally:
@@ -218,6 +242,8 @@ def run_batch(
             remove_file(lf.ended)
             remove_file(live_path(out_dir, int(gid)))
     result.records.sort(key=lambda r: r.index)  # the pool yields games as they finish
+    if games is None and (played := len(result.records) + len(skip)):
+        result.seat_note = seat_orders(players, played).note
     result.wall_seconds = time.monotonic() - start
     return result
 

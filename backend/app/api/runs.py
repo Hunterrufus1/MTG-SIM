@@ -39,6 +39,8 @@ router = APIRouter(tags=["runs"])
 
 RUN_SIZES = (10, 100, 1000)
 DEEP_FROM = 1000
+MAX_GAMES = 100_000
+MAX_MINUTES = 7 * 24 * 60
 
 
 @router.get("/rules/presets")
@@ -55,13 +57,16 @@ def presets() -> dict[str, Any]:
             "turn_cap": [15, 20, 25, 30, 0],
         },
         "run_sizes": list(RUN_SIZES),
+        "max_games": MAX_GAMES,
+        "max_minutes": MAX_MINUTES,
     }
 
 
 class RunIn(BaseModel):
     deck_ids: list[int]
     rules: RulesIn = RulesIn()
-    game_count: int
+    game_count: int | None = None  # this many games, or
+    time_limit_minutes: int | None = None  # as many games as fit in this time
     mode: str = "batch"
     seed: int | None = Field(default=None, ge=1, lt=2**31)
     notify: bool | None = None
@@ -75,6 +80,15 @@ def run_hints(hints: dict[str, Any] | None) -> dict[str, Any] | None:
     return h if h["themes"] or h["cards"] or h["combos"] else None
 
 
+def time_used(run: Run, now: datetime | None = None) -> int:
+    """Seconds a run has spent playing: up to its last saved game, plus the time since while it plays."""
+    used = run.time_used_s or 0
+    if run.status != "running" or run.heartbeat_at is None:
+        return used
+    beat = run.heartbeat_at if run.heartbeat_at.tzinfo else run.heartbeat_at.replace(tzinfo=UTC)
+    return used + max(0, int(((now or utcnow()) - beat).total_seconds()))
+
+
 def games_per_hour(run: Run, now: datetime | None = None) -> float | None:
     """Games finished per hour since the run started (to its end, or now while it plays): the number to
     compare settings such as games at once by, as one game's time grows with more playing together. None
@@ -85,6 +99,8 @@ def games_per_hour(run: Run, now: datetime | None = None) -> float | None:
     end = run.finished_at or now or utcnow()
     end = end if end.tzinfo else end.replace(tzinfo=UTC)
     seconds = (end - start).total_seconds()
+    if run.time_limit_s is not None:  # its clock leaves out the time the app was closed
+        seconds = time_used(run, now)
     if seconds < 60:
         return None
     return round(run.games_done * 3600 / seconds, 1)
@@ -97,6 +113,8 @@ def run_out(run: Run) -> dict[str, Any]:
         "format": run.format,
         "mode": run.mode,
         "game_count": run.game_count,
+        "time_limit_s": run.time_limit_s,
+        "time_used_s": time_used(run),
         "games_done": run.games_done,
         "games_failed": run.games_failed,
         "decks": [
@@ -131,8 +149,12 @@ def start_run(body: RunIn, request: Request, db: DB, user: CurrentUser, cards: C
         raise HTTPException(422, "play mode arrives in a later phase; use mode 'batch' or 'spectate'")
     if body.mode == "spectate" and body.game_count != 1:
         raise HTTPException(422, "a spectate run plays one game")
-    if body.mode == "batch" and body.game_count not in RUN_SIZES:
-        raise HTTPException(422, f"game_count must be one of {', '.join(map(str, RUN_SIZES))}")
+    if (body.game_count is None) == (body.time_limit_minutes is None):
+        raise HTTPException(422, "give either a number of games or a time limit")
+    if body.game_count is not None and not 1 <= body.game_count <= MAX_GAMES:
+        raise HTTPException(422, f"the number of games must be from 1 to {MAX_GAMES:,}")
+    if body.time_limit_minutes is not None and not 1 <= body.time_limit_minutes <= MAX_MINUTES:
+        raise HTTPException(422, f"the time limit must be from 1 minute to {MAX_MINUTES // (24 * 60)} days")
     if len(body.deck_ids) not in (2, 4):
         raise HTTPException(422, "pick 2 or 4 decks")
     fmt = "4p" if len(body.deck_ids) == 4 else "1v1"
@@ -149,10 +171,13 @@ def start_run(body: RunIn, request: Request, db: DB, user: CurrentUser, cards: C
         user_id=user.id,
         format=fmt,
         rules=rules.to_json(),
-        game_count=body.game_count,
+        game_count=body.game_count or 0,
+        time_limit_s=body.time_limit_minutes * 60 if body.time_limit_minutes is not None else None,
         mode=body.mode,
         status="queued",
-        notify=body.notify if body.notify is not None else body.game_count >= DEEP_FROM,
+        notify=body.notify
+        if body.notify is not None
+        else (body.game_count or 0) >= DEEP_FROM or (body.time_limit_minutes or 0) >= 60,
         ai_version=ai_version(body.look_ahead),
         seed=body.seed or random.SystemRandom().randrange(1, 2**31),
     )
@@ -390,7 +415,8 @@ def live_game(db: Session, cfg: Settings, run: Run, index: int, since: int, hand
         path = live_path(run_dir(cfg, run), index)
         if not path.is_file():  # the game just ended and is being saved
             path = ended_path(path)
-        if index < 0 or index >= run.game_count:
+        # a timed run's number of games isn't known (0) until it ends
+        if index < 0 or 0 < run.game_count <= index:
             raise HTTPException(404, "no such game")
         seat_order, events = _live_events(path) if path.is_file() else ([], [])
         names_by_slot = {rd.slot: rd.name for rd in run.decks}

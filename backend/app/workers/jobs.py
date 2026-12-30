@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
@@ -136,13 +137,17 @@ def execute_run(
             rules = Rules(**run.rules)
             the_pool = pool or warm_pool(cfg)
             run.engine_version = the_pool.engine_version
+            run.heartbeat_at = utcnow()  # the clock of a timed run starts once the engines are up
             s.commit()
+            used_before, began = run.time_used_s, time.monotonic()
+            timed = run.time_limit_s is not None
 
-            def progress(done: int, total: int, rec: GameRecord) -> None:
+            def progress(done: int, total: int | None, rec: GameRecord) -> None:
                 if SHUTTING_DOWN.is_set():
                     return
                 save_game(s, run, rec)
                 run.heartbeat_at = utcnow()
+                run.time_used_s = used_before + round(time.monotonic() - began)
                 s.commit()
 
             def should_stop() -> bool:
@@ -155,17 +160,20 @@ def execute_run(
                 the_pool,  # type: ignore[arg-type]
                 decks,
                 rules,
-                run.game_count,
+                None if timed else run.game_count,
                 run.seed,
                 cfg.storage_dir / "runs" / str(run.id),
                 progress=progress,
                 should_stop=should_stop,
                 skip=played,
                 ai_flat_mc=uses_flat_mc(run.ai_version),
+                time_limit_s=None if run.time_limit_s is None else run.time_limit_s - used_before,
             )
             if SHUTTING_DOWN.is_set():
                 return "interrupted"
             run.seat_note = res.seat_note
+            if timed:
+                run.game_count = run.games_done + run.games_failed
             save_final_stats(s, run)
             run.status = "cancelled" if res.stopped else "finished"
             if run.games_done == 0 and not res.stopped:

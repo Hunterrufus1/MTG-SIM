@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { links } from "@/lib/links";
 import { api, type Run } from "@/lib/api";
+import { runSize } from "@/lib/runsize";
 import { Button, ButtonLink, Card, ErrorNote, PageTitle, StatusBadge } from "@/components/ui";
 
 function RunList() {
@@ -27,7 +28,7 @@ function RunList() {
   }, [load]);
 
   async function remove(r: Run) {
-    const what = `${r.decks.map((d) => d.name).join(" vs ")} (${r.game_count.toLocaleString()} games)`;
+    const what = `${r.decks.map((d) => d.name).join(" vs ")} (${runSize(r)})`;
     if (!confirm(`Delete this run? ${what}. Its report and game logs go too. This can't be undone.`)) return;
     setBusy(r.id);
     try {
@@ -61,11 +62,11 @@ function RunList() {
               <span className="min-w-0">
                 <span className="block font-medium">{r.decks.map((d) => d.name).join(" vs ")}</span>
                 <span className="block text-xs text-ink-2">
-                  {r.game_count.toLocaleString()} games · {new Date(r.created_at).toLocaleString()}
+                  {runSize(r)} · {new Date(r.created_at).toLocaleString()}
                 </span>
               </span>
               <span className="flex items-center gap-3 text-sm tabular text-ink-2">
-                {r.status === "running" && `${r.games_done}/${r.game_count}`}
+                {r.status === "running" && !r.time_limit_s && `${r.games_done}/${r.game_count}`}
                 <StatusBadge status={r.status} />
               </span>
             </Link>

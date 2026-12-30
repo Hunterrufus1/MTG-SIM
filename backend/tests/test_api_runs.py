@@ -36,7 +36,8 @@ def test_start_run_checks_input(env: Env) -> None:
     c = env.sign_in()
     ids = make_decks(c)
     assert start(c, ids[:3]).status_code == 422
-    assert start(c, ids, games=50).status_code == 422
+    for games in (0, -5, 100_001, None):
+        assert start(c, ids, games=games).status_code == 422, games
     assert start(c, ids, mode="play").status_code == 422
     r = start(c, ids, rules={"preset": "custom", "turn_cap": 1})
     assert r.status_code == 422
