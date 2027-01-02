@@ -138,6 +138,9 @@ public final class PuzzleRunner {
             if (req.rules.aiTokenBlocks) {
                 profile = GameRunner.derivedProfile(profile, "tokenblocks", forge.ai.AiProps.TOKEN_BLOCKS, "true");
             }
+            if (req.rules.aiAltWins) {
+                profile = GameRunner.derivedProfile(profile, "altwins", forge.ai.AiProps.ALT_WIN_DEFENSE, "true");
+            }
             rp.setPlayer(GamePlayerUtil.createAiPlayer("P" + seat, seat, profile));
             players.add(rp);
         }

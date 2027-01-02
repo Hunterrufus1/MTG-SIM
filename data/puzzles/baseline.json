@@ -1,5 +1,7 @@
 {
   "passing": [
+    "altwin-01-remove-test-of-endurance",
+    "altwin-02-counter-thassas-oracle",
     "block-01-spare-tokens",
     "flagged-01-windfall",
     "flagged-02-past-in-flames",
