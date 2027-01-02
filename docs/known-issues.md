@@ -435,6 +435,12 @@ you control and ...") never trade for a deck without the donate theme: `SpellAbi
 target's candidates before the first is chosen, and the first step aims at the AI's best card. `DonatePlan.exchange`
 does it for donate decks.
 
+### KI-55 · Forge AI · a Zedruu deck draws its whole library in very long games
+Found 2027-01-02 (24 four-player games with the donate theme): lost to an empty library in 3, in rounds 20 to 24.
+Zedruu's draw isn't optional, so every permanent still under another player's control costs a card a turn.
+`DonatePlan` stops giving spare cards when the library would last fewer than eight turns, but still gives harmful cards
+and doesn't count that gifts made earlier go on drawing. It also never takes a gift back to slow the draws.
+
 ## Fixed
 
 ### KI-F47 · Forge engine · a tester lost although lifelink should have saved them: not a bug (was KI-52)
