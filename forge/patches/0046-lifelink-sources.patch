@@ -1,0 +1,99 @@
+From 9a711a09b20643bacaaebe46366adcb7d61a79dd Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Sat, 2 Jan 2027 00:16:39 +0000
+Subject: [PATCH] mtg-sim: removal counts the lifelink a permanent gives other
+ creatures
+
+---
+ forge-ai/src/main/java/forge/ai/AiProps.java  |  2 +
+ .../main/java/forge/ai/ComputerUtilCard.java  |  1 +
+ .../main/java/forge/ai/LifelinkThreat.java    | 52 +++++++++++++++++++
+ 3 files changed, 55 insertions(+)
+ create mode 100644 forge-ai/src/main/java/forge/ai/LifelinkThreat.java
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiProps.java b/forge-ai/src/main/java/forge/ai/AiProps.java
+index 73bf0100..f4115692 100644
+--- a/forge-ai/src/main/java/forge/ai/AiProps.java
++++ b/forge-ai/src/main/java/forge/ai/AiProps.java
+@@ -209,6 +209,8 @@ public enum AiProps {
+     TOKEN_BLOCKS("false"),
+     /** mtg-sim: answer permanents and spells that win the game by themselves (see {@link WinThreat}). */
+     ALT_WIN_DEFENSE("false"),
++    /** mtg-sim: removal counts the lifelink a permanent gives other creatures (see {@link LifelinkThreat}). */
++    LIFELINK_SOURCES("false"),
+     /** mtg-sim: add up every opponent's next attack before the AI's next turn (see ComputerUtil.predictNextCombatsRemainingLife). */
+     CRACK_BACK("false"),
+     /** Mulligan and bottom cards by the deck plan (see OpeningHand); also part of maximum strength. */
+diff --git a/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java b/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java
+index 7766e65c..60ff0707 100644
+--- a/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java
++++ b/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java
+@@ -714,6 +714,7 @@ public class ComputerUtilCard {
+                     : ComputerUtil.evaluateBoardPosition(ai, c.getController()) / 4;
+             value += WinThreat.danger(ai, c); // mtg-sim: "you win the game" permanents, by how close they are
+             value += CantLose.removalBonus(ai, c); // mtg-sim: Platinum Angel
++            value += LifelinkThreat.removalBonus(ai, c); // mtg-sim: Lyra, True Conviction
+         }
+         return value;
+     }
+diff --git a/forge-ai/src/main/java/forge/ai/LifelinkThreat.java b/forge-ai/src/main/java/forge/ai/LifelinkThreat.java
+new file mode 100644
+index 00000000..0045f8af
+--- /dev/null
++++ b/forge-ai/src/main/java/forge/ai/LifelinkThreat.java
+@@ -0,0 +1,52 @@
++package forge.ai;
++
++import forge.game.card.Card;
++import forge.game.keyword.Keyword;
++import forge.game.player.Player;
++import forge.game.staticability.StaticAbility;
++import forge.game.staticability.StaticAbilityMode;
++
++/**
++ * mtg-sim: an opponent's permanents that give their other creatures lifelink (Lyra Dawnbringer, True Conviction). Forge
++ * counts a creature's own lifelink, but not the lifelink a card hands out, so the source of a life total of 200 was
++ * removed after a creature one point bigger.
++ */
++public final class LifelinkThreat {
++    private LifelinkThreat() {
++    }
++
++    /** Per point of power given lifelink: what Forge's creature evaluation counts for a creature's own lifelink. */
++    static final int PER_POWER = 10;
++    /** The most it adds: about what separates a good creature from a great one. */
++    static final int CAP = 200;
++
++    static boolean enabled(final Player ai) {
++        return ai != null && AiProfileUtil.getBoolProperty(ai, AiProps.LIFELINK_SOURCES);
++    }
++
++    /** How much more an opponent's permanent is worth removing for the lifelink it gives their other creatures. */
++    public static int removalBonus(final Player ai, final Card c) {
++        if (c == null || !c.isInPlay() || !enabled(ai)
++                || !c.getController().isOpponentOf(ai)) {
++            return 0;
++        }
++        int power = 0;
++        for (final Card other : c.getController().getCreaturesInPlay()) {
++            if (other != c && other.hasKeyword(Keyword.LIFELINK) && givesLifelink(c, other)) {
++                power += Math.max(0, other.getNetCombatDamage());
++            }
++        }
++        return Math.min(CAP, power * PER_POWER);
++    }
++
++    private static boolean givesLifelink(final Card c, final Card other) {
++        for (final StaticAbility st : c.getStaticAbilities()) {
++            if (st.checkConditions(StaticAbilityMode.Continuous)
++                    && st.getParamOrDefault("AddKeyword", "").contains("Lifelink")
++                    && st.hasParam("Affected") && st.matchesValidParam("Affected", other)) {
++                return true;
++            }
++        }
++        return false;
++    }
++}
+-- 
+2.43.0
+

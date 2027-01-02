@@ -135,9 +135,16 @@ public final class RulesConfig {
     @JsonProperty("ai_token_blocks_slots")
     public java.util.List<Integer> aiTokenBlocksSlots = new java.util.ArrayList<>();
 
-    /** The AI answers cards that win the game by themselves, by how close they are (Forge patch 0043). */
+    /**
+     * The AI answers cards that win the game by themselves, by how close they are (Forge patch 0043), and "can't lose"
+     * cards (patch 0045).
+     */
     @JsonProperty("ai_alt_wins")
     public boolean aiAltWins = true;
+
+    /** Removal counts the lifelink a permanent gives its controller's other creatures (Forge patch 0046). */
+    @JsonProperty("ai_lifelink_sources")
+    public boolean aiLifelinkSources = true;
 
     /**
      * Seconds the AI may think per decision; past that it passes and the game goes on. Forge's default is 5; a

@@ -443,6 +443,16 @@ and doesn't count that gifts made earlier go on drawing. It also never takes a g
 
 ## Fixed
 
+### KI-F49 · Forge AI · opponents didn't see what "can't lose" cards do (was KI-53)
+Found 2027-01-01 with John's Lyra Dawnbringer Angels deck (60% in his four-player runs). Removal and `ThreatScore` rated
+Platinum Angel, Herald of Eternal Dawn and Darksteel Angel by stats and mana value only, even when removing one would
+make its controller lose at once. Forge patch 0045 (`forge.ai.CantLose`, with rule `ai_alt_wins`) removes such a card
+first then; see `docs/forge-notes.md`. `CantLoseTest`.
+It isn't why that deck wins. With AI `forge-default-33`, seed 77, 72 games each against elves, dragons and wizards,
+changing only card scripts: 48 wins as is, 49 without the "can't lose" text, 45 also without the Test of Endurance and
+Angel of Destiny wins, 35 without lifelink (paired sign test against as is: p = 1, 0.51, 0.02). The text kept the deck
+alive in 1 of the 72 games, which it then lost.
+
 ### KI-F48 · Forge AI · opponents ignored cards that win the game by themselves
 Found and fixed 2027-01-01 (John's Lyra Dawnbringer deck won with Test of Endurance one round after casting it). The
 wins were legal: the card was checked at its controller's next upkeep with 50 or more life. But opponents saw a 4-mana

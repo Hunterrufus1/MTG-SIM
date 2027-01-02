@@ -1,0 +1,191 @@
+From 821ab32332127fad73dfdf576f5f7178e0f44edd Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Sat, 2 Jan 2027 00:16:39 +0000
+Subject: [PATCH] mtg-sim: remove a "can't lose" card first when its controller
+ would have lost without it
+
+---
+ forge-ai/src/main/java/forge/ai/CantLose.java | 96 +++++++++++++++++++
+ .../main/java/forge/ai/ComputerUtilCard.java  |  1 +
+ .../src/main/java/forge/ai/ThreatScore.java   |  3 +
+ .../src/main/java/forge/ai/WinThreat.java     | 14 ++-
+ 4 files changed, 111 insertions(+), 3 deletions(-)
+ create mode 100644 forge-ai/src/main/java/forge/ai/CantLose.java
+
+diff --git a/forge-ai/src/main/java/forge/ai/CantLose.java b/forge-ai/src/main/java/forge/ai/CantLose.java
+new file mode 100644
+index 00000000..b0f034f2
+--- /dev/null
++++ b/forge-ai/src/main/java/forge/ai/CantLose.java
+@@ -0,0 +1,96 @@
++package forge.ai;
++
++import java.util.Arrays;
++
++import forge.game.card.Card;
++import forge.game.card.CounterEnumType;
++import forge.game.player.Player;
++import forge.game.replacement.ReplacementEffect;
++import forge.game.replacement.ReplacementLayer;
++import forge.game.replacement.ReplacementType;
++import forge.game.zone.ZoneType;
++
++/**
++ * mtg-sim: an opponent's permanents that say "you can't lose the game" (Platinum Angel, Herald of Eternal Dawn, an
++ * Angel blessed by The Book of Exalted Deeds). Read from the card's own replacement effects, so a card that lost the
++ * ability counts as an ordinary one. Removing it is worth little while its controller is healthy, and wins the game
++ * against them once they would otherwise have lost.
++ */
++public final class CantLose {
++    private CantLose() {
++    }
++
++    /** Its controller is within reach of the AI's creatures, so the card is all that stands in the way. */
++    static final int IN_REACH = 150;
++    /** Otherwise: a good static ability, like an anthem. */
++    static final int HEALTHY = 40;
++
++    /** Whether the card (a permanent, or an emblem or effect in the command zone) keeps the player from losing. */
++    public static boolean protects(final Card c, final Player p) {
++        if (c == null) {
++            return false;
++        }
++        for (final ReplacementEffect re : c.getReplacementEffects()) {
++            if (re.getMode() == ReplacementType.GameLoss && re.getLayer() == ReplacementLayer.CantHappen
++                    && !re.hasParam("ValidLoseReason") && re.matchesValidParam("ValidPlayer", p)
++                    && re.zonesCheck(c.getGame().getZoneOf(c)) && re.requirementsCheck(c.getGame())) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    /** Whether removing an opponent's permanent makes that player lose at once. */
++    public static boolean removalKills(final Player ai, final Card c) {
++        return keepsOpponentIn(ai, c) && !alsoProtected(c) && wouldHaveLost(c.getController());
++    }
++
++    /** What the card adds to its value as a removal target while its controller could still play on without it. */
++    public static int removalBonus(final Player ai, final Card c) {
++        if (!WinThreat.enabled(ai) || !keepsOpponentIn(ai, c)) {
++            return 0;
++        }
++        if (alsoProtected(c)) {
++            return HEALTHY;
++        }
++        int power = 0;
++        for (final Card mine : ai.getCreaturesInPlay()) {
++            power += Math.max(0, mine.getNetCombatDamage());
++        }
++        return power >= c.getController().getLife() ? IN_REACH : HEALTHY;
++    }
++
++    private static boolean keepsOpponentIn(final Player ai, final Card c) {
++        return ai != null && c != null && c.isInPlay() && c.getController().isOpponentOf(ai)
++                && protects(c, c.getController());
++    }
++
++    /** Another card keeps the same player in the game. */
++    private static boolean alsoProtected(final Card c) {
++        final Player p = c.getController();
++        for (final Card other : p.getGame().getCardsIn(Arrays.asList(ZoneType.Battlefield, ZoneType.Command))) {
++            if (other != c && protects(other, p)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    /** Whether the player has already met a losing condition that is checked all the time. */
++    static boolean wouldHaveLost(final Player p) {
++        if (p.getLife() <= 0
++                || p.getCounters(CounterEnumType.POISON) >= p.getGame().getRules().getPoisonCountersToLose()) {
++            return true;
++        }
++        final int lethal = p.getGame().getRules().getCommanderDamageToLose();
++        if (lethal <= 0) {
++            return false;
++        }
++        for (final java.util.Map.Entry<Card, Integer> e : p.getCommanderDamage()) {
++            if (e.getValue() >= lethal) {
++                return true;
++            }
++        }
++        return false;
++    }
++}
+diff --git a/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java b/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java
+index 2f3cce62..7766e65c 100644
+--- a/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java
++++ b/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java
+@@ -713,6 +713,7 @@ public class ComputerUtilCard {
+             value += ThreatScore.enabled(ai) ? ThreatScore.of(c.getController()) / 2
+                     : ComputerUtil.evaluateBoardPosition(ai, c.getController()) / 4;
+             value += WinThreat.danger(ai, c); // mtg-sim: "you win the game" permanents, by how close they are
++            value += CantLose.removalBonus(ai, c); // mtg-sim: Platinum Angel
+         }
+         return value;
+     }
+diff --git a/forge-ai/src/main/java/forge/ai/ThreatScore.java b/forge-ai/src/main/java/forge/ai/ThreatScore.java
+index ef78f110..b6606699 100644
+--- a/forge-ai/src/main/java/forge/ai/ThreatScore.java
++++ b/forge-ai/src/main/java/forge/ai/ThreatScore.java
+@@ -106,6 +106,9 @@ public final class ThreatScore {
+      * commander damage the AI's commanders have dealt them, and whether the AI's creatures have the power to kill them.
+      */
+     public static int killChance(final Player ai, final Player opp) {
++        if (WinThreat.enabled(ai) && opp.cantLose()) {
++            return 0; // no damage kills this player while their "can't lose" card is there
++        }
+         int score = 0;
+         final int life = opp.getLife();
+         final int lowLifeThreshold = Math.min(20, opp.getStartingLife());
+diff --git a/forge-ai/src/main/java/forge/ai/WinThreat.java b/forge-ai/src/main/java/forge/ai/WinThreat.java
+index 7ad0c670..e3f84d17 100644
+--- a/forge-ai/src/main/java/forge/ai/WinThreat.java
++++ b/forge-ai/src/main/java/forge/ai/WinThreat.java
+@@ -63,6 +63,11 @@ public final class WinThreat {
+ 
+     /** What removing (or countering) the card is worth to the AI on top of its usual value. */
+     public static int danger(final Player ai, final Card c) {
++        return enabled(ai) && CantLose.removalKills(ai, c) ? IMMINENT : winDanger(ai, c);
++    }
++
++    /** The part of it for a win: damage or killing the player stops one, but not a "can't lose" card. */
++    private static int winDanger(final Player ai, final Card c) {
+         if (c == null || !enabled(ai) || c.getController() == null || !c.getController().isOpponentOf(ai)) {
+             return 0;
+         }
+@@ -136,7 +141,7 @@ public final class WinThreat {
+         return !p.found || p.least >= 1;
+     }
+ 
+-    /** True when an opponent's card wins the game at its next check unless something changes. */
++    /** True when an opponent's card wins the game at its next check, or is all that keeps them from losing it. */
+     public static boolean imminent(final Player ai, final Card c) {
+         return danger(ai, c) >= IMMINENT;
+     }
+@@ -163,7 +168,7 @@ public final class WinThreat {
+         }
+         int most = 0;
+         for (final Card c : opp.getCardsIn(ZoneType.Battlefield)) {
+-            most = Math.max(most, danger(ai, c));
++            most = Math.max(most, winDanger(ai, c));
+         }
+         return most;
+     }
+@@ -297,7 +302,10 @@ public final class WinThreat {
+     /** The damage that undoes every win the opponent has coming: down to the life it asks for, or all of it. 0 for none. */
+     private static int damageToStop(final Player ai, final Player opp) {
+         int need = 0;
+-        for (final Card c : imminent(ai, opp.getCardsIn(ZoneType.Battlefield))) {
++        for (final Card c : opp.getCardsIn(ZoneType.Battlefield)) {
++            if (winDanger(ai, c) < IMMINENT) {
++                continue;
++            }
+             int one = opp.getLife();
+             for (final Trigger t : c.getTriggers()) {
+                 if (winPart(t.ensureAbility()) == null) {
+-- 
+2.43.0
+
