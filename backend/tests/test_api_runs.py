@@ -268,8 +268,12 @@ def test_deck_hints_are_saved_and_reach_the_engine(env: Env) -> None:
     assert c.patch(f"/decks/{ids[0]}", json={"hints": no_blink}).json()["hints"] == no_blink
     tutor = {"themes": [], "cards": {card: ["tutor"]}, "combos": []}
     assert c.patch(f"/decks/{ids[0]}", json={"hints": tutor}).json()["hints"] == tutor
-    both = {"cards": {card: ["blink", "no_blink"]}}
-    assert c.patch(f"/decks/{ids[0]}", json={"hints": both}).status_code == 422
+    for pair in (["blink", "no_blink"], ["donate", "no_donate"]):
+        both = {"cards": {card: pair}}
+        assert c.patch(f"/decks/{ids[0]}", json={"hints": both}).status_code == 422
+    for tag in ("donate", "no_donate"):
+        donate = {"themes": ["donate"], "cards": {card: [tag]}, "combos": []}
+        assert c.patch(f"/decks/{ids[0]}", json={"hints": donate}).json()["hints"] == donate
 
     hints = {
         "themes": ["tokens", "lifegain"],

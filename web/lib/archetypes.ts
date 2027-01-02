@@ -59,6 +59,11 @@ export const THEMES: { id: string; label: string; text: string }[] = [
   { id: "discard", label: "Discard", text: "makes opponents discard" },
   { id: "lifegain", label: "Lifegain", text: "gains life and gets paid for it" },
   { id: "blink", label: "Blink", text: "exiles its own creatures and returns them for their enter triggers" },
+  {
+    id: "donate",
+    label: "Donate",
+    text: "gives harmful or spare cards to opponents, like Zedruu or The Beamtown Bullies",
+  },
 ];
 
 export const TAGS: { id: string; label: string; text: string }[] = [
@@ -69,10 +74,17 @@ export const TAGS: { id: string; label: string; text: string }[] = [
   { id: "blink", label: "Blink this", text: "the first thing the deck's blink spells pick" },
   { id: "no_blink", label: "Don't blink", text: "the deck's blink spells leave it alone" },
   { id: "tutor", label: "Tutor for this", text: "the first card its tutors, fetch lands and other searches take" },
+  { id: "donate", label: "Give away", text: "the first card it hands to an opponent, when the deck has a way to" },
+  { id: "no_donate", label: "Never give away", text: "the deck's donate cards leave it alone" },
 ];
 
 /** Tags a card can't have together. */
-export const OPPOSITE_TAGS: Record<string, string> = { blink: "no_blink", no_blink: "blink" };
+export const OPPOSITE_TAGS: Record<string, string> = {
+  blink: "no_blink",
+  no_blink: "blink",
+  donate: "no_donate",
+  no_donate: "donate",
+};
 
 export function themeLabel(id: string): string {
   return THEMES.find((t) => t.id === id)?.label ?? id;
