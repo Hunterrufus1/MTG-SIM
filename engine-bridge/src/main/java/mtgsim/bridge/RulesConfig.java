@@ -135,6 +135,10 @@ public final class RulesConfig {
     @JsonProperty("ai_token_blocks_slots")
     public java.util.List<Integer> aiTokenBlocksSlots = new java.util.ArrayList<>();
 
+    /** The AI answers cards that win the game by themselves, by how close they are (Forge patch 0043). */
+    @JsonProperty("ai_alt_wins")
+    public boolean aiAltWins = true;
+
     /**
      * Seconds the AI may think per decision; past that it passes and the game goes on. Forge's default is 5; a
      * deadline that fires changes the game, so batches use a large value to stay deterministic under load. It must
