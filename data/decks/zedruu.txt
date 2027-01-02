@@ -1,0 +1,77 @@
+// Zedruu gives it away (a deck to test the donate theme)
+Commander
+1 Zedruu the Greathearted
+
+Deck
+1 Steel Golem
+1 Grid Monitor
+1 Illusions of Grandeur
+1 Delusions of Mediocrity
+1 Nine Lives
+1 Statecraft
+1 Aggressive Mining
+1 Rust Elemental
+1 Eater of Days
+1 Jinxed Idol
+1 Donate
+1 Harmless Offering
+1 Bazaar Trader
+1 Wrong Turn
+1 Puca's Mischief
+1 Vedalken Plotter
+1 Role Reversal
+1 Daring Thief
+1 Gilded Drake
+1 Perplexing Chimera
+1 Sol Ring
+1 Arcane Signet
+1 Azorius Signet
+1 Izzet Signet
+1 Boros Signet
+1 Fellwar Stone
+1 Commander's Sphere
+1 Pacifism
+1 Journey to Nowhere
+1 Oblivion Ring
+1 Claustrophobia
+1 Darksteel Mutation
+1 Swords to Plowshares
+1 Path to Exile
+1 Lightning Bolt
+1 Counterspell
+1 Negate
+1 Wrath of God
+1 Day of Judgment
+1 Blasphemous Act
+1 Ghostly Prison
+1 Propaganda
+1 Windborn Muse
+1 Wall of Omens
+1 Wall of Denial
+1 Mulldrifter
+1 Howling Mine
+1 Rhystic Study
+1 Ponder
+1 Preordain
+1 Serra Angel
+1 Sun Titan
+1 Thopter Spy Network
+1 Thraben Inspector
+1 Lightning Greaves
+1 Swiftfoot Boots
+1 Chaos Warp
+1 Generous Gift
+1 Izzet Charm
+1 Boros Charm
+1 Azorius Charm
+1 Command Tower
+1 Mystic Monastery
+1 Azorius Chancery
+1 Izzet Boilerworks
+1 Boros Garrison
+1 Evolving Wilds
+1 Terramorphic Expanse
+11 Island
+10 Plains
+1 Reliquary Tower
+9 Mountain

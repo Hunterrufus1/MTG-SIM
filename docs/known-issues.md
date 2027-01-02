@@ -424,6 +424,23 @@ Found 2026-12-17 (same Ral deck, after PR 55). Ral now always flips with 5 or 6 
 the same round; 10 of 11 Prodigies died. The +1 was used 4 times. A planeswalker the deck depends on should be
 kept above 3 loyalty when opponents have attackers.
 
+### KI-53 · Forge AI · Demonic Pact's controller can choose to lose while another mode is left
+Found 2027-01-01 (`DonateTest`). With "draw two cards" and "4 damage" used and the only opponent's hand empty, the AI
+chose "You lose the game" rather than the discard. `CharmAi` picks among the modes its own AI approves and falls back
+on any legal one. Worked around for donate decks only: the Pact is given away with two modes left.
+
+### KI-54 · Forge AI · exchanges of a chosen own permanent are used only by donate decks
+Found 2027-01-01. Puca's Mischief, Vedalken Plotter, Daring Thief and similar ("exchange control of target permanent
+you control and ...") never trade for a deck without the donate theme: `SpellAbilityAi.doTrigger` counts the second
+target's candidates before the first is chosen, and the first step aims at the AI's best card. `DonatePlan.exchange`
+does it for donate decks.
+
+### KI-55 · Forge AI · a Zedruu deck draws its whole library in very long games
+Found 2027-01-02 (24 four-player games with the donate theme): lost to an empty library in 3, in rounds 20 to 24.
+Zedruu's draw isn't optional, so every permanent still under another player's control costs a card a turn.
+`DonatePlan` stops giving spare cards when the library would last fewer than eight turns, but still gives harmful cards
+and doesn't count that gifts made earlier go on drawing. It also never takes a gift back to slow the draws.
+
 ## Fixed
 
 ### KI-F49 · Forge AI · opponents didn't see what "can't lose" cards do (was KI-53)

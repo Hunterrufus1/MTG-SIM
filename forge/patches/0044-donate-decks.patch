@@ -1,0 +1,800 @@
+From 6c5c9eee28b654d5c71994fdd55fdd38a48d1aa1 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Fri, 1 Jan 2027 23:55:21 +0000
+Subject: [PATCH] mtg-sim: donate decks - harmful and spare cards given to
+ opponents, creatures lent to them from the graveyard, exchanges that trade
+ down
+
+---
+ .../src/main/java/forge/ai/AiController.java  |  10 +-
+ .../src/main/java/forge/ai/DonatePlan.java    | 646 ++++++++++++++++++
+ .../main/java/forge/ai/SpellAbilityAi.java    |  18 +
+ .../main/java/forge/ai/ability/AttachAi.java  |   2 +
+ .../java/forge/ai/ability/ChangeZoneAi.java   |   3 +
+ .../java/forge/ai/ability/PermanentAi.java    |   2 +-
+ 6 files changed, 679 insertions(+), 2 deletions(-)
+ create mode 100644 forge-ai/src/main/java/forge/ai/DonatePlan.java
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
+index 88edd462..3eb33dea 100644
+--- a/forge-ai/src/main/java/forge/ai/AiController.java
++++ b/forge-ai/src/main/java/forge/ai/AiController.java
+@@ -2419,9 +2419,11 @@ public class AiController {
+             return h != null && ((ComputerUtilCard.isCardRemAIDeck(h) && !flatMc && !castsFlaggedPermanent(h) && !castsFlaggedLoot(spellAbility)
+                     && !castsFlaggedSpell(spellAbility)
+                     && !TutorMarks.castsFlaggedTutor(player, spellAbility) // mtg-sim: Vampiric Tutor for a marked card
++                    && !DonatePlan.handles(player, spellAbility) // mtg-sim: a donate deck's exchange spells
+                     && !(CardLogic.enabled(player) && CardLogic.copiesFromGraveyard(spellAbility)) // mtg-sim: Mizzix's Mastery
+                     && !("Scapeshift".equals(h.getName()) && RampPlan.valakutAccessible(player) && RampPlan.scapeshiftLethal(player)))
+                     || ("Scapeshift".equals(h.getName()) && RampPlan.scapeshiftMustWait(player))
++                    || DonatePlan.hold(player, spellAbility) // mtg-sim: Steel Golem before the Donate, Leveler ever
+                     || (ComboAssembly.deadOnArrival(player, spellAbility) && vetoed(spellAbility, "dead-on-arrival"))
+                     || (flatMc && LoopRunner.held(player, spellAbility) && vetoed(spellAbility, "held-for-loop"))
+                     || (flatMc && SurpriseEntry.isEntryAbility(spellAbility) && !SurpriseEntry.offered(player, spellAbility))
+@@ -3101,6 +3103,7 @@ public class AiController {
+     public boolean isFlatMcOnlyPlay(final SpellAbility sa) {
+         final Card h = sa == null ? null : sa.getHostCard();
+         return h != null && ComputerUtilCard.isCardRemAIDeck(h) && flatMonteCarloActive()
++                && !DonatePlan.handles(player, sa) // mtg-sim: judged by DonatePlan
+                 && !deckPlan(player).combos.isKeyCard(h) && !TutorPlan.hasPlanTarget(player, sa);
+     }
+ 
+@@ -3159,7 +3162,8 @@ public class AiController {
+                 lands++;
+             }
+         }
+-        final int junk = player.getLandsInPlay().size() >= LOOT_LANDS_IN_PLAY ? lands : Math.max(0, lands - 1);
++        final int junk = (player.getLandsInPlay().size() >= LOOT_LANDS_IN_PLAY ? lands : Math.max(0, lands - 1))
++                + DonatePlan.toDiscard(player);
+         return junk >= discarded;
+     }
+ 
+@@ -4113,6 +4117,10 @@ public class AiController {
+             if (marked != null) {
+                 return marked;
+             }
++            final Card gift = DonatePlan.pickForGraveyard(player, destination, fetchList); // mtg-sim donate decks
++            if (gift != null) {
++                return gift;
++            }
+         }
+         if (decider == player && sa.getApi() != ApiType.Learn) {
+             // the win card of a cheating spell, the creature to put into the graveyard: what the deck is built for
+diff --git a/forge-ai/src/main/java/forge/ai/DonatePlan.java b/forge-ai/src/main/java/forge/ai/DonatePlan.java
+new file mode 100644
+index 00000000..22055a3a
+--- /dev/null
++++ b/forge-ai/src/main/java/forge/ai/DonatePlan.java
+@@ -0,0 +1,646 @@
++package forge.ai;
++
++import java.util.ArrayList;
++import java.util.Comparator;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.regex.Pattern;
++
++import forge.game.Game;
++import forge.game.ability.ApiType;
++import forge.game.card.Card;
++import forge.game.card.CardCollection;
++import forge.game.card.CardLists;
++import forge.game.phase.PhaseHandler;
++import forge.game.phase.PhaseType;
++import forge.game.player.Player;
++import forge.game.spellability.SpellAbility;
++import forge.game.trigger.Trigger;
++import forge.game.zone.ZoneType;
++
++/**
++ * mtg-sim: how a deck that gives its own cards to opponents plays (Zedruu the Greathearted, The Beamtown Bullies, Jon
++ * Irenicus, Blim, Donate, Harmless Offering, Puca's Mischief). It only acts for a deck whose owner said so in the deck
++ * hints, which the bridge writes on the deck's cards:
++ * <ul>
++ * <li>{@code DonateDeck}: {@code THEME} (the donate theme: the AI works out what to give) or {@code TAGS} (no theme:
++ * only the cards tagged to be given away);</li>
++ * <li>{@code DonateMe} (Forge's own setting, 1 to 6): a permanent to give away, highest first;</li>
++ * <li>{@code DonateHurts}: it harms whoever controls it, so it goes to the most dangerous opponent and is not cast
++ * before something that can give it away is ready;</li>
++ * <li>{@code DonateEnter} (1 to 3): it harms the player it enters under, so it is put onto the battlefield from the
++ * graveyard under an opponent, and from 2 up never cast nor reanimated by the AI for itself;</li>
++ * <li>{@code NoDonate}: never given away.</li>
++ * </ul>
++ * With the theme, and something in play that pays for cards others control, spare permanents go too: an Aura that
++ * already sits on an opponent's permanent, a Food or a Clue, a small creature token, a seventh land.
++ */
++public final class DonatePlan {
++    private DonatePlan() {
++    }
++
++    static final String DECK = "DonateDeck";
++    static final String GIVE = "DonateMe";
++    static final String HURTS = "DonateHurts";
++    static final String ENTER = "DonateEnter";
++    static final String NEVER = "NoDonate";
++
++    /** From this DonateEnter on, the card is never put onto the battlefield under the AI's own control. */
++    static final int NEVER_OURS = 2;
++    /** Lands the AI keeps when it gives spare ones away. */
++    static final int LANDS_KEPT = 6;
++    /** Turns the library must last, at a card for each permanent given, before a spare is added. */
++    static final int TURNS_OF_CARDS = 8;
++    /** The most a creature may be worth (Forge's evaluator: a 2/2 is about 150) to be given as a spare. */
++    static final int SPARE_CREATURE = 150;
++    /** The same when the gift is goaded for good and so attacks the other opponents (Jon Irenicus). */
++    static final int SPARE_GOADED = 220;
++    /** Power a creature needs to be lent to an opponent for one goaded attack (The Beamtown Bullies). */
++    static final int LENT_POWER = 4;
++    /** One-time modes left on a card when it is given away (Demonic Pact). */
++    static final int MODES_LEFT = 2;
++    /** How much better the card received must be in an exchange. */
++    static final int EXCHANGE_GAIN = 40;
++
++    private static final Pattern PAYOFF = Pattern.compile(
++            "(you own[^.]*(opponents? controls?|don't control))|(control but don't own)");
++    private static final Pattern LEAVES_LOSS = Pattern.compile("leaves the battlefield, you lose");
++    private static final Pattern YOU = Pattern.compile("\\byou(r)?\\b");
++
++    // ------------------------------------------------------------------------------------------ settings
++
++    private static boolean ours(final Player ai, final Card c) {
++        return c != null && ai != null && ai.equals(c.getOwner()) && c.hasSVar(DECK);
++    }
++
++    private static boolean theme(final Card c) {
++        return "THEME".equals(c.getSVar(DECK));
++    }
++
++    private static int number(final Card c, final String svar) {
++        if (!c.hasSVar(svar)) {
++            return 0;
++        }
++        try {
++            return Integer.parseInt(c.getSVar(svar).trim());
++        } catch (final NumberFormatException e) {
++            return 0;
++        }
++    }
++
++    /** A card of the AI's own that it must not bring onto the battlefield for itself (Leveler, Eater of Days). */
++    public static boolean neverOurs(final Player ai, final Card c) {
++        return ours(ai, c) && number(c, ENTER) >= NEVER_OURS;
++    }
++
++    // ------------------------------------------------------------------------------------------ the abilities
++
++    /** What an ability does for this deck: how it gives a card away, and the steps that choose player and card. */
++    private static final class Shape {
++        enum Kind { GIVE, HANDOFF, LEND, EXCHANGE }
++
++        final Kind kind;
++        /** The step that targets the player (null when the player is given, such as the one Blim damaged). */
++        final SpellAbility player;
++        /** The step that targets the AI's own card. */
++        final SpellAbility card;
++        /** The step that targets the opponent's card of an exchange. */
++        final SpellAbility theirs;
++        /** The card is goaded as it is given. */
++        final boolean goads;
++
++        Shape(final Kind kind, final SpellAbility player, final SpellAbility card, final SpellAbility theirs,
++              final boolean goads) {
++            this.kind = kind;
++            this.player = player;
++            this.card = card;
++            this.theirs = theirs;
++            this.goads = goads;
++        }
++    }
++
++    private static Shape shape(final SpellAbility root) {
++        SpellAbility player = null;
++        SpellAbility own = null;
++        SpellAbility card = null;
++        SpellAbility theirs = null;
++        Shape.Kind kind = null;
++        boolean goads = false;
++        for (SpellAbility s = root; s != null; s = s.getSubAbility()) {
++            final ApiType api = s.getApi();
++            if (api == ApiType.TargetOnly && s.usesTargeting()) {
++                if (s.getTargetRestrictions().canTgtPlayer()) {
++                    player = s;
++                } else if (onlyOwn(s)) {
++                    own = s;
++                }
++            } else if (api == ApiType.GainControl && s.hasParam("NewController") && kind == null) {
++                final String to = s.getParam("NewController");
++                // Wrong Turn may take anyone's creature: here it gives the AI's own away
++                if (s.usesTargeting() && (player != null && "ParentTarget".equals(to)
++                        || player == null && onlyOwn(s) && to.startsWith("Triggered"))) {
++                    kind = Shape.Kind.GIVE;
++                    card = s;
++                } else if (!s.usesTargeting() && own != null && "Player.Chosen".equals(to)) {
++                    kind = Shape.Kind.HANDOFF;
++                    card = own;
++                }
++            } else if (api == ApiType.ChangeZone && player != null && kind == null && s.usesTargeting()
++                    && "Graveyard".equals(s.getParam("Origin")) && "Battlefield".equals(s.getParam("Destination"))
++                    && "ParentTarget".equals(s.getParam("GainControl"))) {
++                kind = Shape.Kind.LEND;
++                card = s;
++            } else if (api == ApiType.ExchangeControl && own != null && kind == null && s.usesTargeting()
++                    && "ParentTarget".equals(s.getParam("Defined"))) {
++                kind = Shape.Kind.EXCHANGE;
++                card = own;
++                theirs = s;
++            } else if (api == ApiType.Goad) {
++                goads = true;
++            }
++        }
++        return kind == null ? null : new Shape(kind, player, card, theirs, goads);
++    }
++
++    /** Every kind of target is the AI's own ("Permanent.YouCtrl"). */
++    private static boolean onlyOwn(final SpellAbility s) {
++        for (final String v : s.getTargetRestrictions().getValidTgts()) {
++            if (!v.contains("YouCtrl")) {
++                return false;
++            }
++        }
++        return true;
++    }
++
++    /** A card in play (or a spell in hand) that gives permanents away, so a harmful one can be cast. */
++    private static boolean canGive(final Player ai, final Card except) {
++        for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
++            if (c != except && ours(ai, c) && givesPermanents(c)) {
++                return true;
++            }
++        }
++        for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
++            if (c != except && ours(ai, c) && (c.isInstant() || c.isSorcery()) && givesPermanents(c)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private static boolean givesPermanents(final Card c) {
++        for (final SpellAbility sa : c.getSpellAbilities()) {
++            final Shape s = shape(sa);
++            if (s != null && s.kind != Shape.Kind.LEND) {
++                return true;
++            }
++        }
++        for (final Trigger t : c.getTriggers()) {
++            final Shape s = shape(t.ensureAbility());
++            if (s != null && s.kind != Shape.Kind.LEND) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private static boolean lends(final Card c) {
++        for (final SpellAbility sa : c.getSpellAbilities()) {
++            final Shape s = shape(sa);
++            if (s != null && s.kind == Shape.Kind.LEND) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    /** Something the AI controls pays it for cards it owns and others control. */
++    private static boolean paid(final Player ai) {
++        return ai.getCardsIn(ZoneType.Battlefield).anyMatch(
++                c -> PAYOFF.matcher(c.getOracleText().toLowerCase()).find());
++    }
++
++    // ------------------------------------------------------------------------------------------ casting
++
++    /** A permanent the AI must not cast now: it would only harm the AI. A "cast early" tag overrules the wait. */
++    public static boolean hold(final Player ai, final SpellAbility sa) {
++        final Card c = sa.getHostCard();
++        if (!sa.isSpell() || !ours(ai, c) || !c.isPermanent()) {
++            return false;
++        }
++        if (number(c, ENTER) >= NEVER_OURS) {
++            return true;
++        }
++        return c.hasSVar(HURTS) && !"ALWAYS".equals(c.getSVar("PlayMain1")) && !canGive(ai, c);
++    }
++
++    /** The script's "only with Donate in hand" is met by any way to give the card away (Illusions of Grandeur). */
++    public static boolean readyToGive(final Player ai, final Card c) {
++        return ours(ai, c) && number(c, GIVE) > 0 && canGive(ai, c);
++    }
++
++    /** A card of this plan that its script marks AI:RemoveDeck:All, which {@link #decide} judges all the same. */
++    public static boolean handles(final Player ai, final SpellAbility sa) {
++        return ours(ai, sa.getHostCard()) && shape(sa) != null;
++    }
++
++    /** Cards in hand that do more in the graveyard, for a deck that lends them to opponents from there. */
++    public static int toDiscard(final Player ai) {
++        return CardLists.count(ai.getCardsIn(ZoneType.Hand), c -> ours(ai, c) && c.hasSVar("DiscardMe"));
++    }
++
++    /** The card a search puts into the graveyard (Entomb) when the deck lends creatures from there, or null. */
++    public static Card pickForGraveyard(final Player ai, final ZoneType destination, final Iterable<Card> found) {
++        if (destination != ZoneType.Graveyard || !ai.getCardsIn(List.of(ZoneType.Battlefield, ZoneType.Command))
++                .anyMatch(c -> ours(ai, c) && lends(c))) {
++            return null;
++        }
++        Card best = null;
++        int bestScore = 0;
++        for (final Card c : found) {
++            final int score = ours(ai, c) && c.isCreature() && !c.getType().isLegendary()
++                    && !c.hasSVar(NEVER) ? 10 * number(c, ENTER) + number(c, GIVE) : 0;
++            if (score > bestScore) {
++                best = c;
++                bestScore = score;
++            }
++        }
++        return best;
++    }
++
++    // ------------------------------------------------------------------------------------------ the decision
++
++    private static AiAbilityDecision yes() {
++        return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
++    }
++
++    private static AiAbilityDecision no(final AiPlayDecision why) {
++        return new AiAbilityDecision(0, why);
++    }
++
++    /**
++     * Whether to use an ability that gives cards away, with all its targets set; null when it is none, the deck has no
++     * donate hints, or the ability has to be used and there is nothing to give (Forge's own choice then).
++     */
++    public static AiAbilityDecision decide(final Player ai, final SpellAbility sa, final boolean trigger,
++                                           final boolean mandatory) {
++        if (!ours(ai, sa.getHostCard())) {
++            return null;
++        }
++        final Shape shape = shape(sa);
++        if (shape == null) {
++            return null;
++        }
++        for (SpellAbility s = sa; s != null; s = s.getSubAbility()) {
++            s.setActivatingPlayer(ai);
++        }
++        if (!trigger && !rightTime(ai, sa, shape)) {
++            return no(AiPlayDecision.AnotherTime);
++        }
++        final boolean done;
++        switch (shape.kind) {
++        case LEND:
++            done = lend(ai, shape);
++            break;
++        case EXCHANGE:
++            done = exchange(ai, sa, shape);
++            break;
++        case HANDOFF:
++            done = handOff(ai, sa, shape);
++            break;
++        default:
++            done = give(ai, sa, shape, mandatory);
++            break;
++        }
++        if (done) {
++            return yes();
++        }
++        for (SpellAbility s = sa; s != null; s = s.getSubAbility()) {
++            if (s.usesTargeting()) {
++                s.resetTargets();
++            }
++        }
++        return mandatory ? null : no(AiPlayDecision.TargetingFailed);
++    }
++
++    private static boolean rightTime(final Player ai, final SpellAbility sa, final Shape shape) {
++        final Game game = ai.getGame();
++        final PhaseHandler ph = game.getPhaseHandler();
++        if (!game.getStack().isEmpty() || ph.getPhase() == null) {
++            return false;
++        }
++        if (shape.kind == Shape.Kind.LEND) {
++            // from the upkeep on (an emptied library loses the game at the draw step), before attackers are declared
++            return !ph.isPlayerTurn(ai) && !ph.getPhase().isBefore(PhaseType.UPKEEP)
++                    && ph.getPhase().isBefore(PhaseType.COMBAT_DECLARE_ATTACKERS);
++        }
++        if (ph.isPlayerTurn(ai)) {
++            // the spells first, then what is left over goes into gifts; a harmful card goes at once
++            return ph.is(PhaseType.MAIN2) || ph.is(PhaseType.MAIN1) && (shape.kind == Shape.Kind.EXCHANGE
++                    || ai.getCardsIn(ZoneType.Battlefield).anyMatch(c -> ours(ai, c) && c.hasSVar(HURTS)));
++        }
++        return ph.is(PhaseType.END_OF_TURN) && ph.isPlayerNextTurn(ai);
++    }
++
++    // ------------------------------------------------------------------------------------------ giving a permanent
++
++    /** How much the AI wants to be rid of a permanent: 0 is not at all, from 100 up it is a card meant to be given. */
++    private static int giveScore(final Player ai, final Card c, final SpellAbility sa, final boolean goads) {
++        if (c.hasSVar(NEVER) || !worn(c)) {
++            return 0;
++        }
++        final int marked = number(c, GIVE);
++        if (marked > 0 && ours(ai, c)) {
++            return 100 + 10 * marked;
++        }
++        final Card host = sa.getHostCard();
++        // a spell that gives one card away is kept for a card meant to be given
++        if (!theme(host) || sa.isSpell() || c.isCommander() || c.equals(host)) {
++            return 0;
++        }
++        final int opponents = ai.getOpponents().size();
++        if (goads && c.isCreature()) {
++            // it attacks the other opponents from now on, so there have to be others
++            return opponents > 1 && ComputerUtilCard.evaluateCreature(c) <= SPARE_GOADED ? 45 : 0;
++        }
++        if (!paid(ai) || !ai.equals(c.getOwner()) || !canDrawForMore(ai)) {
++            return 0;
++        }
++        if (c.isAura() && c.getEnchantingCard() != null && c.getEnchantingCard().getController().isOpponentOf(ai)
++                && !YOU.matcher(c.getOracleText().toLowerCase()).find()) {
++            return 60; // Pacifism works the same whoever controls it
++        }
++        if (c.isLand()) {
++            return !c.isCreature() && ai.getLandsInPlay().size() > LANDS_KEPT ? 30 : 0;
++        }
++        if (c.isToken() && !c.isCreature()) {
++            return c.getType().hasSubtype("Treasure") || c.isAttachment() ? 0 : 50;
++        }
++        if (c.isToken() && ComputerUtilCard.evaluateCreature(c) <= SPARE_CREATURE
++                && ai.getLife() > 3 * (Math.max(0, c.getNetCombatDamage()) + 2)) {
++            return 40;
++        }
++        return 0;
++    }
++
++    /**
++     * A card with one-time modes, one of which loses the game (Demonic Pact), is kept until that mode and one more are
++     * left: Forge's AI may choose to lose while a mode it has no use for remains. Any other card is ready at once.
++     */
++    private static boolean worn(final Card c) {
++        for (final Trigger t : c.getTriggers()) {
++            final SpellAbility charm = t.ensureAbility();
++            if (charm == null || charm.getApi() != ApiType.Charm
++                    || !"ThisGame".equals(charm.getParam("ChoiceRestriction")) || t.getOverridingAbility() == null) {
++                continue;
++            }
++            final List<?> modes = charm.getAdditionalAbilityList("Choices");
++            final List<String> chosen = c.getChosenModes(charm, "ThisGame");
++            if (modes != null && modes.size() - (chosen == null ? 0 : chosen.size()) > MODES_LEFT) {
++                return false;
++            }
++        }
++        return true;
++    }
++
++    /** Zedruu has to draw a card a turn for every card given, so spares stop before they empty the library. */
++    private static boolean canDrawForMore(final Player ai) {
++        int given = 0;
++        for (final Player p : ai.getOpponents()) {
++            given += CardLists.count(p.getCardsIn(ZoneType.Battlefield), c -> ai.equals(c.getOwner()));
++        }
++        // the cards given, this one, and the turn's own draw
++        return ai.getCardsIn(ZoneType.Library).size() >= TURNS_OF_CARDS * (given + 2);
++    }
++
++    private static Card bestGift(final Player ai, final SpellAbility sa, final Shape shape) {
++        final CardCollection best = new CardCollection();
++        int top = 0;
++        for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
++            final int score = giveScore(ai, c, sa, shape.goads);
++            if (score <= 0 || score < top || !shape.card.canTarget(c)) {
++                continue;
++            }
++            if (score > top) {
++                best.clear();
++                top = score;
++            }
++            best.add(c);
++        }
++        if (best.isEmpty()) {
++            return null;
++        }
++        return best.get(0).isLand() ? ComputerUtilCard.getWorstLand(best) : cheapest(best);
++    }
++
++    private static boolean give(final Player ai, final SpellAbility sa, final Shape shape, final boolean mandatory) {
++        shape.card.resetTargets();
++        Card gift = bestGift(ai, sa, shape);
++        final boolean mustGive = mandatory && shape.card.getMinTargets() > 0;
++        if (gift == null && mustGive) {
++            // it has to give something: the least valuable card that isn't protected
++            final CardCollection rest = CardLists.filter(ai.getCardsIn(ZoneType.Battlefield),
++                    c -> !c.hasSVar(NEVER) && !c.isCommander() && shape.card.canTarget(c));
++            gift = rest.isEmpty() ? null : cheapest(rest);
++        }
++        if (gift == null && (!mandatory || mustGive)) {
++            return false;
++        }
++        // "up to one target creature" that has to be announced (Jon Irenicus) is aimed at a player and no creature
++        if (shape.player != null) {
++            final Player to = receiver(ai, shape.player, gift);
++            if (to == null) {
++                return false;
++            }
++            shape.player.resetTargets();
++            shape.player.getTargets().add(to);
++        }
++        while (gift != null) {
++            shape.card.getTargets().add(gift);
++            gift = shape.card.canAddMoreTarget() ? bestGift(ai, sa, shape) : null;
++        }
++        return true;
++    }
++
++    /**
++     * Who gets it. A harmful card: the most dangerous opponent, or for one that takes life as it leaves the one with
++     * the least life. Anything else: the least dangerous one. An opponent without a copy comes first.
++     */
++    private static Player receiver(final Player ai, final SpellAbility step, final Card gift) {
++        final List<Player> to = new ArrayList<>();
++        for (final Player p : ai.getOpponents()) {
++            if (step.canTarget(p)) {
++                to.add(p);
++            }
++        }
++        if (to.isEmpty()) {
++            return null;
++        }
++        Comparator<Player> order;
++        if (gift == null || !gift.hasSVar(HURTS)) {
++            order = Comparator.comparingInt(ThreatScore::of);
++        } else if (LEAVES_LOSS.matcher(gift.getOracleText().toLowerCase()).find()) {
++            order = Comparator.comparingInt(Player::getLife);
++        } else {
++            order = Comparator.comparingInt((Player p) -> -ThreatScore.of(p));
++        }
++        to.sort(Comparator.comparing((Player p) -> gift != null && p.isCardInPlay(gift.getName())).thenComparing(order));
++        return to.get(0);
++    }
++
++    /** Fateful Handoff: draws cards equal to the mana value, so the most expensive of the cards to give. */
++    private static boolean handOff(final Player ai, final SpellAbility sa, final Shape shape) {
++        Card best = null;
++        for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
++            if (c.getCMC() >= 2 && giveScore(ai, c, sa, false) > 0 && shape.card.canTarget(c)
++                    && (best == null || c.getCMC() > best.getCMC())) {
++                best = c;
++            }
++        }
++        if (best == null) {
++            return false;
++        }
++        shape.card.resetTargets();
++        shape.card.getTargets().add(best);
++        return true;
++    }
++
++    // ------------------------------------------------------------------------------------------ lending a creature
++
++    /** The Beamtown Bullies: a creature from the graveyard under the player whose turn it is, goaded, for the turn. */
++    private static boolean lend(final Player ai, final Shape shape) {
++        final Player to = ai.getGame().getPhaseHandler().getPlayerTurn();
++        if (to == null || !to.isOpponentOf(ai) || !shape.player.canTarget(to)) {
++            return false;
++        }
++        shape.player.resetTargets();
++        shape.player.getTargets().add(to);
++        Card best = null;
++        int bestScore = 0;
++        for (final Card c : ai.getCardsIn(ZoneType.Graveyard)) {
++            final int score = shape.card.canTarget(c) ? lendScore(ai, to, c) : 0;
++            if (score > bestScore) {
++                best = c;
++                bestScore = score;
++            }
++        }
++        if (best == null) {
++            return false;
++        }
++        shape.card.resetTargets();
++        shape.card.getTargets().add(best);
++        return true;
++    }
++
++    private static int lendScore(final Player ai, final Player to, final Card c) {
++        if (c.hasSVar(NEVER)) {
++            return 0;
++        }
++        final int power = Math.max(0, c.getNetPower());
++        final boolean alone = ai.getOpponents().size() < 2;
++        final int harm = ours(ai, c) ? number(c, ENTER) : 0;
++        if (alone && harm < 3) {
++            // goaded with nobody else to attack, it attacks the AI
++            int incoming = power;
++            for (final Card other : to.getCreaturesInPlay()) {
++                incoming += Math.max(0, other.getNetCombatDamage());
++            }
++            if (ai.getLife() <= 2 * incoming) {
++                return 0;
++            }
++        }
++        final int marked = ours(ai, c) ? number(c, GIVE) : 0;
++        if (harm > 0) {
++            return 1000 * harm + power;
++        }
++        if (marked > 0) {
++            return 500 + 10 * marked + power;
++        }
++        // a big creature that attacks one of the others; not one whose owner gets paid when it enters or attacks
++        if (alone || power < LENT_POWER || !theme(c) || paysItsController(c)) {
++            return 0;
++        }
++        return 10 * power;
++    }
++
++    private static boolean paysItsController(final Card c) {
++        for (final Trigger t : c.getTriggers()) {
++            switch (t.getMode()) {
++            case ChangesZone:
++                if ("Battlefield".equals(t.getParam("Destination"))
++                        && t.getParamOrDefault("ValidCard", "").startsWith("Card.Self")) {
++                    return true;
++                }
++                break;
++            case Attacks:
++            case DamageDone:
++                return true;
++            default:
++                break;
++            }
++        }
++        return false;
++    }
++
++    // ------------------------------------------------------------------------------------------ exchanging
++
++    /** The AI's worst card for their best one, among the pairs the effect allows (Puca's Mischief). */
++    private static boolean exchange(final Player ai, final SpellAbility sa, final Shape shape) {
++        final int bonus = paid(ai) && theme(sa.getHostCard()) ? EXCHANGE_GAIN : 0;
++        // the cheapest card to lose for each mana value: what it is exchanged for may depend on that
++        final Map<String, Card> own = new HashMap<>();
++        for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
++            if (c.hasSVar(NEVER) || c.isCommander() || c.equals(sa.getHostCard()) || !worn(c)
++                    || !shape.card.canTarget(c)) {
++                continue;
++            }
++            own.merge(c.getCMC() + (c.isCreature() ? "c" : c.isLand() ? "l" : "o"), c,
++                    (a, b) -> cost(ai, b) < cost(ai, a) ? b : a);
++        }
++        Card give = null;
++        Card take = null;
++        int best = EXCHANGE_GAIN - bonus;
++        for (final Card mine : own.values()) {
++            shape.card.resetTargets();
++            shape.card.getTargets().add(mine);
++            shape.theirs.resetTargets();
++            for (final Player p : ai.getOpponents()) {
++                for (final Card c : p.getCardsIn(ZoneType.Battlefield)) {
++                    final int gain = worth(c) - cost(ai, mine);
++                    if (gain > best && !ComputerUtilCard.isCardRemAIDeck(c) && !c.hasSVar(HURTS)
++                            && shape.theirs.canTarget(c)) {
++                        best = gain;
++                        give = mine;
++                        take = c;
++                    }
++                }
++            }
++        }
++        if (give == null) {
++            return false;
++        }
++        shape.card.resetTargets();
++        shape.card.getTargets().add(give);
++        shape.theirs.resetTargets();
++        shape.theirs.getTargets().add(take);
++        return true;
++    }
++
++    private static int cost(final Player ai, final Card c) {
++        return number(c, GIVE) > 0 && ours(ai, c) ? 0 : worth(c);
++    }
++
++    private static Card cheapest(final CardCollection cards) {
++        return java.util.Collections.min(cards, Comparator.comparingInt(DonatePlan::worth));
++    }
++
++    private static int worth(final Card c) {
++        if (c.isCreature()) {
++            return ComputerUtilCard.evaluateCreature(c);
++        }
++        if (c.isLand()) {
++            return c.isBasicLand() ? 100 : 130;
++        }
++        return c.isToken() ? 50 : 90 + 30 * c.getCMC();
++    }
++}
+diff --git a/forge-ai/src/main/java/forge/ai/SpellAbilityAi.java b/forge-ai/src/main/java/forge/ai/SpellAbilityAi.java
+index 8e2ae9dd..64533a48 100644
+--- a/forge-ai/src/main/java/forge/ai/SpellAbilityAi.java
++++ b/forge-ai/src/main/java/forge/ai/SpellAbilityAi.java
+@@ -57,6 +57,14 @@ public abstract class SpellAbilityAi extends SpellAbilityEffect {
+     };
+ 
+     public final AiAbilityDecision canPlayWithSubs(final Player aiPlayer, final SpellAbility sa) {
++        final AiAbilityDecision donate = DonatePlan.decide(aiPlayer, sa, false, false); // mtg-sim: donate decks
++        if (donate != null) {
++            if (donate.willingToPlay() && (sa.getRestrictions() != null && !sa.getRestrictions().canPlay(sa.getHostCard(), sa)
++                    || sa.getPayCosts() != null && !willPayCosts(aiPlayer, sa, sa.getPayCosts(), sa.getHostCard()))) {
++                return new AiAbilityDecision(0, AiPlayDecision.CostNotAcceptable);
++            }
++            return donate;
++        }
+         AiAbilityDecision decision = canPlay(aiPlayer, sa);
+         if (!decision.willingToPlay() && !"PlayForSub".equals(sa.getParam("AILogic"))) {
+             return decision;
+@@ -185,6 +193,12 @@ public abstract class SpellAbilityAi extends SpellAbilityEffect {
+             return false;
+         }
+ 
++        // mtg-sim: donate decks. Before the check below, which counts an exchange's second target before the first is chosen
++        final AiAbilityDecision donate = DonatePlan.decide(aiPlayer, sa, true, mandatory);
++        if (donate != null) {
++            return donate.willingToPlay();
++        }
++
+         // a mandatory SA without target candidates doesn't need to go any deeper
+         if (mandatory && !ComputerUtilAbility.isFullyTargetable(sa)) {
+             return false;
+@@ -194,6 +208,10 @@ public abstract class SpellAbilityAi extends SpellAbilityEffect {
+     }
+ 
+     public final AiAbilityDecision doTriggerNoCostWithSubs(final Player aiPlayer, final SpellAbility sa, final boolean mandatory) {
++        final AiAbilityDecision donate = DonatePlan.decide(aiPlayer, sa, true, mandatory); // mtg-sim: donate decks
++        if (donate != null) {
++            return donate;
++        }
+         AiAbilityDecision decision = doTriggerNoCost(aiPlayer, sa, mandatory);
+ 
+         if (!decision.willingToPlay() && !"Always".equals(sa.getParam("AILogic"))) {
+diff --git a/forge-ai/src/main/java/forge/ai/ability/AttachAi.java b/forge-ai/src/main/java/forge/ai/ability/AttachAi.java
+index d2f5dfe1..ec441c63 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/AttachAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/AttachAi.java
+@@ -1422,6 +1422,8 @@ public class AttachAi extends SpellAbilityAi {
+ 
+         // Filter AI-specific targets if provided
+         prefList = ComputerUtil.filterAITgts(sa, aiPlayer, prefList, true);
++        // mtg-sim: Animate Dead doesn't bring back a card that is meant to hurt an opponent (Leveler)
++        prefList = CardLists.filter(prefList, c -> !c.isInZone(ZoneType.Graveyard) || !DonatePlan.neverOurs(aiPlayer, c));
+ 
+         Card c = attachGeneralAI(aiPlayer, sa, prefList, mandatory, attachSource, sa.getParam("AILogic"));
+ 
+diff --git a/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java b/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
+index 2990ad1a..29711efd 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAi.java
+@@ -1039,6 +1039,9 @@ public class ChangeZoneAi extends SpellAbilityAi {
+         CardCollection list = CardLists.getTargetableCards(game.getCardsIn(origin), sa);
+ 
+         list = ComputerUtil.filterAITgts(sa, ai, list, true);
++        if (destination == ZoneType.Battlefield && "True".equals(sa.getParamOrDefault("GainControl", "True"))) {
++            list = CardLists.filter(list, c -> !DonatePlan.neverOurs(ai, c)); // mtg-sim: Leveler is for an opponent
++        }
+         if (isBlink(sa)) {
+             // the deck's owner said not to blink these (its "Don't blink" hint)
+             list = CardLists.filter(list, c -> !isDontBlink(ai, c));
+diff --git a/forge-ai/src/main/java/forge/ai/ability/PermanentAi.java b/forge-ai/src/main/java/forge/ai/ability/PermanentAi.java
+index 47ee986d..132d1e40 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/PermanentAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/PermanentAi.java
+@@ -277,7 +277,7 @@ public class PermanentAi extends SpellAbilityAi {
+             if (param.equals("MustHaveInHand")) {
+                 // Only cast if another card is present in hand (e.g. Illusions of Grandeur followed by Donate)
+                 boolean hasCard = ai.getCardsIn(ZoneType.Hand).anyMatch(CardPredicates.nameEquals(value));
+-                if (!hasCard) {
++                if (!hasCard && !DonatePlan.readyToGive(ai, source)) { // mtg-sim: Zedruu gives it away too
+                     dontCast = true;
+                 }
+             } else if (param.startsWith("MaxControlled")) {
+-- 
+2.43.0
+

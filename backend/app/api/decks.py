@@ -13,7 +13,16 @@ from app.api.deps import DB, Cards, CurrentUser, http_client
 from app.cards.scryfall import CardIndex
 from app.decks.importers import ImportError_, fetch_deck
 from app.decks.parser import ParsedDeck, parse_decklist
-from app.decks.plan import MAX_COMBO_CARDS, MAX_COMBOS, MAX_THEMES, MIN_COMBO_CARDS, Archetype, Tag, Theme
+from app.decks.plan import (
+    MAX_COMBO_CARDS,
+    MAX_COMBOS,
+    MAX_THEMES,
+    MIN_COMBO_CARDS,
+    OPPOSITE_TAGS,
+    Archetype,
+    Tag,
+    Theme,
+)
 from app.decks.validate import Validation, use_oracle_names, validate_deck
 from app.models import Deck, DeckCard, DeckVersion, Pod, PodDeck, RunDeck, User
 from app.models.base import utcnow
@@ -246,9 +255,10 @@ def update_deck(deck_id: int, body: DeckPatch, db: DB, user: CurrentUser, cards:
         unknown = sorted(n for n in body.hints.cards if n not in in_deck)
         if unknown:
             raise HTTPException(422, f"not in this deck: {', '.join(unknown)}")
-        both = sorted(n for n, tags in body.hints.cards.items() if {"blink", "no_blink"} <= set(tags))
-        if both:
-            raise HTTPException(422, f"tagged both blink and don't blink: {', '.join(both)}")
+        for one, other, words in OPPOSITE_TAGS:
+            both = sorted(n for n, tags in body.hints.cards.items() if {one, other} <= set(tags))
+            if both:
+                raise HTTPException(422, f"tagged both {words}: {', '.join(both)}")
         tagged = {n: sorted(set(tags)) for n, tags in body.hints.cards.items() if tags}
         themes = list(dict.fromkeys(body.hints.themes))
         combos = clean_combos(body.hints.combos, in_deck)

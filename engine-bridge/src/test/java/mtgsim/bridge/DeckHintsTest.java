@@ -31,6 +31,9 @@ class DeckHintsTest {
         hints(List.of("blink"), Map.of("Mulldrifter", List.of("blink"), "Wood Elves", List.of("no_blink"))).validate();
         assertThrows(IllegalArgumentException.class,
                 () -> hints(List.of(), Map.of("Mulldrifter", List.of("blink", "no_blink"))).validate());
+        hints(List.of("donate"), Map.of("Leveler", List.of("donate"), "Sol Ring", List.of("no_donate"))).validate();
+        assertThrows(IllegalArgumentException.class,
+                () -> hints(List.of(), Map.of("Leveler", List.of("donate", "no_donate"))).validate());
     }
 
     @Test
@@ -105,5 +108,39 @@ class DeckHintsTest {
         String[] combos = hint.split(";;");
         assertEquals(2, combos.length);
         assertEquals(3, combos[1].split("&&").length);
+    }
+
+    // ------------------------------------------------------------------------------------------ reading the cards
+
+    private static int enter(String name, String text) {
+        return DeckHints.harmfulEnter(DeckHints.selfText(name, text));
+    }
+
+    private static boolean harmful(String name, String text) {
+        return DeckHints.harmful(DeckHints.selfText(name, text));
+    }
+
+    @Test
+    void rulesTextSaysWhatHarms() {
+        assertEquals(3, enter("Leveler", "When Leveler enters, exile all cards from your library."));
+        assertEquals(3, enter("Phage the Untouchable",
+                "When Phage the Untouchable enters, if you didn't cast it from your hand, you lose the game."));
+        assertEquals(2, enter("Eater of Days", "Flying, trample\nWhen this creature enters, you skip your next two turns."));
+        assertEquals(1, enter("Hunted Horror",
+                "Trample\nWhen Hunted Horror enters, target opponent creates two 3/3 green Centaur creature tokens."));
+        assertEquals(0, enter("Mulldrifter", "Flying\nWhen Mulldrifter enters, draw two cards."));
+        assertEquals(0, enter("Ox of Agonas", "When Ox of Agonas enters, discard your hand, then draw three cards."));
+        assertEquals(0, enter("Wormfang Manta", "When Wormfang Manta enters, you skip your next turn.\n"
+                + "When Wormfang Manta leaves the battlefield, you take an extra turn after this one."));
+        assertTrue(harmful("Steel Golem", "You can't cast creature spells."));
+        assertTrue(harmful("Abyssal Persecutor",
+                "Flying, trample\nYou can't win the game and your opponents can't lose the game."));
+        assertTrue(harmful("Pitiless Horde", "At the beginning of your upkeep, you lose 2 life."));
+        assertTrue(harmful("Demonic Pact", "At the beginning of your upkeep, choose one that hasn't been chosen —\n"
+                + "• Draw two cards.\n• You lose the game."));
+        assertFalse(harmful("Phyrexian Arena", "At the beginning of your upkeep, you draw a card and you lose 1 life."));
+        assertFalse(harmful("Platinum Angel", "You can't lose the game and your opponents can't win the game."));
+        assertFalse(harmful("Jace Reawakened",
+                "You can't cast this spell during your first, second, or third turns of the game."));
     }
 }
