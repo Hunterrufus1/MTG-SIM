@@ -66,6 +66,8 @@ public final class PuzzleRunner {
                 result[0] = play(req, events);
             } catch (Exception e) {
                 failure[0] = e;
+            } finally {
+                GameRunner.forgetGame();
             }
         }, "Game mtgsim puzzle runner");
         t.setDaemon(true);

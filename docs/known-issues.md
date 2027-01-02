@@ -258,6 +258,9 @@ Found 2026-12-13. Forge reports a transforming or modal double-faced card by its
 ("Liliana, Heretical Healer"), so card stats list it under that name, not the deck's
 "Front // Back". Commanders are still left out of card stats by either name.
 
+Update 2027-01-02: most of this was a leak, now fixed (KI-F50), and a game that runs out of memory on an engine that
+has played others is played again on a fresh one. Reopen if games still end with this error.
+
 ### KI-34 · Forge engine · big token boards make every check slow
 Found 2026-12-16 while profiling. Most rules and AI checks visit every card in play or in the game:
 `checkStaticAbilities` re-applies every continuous effect after each action, and a replacement check asks
@@ -441,7 +444,27 @@ Zedruu's draw isn't optional, so every permanent still under another player's co
 `DonatePlan` stops giving spare cards when the library would last fewer than eight turns, but still gives harmful cards
 and doesn't count that gifts made earlier go on drawing. It also never takes a gift back to slow the draws.
 
+### KI-56 · Forge AI · the combo loop can keep a finished game in memory
+Found 2027-01-02 by reading the code (patch 0034). `ComboLoop.TurnLog.marked` holds the card a sacrifice step marked,
+and through it the game; if the game ends right after that step, the weak map can never drop it. Not seen in practice,
+and engines are replaced before it could add up (KI-F50).
+
 ## Fixed
+
+### KI-F50 · Sim · a long run turned into draws once engines ran out of memory
+Found 2027-01-02 in John's 10,000-game run (8 engines, 69% draws). The logs show about 6,700 games crashed with
+`OutOfMemoryError`, on 7 of the 8 engines. Three things added up:
+1. A replacement effect's ability keeps the board from when it last ran, and each snapshot of the board copied that
+   ability with its board. So every time a token doubler (Doubling Season) ran, the new snapshot held all the earlier
+   ones. With a board of Scute Swarms one game filled the 3 GB heap. Forge patch 0047 drops the old board from such copies.
+   A test game that had filled 2 GB and stuck now finishes in 46 s.
+2. Forge's global `AiCache` kept the last game until an AI next played, so that game stayed in the full heap and every
+   later game crashed before its first turn. The bridge now clears it after each game (`GameRunner.forgetGame`).
+3. Nothing replaced a broken engine. Now a game that crashes on an engine that has played others is played once more on
+   a fresh one (same seed), and engines are replaced after 200 games or when half the heap stays full after a
+   collection (`EngineHealth`). A crash on a fresh engine too is still recorded as an engine error.
+The report also says how many draws were games the simulator stopped. `MemoryLeakTest`, `EngineHealthTest`,
+`test_engine_restart.py`.
 
 ### KI-F49 · Forge AI · opponents didn't see what "can't lose" cards do (was KI-53)
 Found 2027-01-01 with John's Lyra Dawnbringer Angels deck (60% in his four-player runs). Removal and `ThreatScore` rated
