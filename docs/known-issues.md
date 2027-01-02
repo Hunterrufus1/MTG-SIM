@@ -424,6 +424,17 @@ Found 2026-12-17 (same Ral deck, after PR 55). Ral now always flips with 5 or 6 
 the same round; 10 of 11 Prodigies died. The +1 was used 4 times. A planeswalker the deck depends on should be
 kept above 3 loyalty when opponents have attackers.
 
+### KI-53 · Forge AI · opponents don't see what "can't lose" cards and tribal lifelink anthems do
+Found 2027-01-01 with John's Lyra Dawnbringer Angels deck (60% in his four-player runs). Read from the code: removal
+(`ComputerUtilCard.evaluateRemovalTargetPriority`) and `ThreatScore` rate Platinum Angel, Herald of Eternal Dawn and
+Darksteel Angel by stats and mana value only, even when removing one would make its controller lose at once;
+`ThreatScore.killChance` still adds `LETHAL_IN_REACH` for a player who can't lose; `removalEffectBonus` gives an anthem
+bonus only when the affected cards start with "Creature", so Lyra ("Angel.Other+YouCtrl") gets none.
+Measured with AI `forge-default-33`, seed 77, 72 games each against elves, dragons and wizards, changing only card scripts:
+48 wins as is, 49 without the "can't lose" text, 45 also without the Test of Endurance and Angel of Destiny wins, 35
+without lifelink (paired sign test against as is: p = 1, 0.51, 0.02). The "can't lose" text kept the deck alive in 1 of
+the 72 games, which it then lost. So the "can't lose" gap is real but isn't what drives the win rate.
+
 ## Fixed
 
 ### KI-F47 · Forge engine · a tester lost although lifelink should have saved them: not a bug (was KI-52)
