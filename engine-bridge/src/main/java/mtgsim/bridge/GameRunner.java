@@ -209,6 +209,9 @@ public final class GameRunner {
                     && (req.rules.aiTokenBlocksSlots.isEmpty() || req.rules.aiTokenBlocksSlots.contains(slot))) {
                 profile = derivedProfile(profile, "tokenblocks", AiProps.TOKEN_BLOCKS, "true");
             }
+            if (req.rules.aiAltWins) {
+                profile = derivedProfile(profile, "altwins", AiProps.ALT_WIN_DEFENSE, "true");
+            }
             String forced = spec.forcedArchetype();
             if (forced != null) {
                 profile = forcedProfile(profile, forced);
