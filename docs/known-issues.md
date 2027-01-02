@@ -443,6 +443,22 @@ and doesn't count that gifts made earlier go on drawing. It also never takes a g
 
 ## Fixed
 
+### KI-F48 · Forge AI · opponents ignored cards that win the game by themselves
+Found and fixed 2027-01-01 (John's Lyra Dawnbringer deck won with Test of Endurance one round after casting it). The
+wins were legal: the card was checked at its controller's next upkeep with 50 or more life. But opponents saw a 4-mana
+enchantment and spent removal on creatures, countered these cards no more than others, and always took the card Peace
+in Our Time offers, which gives its controller a counter. Forge patch 0043 (`forge.ai.WinThreat`, rule `ai_alt_wins`)
+answers them by how close they are: see `docs/forge-notes.md`.
+Measured with six copies of Test of Endurance in the deck (72 four-player games, same seeds): it won 18 of the 40 games
+it was in play before and 13 of 41 after, and left the battlefield 16 times before and 29 after. The deck's own win rate
+didn't change (47 of 72 both times). In nearly all the wins left nobody held an answer they could cast; in one, Nullmage
+Shepherd (tap four creatures: destroy an enchantment) stayed in hand, since only enter triggers and spells are seen as
+answers before they are in play.
+With the real list (one copy) it came down in 2 of 48 games and won one, before and after, so it is not
+why that deck wins so often (34 and 33 of 48). Decks without such cards play the same (16 of 16 games identical), so
+the forge-default-33 benchmarks still stand. `AltWinTest`, puzzles
+`altwin-01` and `altwin-02`.
+
 ### KI-F47 · Forge engine · a tester lost although lifelink should have saved them: not a bug (was KI-52)
 Reported through John and closed 2026-12-30 (PR 68): not reproduced, and taken to be a correct loss. Forge adds lifelink's life before it takes off the
 damage of the same step (`GameAction.dealDamage`) and checks for 0 life after both, so lifelink does save the player:

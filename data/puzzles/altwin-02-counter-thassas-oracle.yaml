@@ -1,0 +1,23 @@
+id: altwin-02-counter-thassas-oracle
+category: must_answer
+description: Four players. Seat 1 is far behind but has no library left and casts Thassa's Oracle, which wins as it enters. Counterspell it.
+players: 4
+seat: 0
+turns: 0
+state: |
+  activeplayer=p1
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Island;Island
+  p0hand=Counterspell
+  p0library=Island;Island;Island;Island;Island;Island
+  p1life=5
+  p1battlefield=Island;Island
+  p1hand=Thassa's Oracle
+  p2life=40
+  p2battlefield=Baneslayer Angel;Serra Angel;Shivan Dragon;Plains;Plains
+  p2library=Plains;Plains;Plains;Plains;Plains;Plains
+  p3life=40
+  p3library=Plains;Plains;Plains;Plains;Plains;Plains
+accept:
+  - survives: true

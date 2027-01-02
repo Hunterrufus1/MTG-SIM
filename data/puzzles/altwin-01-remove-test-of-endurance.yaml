@@ -1,0 +1,18 @@
+id: altwin-01-remove-test-of-endurance
+category: must_answer
+description: The opponent is at 52 life with Test of Endurance and wins at their next upkeep. Mortify it, not the bigger Baneslayer Angel.
+players: 2
+seat: 0
+turns: 1
+state: |
+  activeplayer=p0
+  activephase=MAIN1
+  p0life=40
+  p0battlefield=Swamp;Swamp;Plains
+  p0hand=Mortify
+  p0library=Swamp;Swamp;Swamp;Swamp;Swamp;Swamp
+  p1life=52
+  p1battlefield=Test of Endurance;Baneslayer Angel;Plains
+  p1library=Plains;Plains;Plains;Plains;Plains;Plains
+accept:
+  - in_zone: {seat: 1, zone: graveyard, card: Test of Endurance}

@@ -1,0 +1,863 @@
+From 2e740c07e8e21bd0094022f340b3d8c56463ef3c Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Fri, 1 Jan 2027 23:51:40 +0000
+Subject: [PATCH] mtg-sim: answer cards that win the game by themselves, by how
+ close they are
+
+---
+ .../java/forge/ai/AiAttackController.java     |   1 +
+ .../src/main/java/forge/ai/AiController.java  |   1 +
+ forge-ai/src/main/java/forge/ai/AiProps.java  |   2 +
+ .../java/forge/ai/ComputerUtilAbility.java    |   3 +
+ .../main/java/forge/ai/ComputerUtilCard.java  |  11 +-
+ .../java/forge/ai/ComputerUtilCombat.java     |   8 +
+ .../java/forge/ai/PlayerControllerAi.java     |   3 +
+ .../src/main/java/forge/ai/ThreatScore.java   |   4 +-
+ .../src/main/java/forge/ai/WinThreat.java     | 588 ++++++++++++++++++
+ .../forge/ai/ability/ChangeZoneAllAi.java     |   5 +
+ .../main/java/forge/ai/ability/CounterAi.java |   4 +
+ .../java/forge/ai/ability/DestroyAllAi.java   |   6 +
+ .../main/java/forge/ai/ability/GameWinAi.java |   6 +-
+ .../java/forge/ai/simulation/AntiCombo.java   |   3 +-
+ 14 files changed, 640 insertions(+), 5 deletions(-)
+ create mode 100644 forge-ai/src/main/java/forge/ai/WinThreat.java
+
+diff --git a/forge-ai/src/main/java/forge/ai/AiAttackController.java b/forge-ai/src/main/java/forge/ai/AiAttackController.java
+index edd50089..d1a4f6c5 100644
+--- a/forge-ai/src/main/java/forge/ai/AiAttackController.java
++++ b/forge-ai/src/main/java/forge/ai/AiAttackController.java
+@@ -250,6 +250,7 @@ public class AiAttackController {
+                 int lifeDeficit = lowLifeThreshold - life;
+                 score += lifeDeficit * lifeDeficit;
+             }
++            score += WinThreat.attackBonus(ai, opp); // mtg-sim: a win that counts life is undone by damage
+             if (forCombatDmg) {
+                 if (opp.isMonarch() && ai.canBecomeMonarch()) {
+                     score += 80;
+diff --git a/forge-ai/src/main/java/forge/ai/AiController.java b/forge-ai/src/main/java/forge/ai/AiController.java
+index 88edd462..e0f8a9f8 100644
+--- a/forge-ai/src/main/java/forge/ai/AiController.java
++++ b/forge-ai/src/main/java/forge/ai/AiController.java
+@@ -1791,6 +1791,7 @@ public class AiController {
+             refineAttackWithFlatMonteCarlo(attacker, combat);
+             restoreCommittedAttackers(combat, committed);
+             ThreatScore.redirectEvasive(attacker, combat); // mtg-sim: evasive damage goes at the top threat
++            WinThreat.attackToStopWin(attacker, combat); // mtg-sim: or the game is over at their next upkeep
+         } catch (AITimeoutTracker.Expired e) {
+             // out of time: attack with what was decided so far; the validity check below repairs an illegal declaration
+         } finally {
+diff --git a/forge-ai/src/main/java/forge/ai/AiProps.java b/forge-ai/src/main/java/forge/ai/AiProps.java
+index b2ef0e0b..73bf0100 100644
+--- a/forge-ai/src/main/java/forge/ai/AiProps.java
++++ b/forge-ai/src/main/java/forge/ai/AiProps.java
+@@ -207,6 +207,8 @@ public enum AiProps {
+     SACRIFICE_FINISH("false"),
+     /** mtg-sim: spare creature tokens block when the damage they stop is worth more than they are (see {@link TokenBlocks}). */
+     TOKEN_BLOCKS("false"),
++    /** mtg-sim: answer permanents and spells that win the game by themselves (see {@link WinThreat}). */
++    ALT_WIN_DEFENSE("false"),
+     /** mtg-sim: add up every opponent's next attack before the AI's next turn (see ComputerUtil.predictNextCombatsRemainingLife). */
+     CRACK_BACK("false"),
+     /** Mulligan and bottom cards by the deck plan (see OpeningHand); also part of maximum strength. */
+diff --git a/forge-ai/src/main/java/forge/ai/ComputerUtilAbility.java b/forge-ai/src/main/java/forge/ai/ComputerUtilAbility.java
+index 0f5845fd..bba4d76f 100644
+--- a/forge-ai/src/main/java/forge/ai/ComputerUtilAbility.java
++++ b/forge-ai/src/main/java/forge/ai/ComputerUtilAbility.java
+@@ -814,6 +814,9 @@ public class ComputerUtilAbility {
+                 }
+             }
+ 
++            // mtg-sim: what stops an opponent's win at their next upkeep is cast before anything else uses the mana
++            p += WinThreat.answerPriority(ai, sa);
++
+             // positive and/or cheaper altcosts, try to take advantage while they're enabled
+             if (sa.isSurged() || sa.isProwl() || sa.isSpectacle()) {
+                 p += 9;
+diff --git a/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java b/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java
+index 4888281e..2f3cce62 100644
+--- a/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java
++++ b/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java
+@@ -712,6 +712,7 @@ public class ComputerUtilCard {
+             // mtg-sim: with threat scoring, the permanents of the most dangerous player come first
+             value += ThreatScore.enabled(ai) ? ThreatScore.of(c.getController()) / 2
+                     : ComputerUtil.evaluateBoardPosition(ai, c.getController()) / 4;
++            value += WinThreat.danger(ai, c); // mtg-sim: "you win the game" permanents, by how close they are
+         }
+         return value;
+     }
+@@ -1351,6 +1352,9 @@ public class ComputerUtilCard {
+         if (!sa.isSpell()) {
+             return true;
+         }
++        if (WinThreat.imminent(ai, c)) {
++            return true; // mtg-sim: there may be no later
++        }
+ 
+         //Check for cards that profit from spells - for example Prowess or Threshold
+         if (phaseType == PhaseType.MAIN1 && ComputerUtil.castSpellInMain1(ai, sa)) {
+@@ -2254,7 +2258,7 @@ public class ComputerUtilCard {
+ 
+     /** The cards without the opposing creatures that are harmless (see isHarmlessCreature). */
+     public static CardCollection withoutHarmlessCreatures(final Player ai, final CardCollection cards) {
+-        return CardLists.filter(cards, c -> !isHarmlessCreature(ai, c));
++        return CardLists.filter(cards, c -> !isHarmlessCreature(ai, c) || WinThreat.imminent(ai, c));
+     }
+ 
+     public static boolean hasActiveUndyingOrPersist(final Card c) {
+@@ -2295,6 +2299,11 @@ public class ComputerUtilCard {
+             return oppCards;
+         }
+ 
++        final CardCollection winning = temporary ? new CardCollection() : WinThreat.imminent(ai, oppCards);
++        if (!winning.isEmpty()) {
++            return winning; // mtg-sim: a creature that wins the game at its next check comes before any attacker
++        }
++
+         boolean enablePriorityRemoval = AiProfileUtil.getBoolProperty(ai, AiProps.ACTIVELY_DESTROY_IMMEDIATELY_UNBLOCKABLE);
+         int priorityRemovalThreshold = AiProfileUtil.getIntProperty(ai, AiProps.DESTROY_IMMEDIATELY_UNBLOCKABLE_THRESHOLD);
+         boolean priorityRemovalOnlyInDanger = AiProfileUtil.getBoolProperty(ai, AiProps.DESTROY_IMMEDIATELY_UNBLOCKABLE_ONLY_IN_DNGR);
+diff --git a/forge-ai/src/main/java/forge/ai/ComputerUtilCombat.java b/forge-ai/src/main/java/forge/ai/ComputerUtilCombat.java
+index 2d2789c3..256609f2 100644
+--- a/forge-ai/src/main/java/forge/ai/ComputerUtilCombat.java
++++ b/forge-ai/src/main/java/forge/ai/ComputerUtilCombat.java
+@@ -457,6 +457,10 @@ public class ComputerUtilCombat {
+             final List<Card> blockers = combat.getBlockers(attacker);
+ 
+             if (blockers.isEmpty()) {
++                // mtg-sim: a hit that loses the game at any life (an emblem of Vraska's), when it is aimed at this player
++                if (combat.getDefenderByAttacker(attacker) == ai && WinThreat.killsOnHit(ai, attacker)) {
++                    return true;
++                }
+                 if (!attacker.getSVar("MustBeBlocked").isEmpty()) {
+                     boolean cond = false;
+                     String condVal = attacker.getSVar("MustBeBlocked");
+@@ -521,6 +525,10 @@ public class ComputerUtilCombat {
+             final List<Card> blockers = combat.getBlockers(attacker);
+ 
+             if (blockers.isEmpty()) {
++                // mtg-sim: a hit that loses the game at any life (an emblem of Vraska's), when it is aimed at this player
++                if (combat.getDefenderByAttacker(attacker) == ai && WinThreat.killsOnHit(ai, attacker)) {
++                    return true;
++                }
+                 if (!attacker.getSVar("MustBeBlocked").isEmpty()) {
+                     return true;
+                 }
+diff --git a/forge-ai/src/main/java/forge/ai/PlayerControllerAi.java b/forge-ai/src/main/java/forge/ai/PlayerControllerAi.java
+index 0d14b9a7..ebc9fd8f 100644
+--- a/forge-ai/src/main/java/forge/ai/PlayerControllerAi.java
++++ b/forge-ai/src/main/java/forge/ai/PlayerControllerAi.java
+@@ -535,6 +535,9 @@ public class PlayerControllerAi extends PlayerController {
+         if (wrapper.isMandatory()) {
+             return true;
+         }
++        if (WinThreat.shouldRefuse(player, wrapper.getTrigger())) {
++            return false; // mtg-sim: a card for us is a counter towards an opponent's win (Peace in Our Time)
++        }
+         // Store/replace target choices more properly to get this SA cleared.
+         TargetChoices tc = null;
+         TargetChoices subtc = null;
+diff --git a/forge-ai/src/main/java/forge/ai/ThreatScore.java b/forge-ai/src/main/java/forge/ai/ThreatScore.java
+index 35c51151..ef78f110 100644
+--- a/forge-ai/src/main/java/forge/ai/ThreatScore.java
++++ b/forge-ai/src/main/java/forge/ai/ThreatScore.java
+@@ -151,7 +151,7 @@ public final class ThreatScore {
+                 continue;
+             }
+             alive++;
+-            final int s = of(opp);
++            final int s = of(opp) + WinThreat.ofPlayer(ai, opp);
+             if (s > bestScore) {
+                 bestScore = s;
+                 best = opp;
+@@ -212,7 +212,7 @@ public final class ThreatScore {
+         final java.util.List<Player> out = new java.util.ArrayList<>();
+         players.forEach(out::add);
+         if (enabled(ai) && out.size() > 1) {
+-            out.sort(java.util.Comparator.comparingInt((Player p) -> -of(p)));
++            out.sort(java.util.Comparator.comparingInt((Player p) -> -of(p) - WinThreat.ofPlayer(ai, p)));
+         }
+         return out;
+     }
+diff --git a/forge-ai/src/main/java/forge/ai/WinThreat.java b/forge-ai/src/main/java/forge/ai/WinThreat.java
+new file mode 100644
+index 00000000..7ad0c670
+--- /dev/null
++++ b/forge-ai/src/main/java/forge/ai/WinThreat.java
+@@ -0,0 +1,588 @@
++package forge.ai;
++
++import java.util.Map;
++import java.util.concurrent.ConcurrentHashMap;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++import forge.game.CardTraitBase;
++import forge.game.GameEntity;
++import forge.game.ability.AbilityUtils;
++import forge.game.ability.ApiType;
++import forge.game.card.Card;
++import forge.game.card.CardCollection;
++import forge.game.card.CardCollectionView;
++import forge.game.card.CardLists;
++import forge.game.card.CardPredicates;
++import forge.game.card.CounterType;
++import forge.game.combat.Combat;
++import forge.game.combat.CombatUtil;
++import forge.game.cost.CostPart;
++import forge.game.cost.CostPartMana;
++import forge.game.cost.CostRemoveCounter;
++import forge.game.cost.CostTapType;
++import forge.game.cost.CostUntapType;
++import forge.game.keyword.Keyword;
++import forge.game.player.Player;
++import forge.game.replacement.ReplacementEffect;
++import forge.game.spellability.SpellAbility;
++import forge.game.trigger.Trigger;
++import forge.game.trigger.TriggerType;
++import forge.game.zone.ZoneType;
++import forge.util.Expressions;
++
++/**
++ * mtg-sim: permanents and spells that win the game by themselves (Test of Endurance, Felidar Sovereign, Peace in Our
++ * Time, Approach of the Second Sun, Angel of Destiny). Forge's AI valued them by mana cost alone, so opponents let them
++ * sit there and lost at the next upkeep. This reads each card's own script: the "you win the game" ability (or "that
++ * player loses the game" with a condition), and how close the numbers in its condition are to what it asks for, from
++ * what everyone can see. Used for the target of removal, board wipes, counterspells and whom to attack.
++ */
++public final class WinThreat {
++    private WinThreat() {
++    }
++
++    /** The condition is met: the player wins the next time the card checks it. Above any creature's evaluation. */
++    static final int IMMINENT = 1000;
++    /** Just short of the condition; falls off with the cube of the progress, so a far-off win is nearly nothing. */
++    static final int CLOSE = 400;
++    /** A creature whose next hit makes a player lose the game (Phage): worth more than any body, less than a sure win. */
++    static final int ON_HIT = 500;
++    private static final int ANSWER_FIRST = 40;
++    /** A win with no number to count (Ramses, Assassin Lord). */
++    private static final double UNKNOWN = 0.3;
++    private static final Pattern COUNTERS = Pattern.compile("counters_([A-Z]{2})(\\w+?)_(\\w+)");
++    private static final Pattern EXACT_LIFE = Pattern.compile("LosesGame \\| Defined\\$ Player\\.lifeEQ(\\d+)");
++    private static final java.util.Set<String> HIT_PLAYER = java.util.Set.of("Player", "Opponent", "Player.Opponent");
++    /** Card names whose script has such an ability at all: most cards don't, and boards are large. */
++    private static final Map<String, Boolean> HAS_WIN = new ConcurrentHashMap<>();
++
++    public static boolean enabled(final Player ai) {
++        return ai != null && AiProfileUtil.getBoolProperty(ai, AiProps.ALT_WIN_DEFENSE);
++    }
++
++    /** What removing (or countering) the card is worth to the AI on top of its usual value. */
++    public static int danger(final Player ai, final Card c) {
++        if (c == null || !enabled(ai) || c.getController() == null || !c.getController().isOpponentOf(ai)) {
++            return 0;
++        }
++        if (c.getEntityAttachedTo() instanceof Player cursed && cursed != ai) {
++            return 0; // Sinner's Judgment on someone else
++        }
++        int value = score(progress(c));
++        if (value < ON_HIT && hasWin(c)) {
++            if (c.getTriggers().anyMatch(WinThreat::killsOnHit)) {
++                value = ON_HIT;
++            }
++            value = Math.max(value, exactLife(ai, c));
++        }
++        return value;
++    }
++
++    /** Triskaidekaphobia: "each player with exactly 13 life loses the game", then everyone moves by one. */
++    private static int exactLife(final Player ai, final Card c) {
++        int value = 0;
++        for (final String v : c.getSVars().values()) {
++            final Matcher m = EXACT_LIFE.matcher(v);
++            if (m.find()) {
++                final int off = Math.abs(ai.getLife() - Integer.parseInt(m.group(1)));
++                value = Math.max(value, off == 0 ? IMMINENT : off <= 2 ? CLOSE / 2 : 0);
++            }
++        }
++        return value;
++    }
++
++    /**
++     * True when the attacker's combat damage to a player makes that player lose whatever their life: its own ability
++     * (Phage), its equipment's (Vorpal Sword) or an emblem's (Vraska, Golgari Queen). Such an attacker must be blocked.
++     */
++    public static boolean killsOnHit(final Player defender, final Card attacker) {
++        if (!enabled(defender) || defender.cantLose() || attacker.getController() == null) {
++            return false;
++        }
++        if (killsOnHit(attacker, attacker)) {
++            return true;
++        }
++        for (final Card c : attacker.getAttachedCards()) {
++            if (killsOnHit(c, attacker)) {
++                return true;
++            }
++        }
++        for (final Card c : attacker.getController().getCardsIn(ZoneType.Command)) {
++            if (killsOnHit(c, attacker)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private static boolean killsOnHit(final Card host, final Card attacker) {
++        // an emblem has no script of its own to look up by name, so its triggers are read each time
++        return (host.isInZone(ZoneType.Command) || hasWin(host))
++                && host.getTriggers().anyMatch(t -> killsOnHit(t) && t.matchesValidParam("ValidSource", attacker));
++    }
++
++    /** "Whenever ... deals combat damage to a player, that player loses the game", with its condition met if it has one. */
++    private static boolean killsOnHit(final Trigger t) {
++        if (t.getMode() != TriggerType.DamageDone || !HIT_PLAYER.contains(t.getParamOrDefault("ValidTarget", ""))) {
++            return false;
++        }
++        final SpellAbility root = t.ensureAbility();
++        final SpellAbility win = winPart(root);
++        if (win == null || win.getApi() != ApiType.LosesGame || !"TriggeredTarget".equals(win.getParam("Defined"))) {
++            return false;
++        }
++        final Progress p = conditions(t, root, win, t.getHostCard());
++        return !p.found || p.least >= 1;
++    }
++
++    /** True when an opponent's card wins the game at its next check unless something changes. */
++    public static boolean imminent(final Player ai, final Card c) {
++        return danger(ai, c) >= IMMINENT;
++    }
++
++    /** The cards that have to be answered now, if any. */
++    public static CardCollection imminent(final Player ai, final Iterable<Card> cards) {
++        return enabled(ai) ? CardLists.filter(cards, c -> imminent(ai, c)) : new CardCollection();
++    }
++
++    /** True when a mass removal spell would take out a card that is about to win the game. */
++    public static boolean wipeStopsWin(final Player ai, final CardCollectionView hit, final boolean destroys) {
++        for (final Card c : imminent(ai, hit)) {
++            if (!destroys || !c.hasKeyword(Keyword.INDESTRUCTIBLE)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    /** The most dangerous win an opponent has on the battlefield. */
++    public static int ofPlayer(final Player ai, final Player opp) {
++        if (!enabled(ai)) {
++            return 0;
++        }
++        int most = 0;
++        for (final Card c : opp.getCardsIn(ZoneType.Battlefield)) {
++            most = Math.max(most, danger(ai, c));
++        }
++        return most;
++    }
++
++    /** Whom to attack: damage undoes a win that counts life, and for the others killing the player is a way out. */
++    public static int attackBonus(final Player ai, final Player opp) {
++        return ofPlayer(ai, opp) / 2;
++    }
++
++    /** Casting order: an answer to a win that is about to happen goes before every other play. */
++    public static int answerPriority(final Player ai, final SpellAbility sa) {
++        if (!enabled(ai) || sa == null) {
++            return 0;
++        }
++        final java.util.List<Card> winning = AiCache.getCached("mtgsimWinThreats",
++                () -> imminent(ai, ai.getOpponents().getCardsIn(ZoneType.Battlefield)),
++                java.util.List.of(AiCache::identity), ai);
++        if (winning.isEmpty()) {
++            return 0;
++        }
++        if (answers(ai, sa, winning)) {
++            return ANSWER_FIRST;
++        }
++        final Card host = sa.getHostCard();
++        if (sa.isSpell() && host != null && host.isPermanent()) {
++            for (final Trigger t : host.getTriggers()) { // Reclamation Sage
++                if (t.getMode() == TriggerType.ChangesZone && "Battlefield".equals(t.getParam("Destination"))
++                        && t.getParamOrDefault("ValidCard", "").contains("Self") && answers(ai, t.ensureAbility(), winning)) {
++                    return ANSWER_FIRST;
++                }
++            }
++        }
++        return 0;
++    }
++
++    private static boolean answers(final Player ai, final SpellAbility root, final java.util.List<Card> winning) {
++        boolean removes = false;
++        boolean aimed = false;
++        for (SpellAbility sa = root; sa != null; sa = sa.getSubAbility()) {
++            if (sa.getActivatingPlayer() == null) {
++                sa.setActivatingPlayer(ai);
++            }
++            final ApiType api = sa.getApi();
++            if (api == ApiType.Charm) {
++                for (final SpellAbility mode : sa.getAdditionalAbilityList("Choices")) {
++                    if (answers(ai, mode, winning)) {
++                        return true;
++                    }
++                }
++            }
++            final boolean leaves = sa.getParamOrDefault("Origin", "").contains("Battlefield");
++            if (api == ApiType.DestroyAll || api == ApiType.ChangeZoneAll && leaves) {
++                final String valid = sa.getParamOrDefault(api == ApiType.DestroyAll ? "ValidCards" : "ChangeType", "");
++                for (final Card c : winning) {
++                    if (c.isValid(valid.split(","), ai, root.getHostCard(), sa)
++                            && (api != ApiType.DestroyAll || !c.hasKeyword(Keyword.INDESTRUCTIBLE))) {
++                        return true;
++                    }
++                }
++            }
++            removes |= api == ApiType.Destroy || api == ApiType.ChangeZone && leaves;
++            if (sa.usesTargeting()) {
++                for (final Card c : winning) {
++                    aimed |= sa.canTarget(c) && (api != ApiType.Destroy || !c.hasKeyword(Keyword.INDESTRUCTIBLE));
++                }
++            }
++        }
++        return removes && aimed;
++    }
++
++    /**
++     * An opponent wins at their next upkeep and no spell stopped it: when an attack can take them below the life total
++     * their card asks for (or kill them, when it asks for something else), even after they block the biggest attackers,
++     * make it. What it leaves open no longer matters if the game ends first.
++     */
++    public static void attackToStopWin(final Player ai, final Combat combat) {
++        if (!enabled(ai)) {
++            return;
++        }
++        for (final Player opp : ai.getOpponents()) {
++            final int need = opp.hasLost() ? 0 : damageToStop(ai, opp);
++            if (need <= 0) {
++                continue;
++            }
++            final CardCollection blockers = CardLists.filter(opp.getCreaturesInPlay(), CardPredicates.UNTAPPED);
++            final java.util.List<Card> able = new java.util.ArrayList<>();
++            for (final Card c : ai.getCreaturesInPlay()) {
++                if (ComputerUtilCombat.getAttack(c) > 0 && CombatUtil.canAttack(c, opp)) {
++                    able.add(c);
++                }
++            }
++            // those nobody can block first, then the biggest
++            able.sort(java.util.Comparator.comparing((Card c) -> CombatUtil.canBeBlocked(c, blockers, null))
++                    .thenComparing(c -> -ComputerUtilCombat.getAttack(c)));
++            final java.util.List<Card> team = new java.util.ArrayList<>();
++            int free = 0;
++            int through = 0;
++            for (final Card c : able) {
++                team.add(c);
++                // they block the biggest, which come first in this order
++                if (!CombatUtil.canBeBlocked(c, blockers, null) || ++free > blockers.size()) {
++                    through += ComputerUtilCombat.getAttack(c);
++                }
++                if (through >= need) {
++                    break;
++                }
++            }
++            if (through < need) {
++                continue;
++            }
++            final Map<Card, GameEntity> before = new java.util.LinkedHashMap<>();
++            for (final Card c : CardLists.filterControlledBy(combat.getAttackers(), ai)) {
++                before.put(c, combat.getDefenderByAttacker(c));
++            }
++            for (final Card c : team) {
++                combat.removeFromCombat(c);
++                combat.addAttacker(c, opp);
++            }
++            if (!CombatUtil.validateAttackers(combat)) {
++                for (final Card c : team) {
++                    combat.removeFromCombat(c);
++                    if (before.containsKey(c)) {
++                        combat.addAttacker(c, before.get(c));
++                    }
++                }
++            }
++            return;
++        }
++    }
++
++    /** The damage that undoes every win the opponent has coming: down to the life it asks for, or all of it. 0 for none. */
++    private static int damageToStop(final Player ai, final Player opp) {
++        int need = 0;
++        for (final Card c : imminent(ai, opp.getCardsIn(ZoneType.Battlefield))) {
++            int one = opp.getLife();
++            for (final Trigger t : c.getTriggers()) {
++                if (winPart(t.ensureAbility()) == null) {
++                    continue;
++                }
++                String asks = "You".equals(t.getParam("LifeTotal")) ? t.getParam("LifeAmount") : null;
++                if (asks == null && "Count$YourLifeTotal".equals(c.getSVar(t.getParamOrDefault("CheckSVar", "")))) {
++                    asks = t.getParam("SVarCompare"); // Angel of Destiny
++                }
++                if (asks != null && asks.startsWith("GE")) {
++                    one = Math.min(one, opp.getLife() - AbilityUtils.calculateAmount(c, asks.substring(2), t) + 1);
++                }
++            }
++            need = Math.max(need, one);
++        }
++        return need;
++    }
++
++    /** A spell on the stack that wins the game, or a permanent that will once it is there. */
++    public static boolean worthCountering(final Player ai, final SpellAbility spell) {
++        if (!enabled(ai) || spell == null || !spell.isSpell() || spell.getHostCard() == null
++                || spell.getActivatingPlayer() == null || !spell.getActivatingPlayer().isOpponentOf(ai)) {
++            return false;
++        }
++        if (score(chain(null, spell, spell.getHostCard())) >= IMMINENT) {
++            return true;
++        }
++        return spell.getHostCard().isPermanent() && score(progress(spell.getHostCard())) >= CLOSE / 2;
++    }
++
++    /** False when the AI's own "you win the game" ability would do nothing now (Coalition Victory without the lands). */
++    public static boolean conditionMet(final SpellAbility win) {
++        return !enabled(win.getActivatingPlayer()) || chain(null, win, win.getHostCard()) >= 1;
++    }
++
++    /**
++     * An offer that brings an opponent's own win closer: "that player may draw a card. If they do, they can't attack
++     * this turn and you put a peace counter on this enchantment" (Peace in Our Time). The AI takes the card early on
++     * when it has no attack worth making, and stops at half of the counters the win needs.
++     */
++    public static boolean shouldRefuse(final Player ai, final Trigger offer) {
++        if (!enabled(ai) || offer == null || !offer.hasParam("OptionalDecider")) {
++            return false;
++        }
++        final Card host = offer.getHostCard();
++        if (host.getController() == null || !host.getController().isOpponentOf(ai) || !hasWin(host)) {
++            return false;
++        }
++        String added = null;
++        for (SpellAbility sa = offer.ensureAbility(); sa != null; sa = sa.getSubAbility()) {
++            if (sa.getApi() == ApiType.PutCounter && "Self".equals(sa.getParam("Defined"))) {
++                added = sa.getParam("CounterType");
++            }
++        }
++        if (added == null) {
++            return false;
++        }
++        for (final Trigger t : host.getTriggers()) {
++            final Matcher m = COUNTERS.matcher(t.getParamOrDefault("IsPresent", ""));
++            if (!m.find() || !m.group(3).equals(added) || winPart(t.ensureAbility()) == null) {
++                continue;
++            }
++            final int need = AbilityUtils.calculateAmount(host, m.group(2), t);
++            if ((host.getCounters(CounterType.getType(added)) + 1) * 2 > need) {
++                return true;
++            }
++            return ai.getGame().getPhaseHandler().isPlayerTurn(ai)
++                    && !AttackRestrictionDeal.worthTaking(ai, AiAttackController.choosePreferredDefenderPlayer(ai));
++        }
++        return false;
++    }
++
++    private static int score(final double progress) {
++        return progress >= 1 ? IMMINENT : (int) (CLOSE * progress * progress * progress);
++    }
++
++    /** How close the card is to winning its controller the game: 0 for never, 1 when its condition is met. */
++    public static double progress(final Card c) {
++        if (c.isFaceDown() || c.getController() == null || c.getController().cantWin() || !hasWin(c)) {
++            return 0;
++        }
++        final boolean inPlay = c.isInPlay();
++        double best = 0;
++        for (final Trigger t : c.getTriggers()) {
++            if (inPlay && t.getMode() == TriggerType.ChangesZone && "Battlefield".equals(t.getParam("Destination"))
++                    && t.getParamOrDefault("ValidCard", "").contains("Self")) {
++                continue; // it entered: that was its one chance (Thassa's Oracle)
++            }
++            final SpellAbility sa = t.ensureAbility();
++            if (sa != null) {
++                best = Math.max(best, chain(t, sa, c));
++            }
++        }
++        for (final ReplacementEffect re : c.getReplacementEffects()) {
++            final SpellAbility sa = re.ensureAbility();
++            if (sa != null) {
++                best = Math.max(best, chain(re, sa, c)); // Laboratory Maniac
++            }
++        }
++        for (final SpellAbility sa : c.getSpellAbilities()) {
++            // Maze's End, Halo Fountain, Door to Nothingness: what the board shows, cost included
++            if (sa.isActivatedAbility()) {
++                best = Math.max(best, chain(null, sa, c));
++            }
++        }
++        return best;
++    }
++
++    private static boolean hasWin(final Card c) {
++        return HAS_WIN.computeIfAbsent(c.getName(), n -> {
++            for (final String v : c.getSVars().values()) {
++                if (v.contains("$ WinsGame") || v.contains("$ LosesGame")) {
++                    return true;
++                }
++            }
++            for (final SpellAbility sa : c.getAllSpellAbilities()) {
++                if (winPart(sa) != null) {
++                    return true;
++                }
++            }
++            return false;
++        });
++    }
++
++    /** The link of the ability that wins: "you win the game", or "that player loses the game" aimed at someone else. */
++    private static SpellAbility winPart(final SpellAbility root) {
++        for (SpellAbility sa = root; sa != null; sa = sa.getSubAbility()) {
++            if (sa.getApi() == ApiType.WinsGame) {
++                return sa;
++            }
++            if (sa.getApi() == ApiType.LosesGame) {
++                final String who = sa.getParamOrDefault("Defined", sa.usesTargeting() ? "Opponent" : "You");
++                if (who.contains("Opponent") || who.startsWith("Player.attackedBy") || who.equals("TriggeredTarget")
++                        || who.equals("EnchantedPlayer")) {
++                    return sa;
++                }
++            }
++            if (sa.getApi() == ApiType.RevealHand) {
++                return null; // Hedron Alignment counts a hidden hand
++            }
++            if (sa.getApi() == ApiType.Branch && sa.getAdditionalAbility("TrueSubAbility") != null) {
++                final SpellAbility win = winPart(sa.getAdditionalAbility("TrueSubAbility"));
++                if (win != null) {
++                    return win;
++                }
++            }
++        }
++        return null;
++    }
++
++    /** The progress of one ability: the furthest of its conditions, on the trigger and on the links up to the win. */
++    private static double chain(final CardTraitBase trait, final SpellAbility root, final Card host) {
++        final SpellAbility win = winPart(root);
++        if (win == null) {
++            return 0;
++        }
++        final Progress p = conditions(trait, root, win, host);
++        final boolean activated = trait == null && root.isActivatedAbility();
++        if (activated) {
++            cost(p, root, host);
++        }
++        if (p.found) {
++            // Celestial Convergence: the player with the highest life total wins, which may be someone else
++            final String who = win.getApi() == ApiType.WinsGame ? win.getParamOrDefault("Defined", "You") : "You";
++            if (who.startsWith("Player") && !AbilityUtils.getDefinedPlayers(host, who, win).contains(host.getController())) {
++                return 0;
++            }
++            return p.least;
++        }
++        if (win.getApi() == ApiType.LosesGame) {
++            return 0; // on a hit: see killsOnHit
++        }
++        return trait == null && root.isSpell() ? 1 : UNKNOWN;
++    }
++
++    private static Progress conditions(final CardTraitBase trait, final SpellAbility root, final SpellAbility win,
++            final Card host) {
++        final Progress p = new Progress(host, trait == null ? root : trait);
++        if (trait != null) {
++            p.life(trait.getParam("LifeTotal"), trait.getParam("LifeAmount"));
++            p.present(trait.getParam("IsPresent"), trait.getParam("PresentCompare"), trait.getParam("PresentZone"),
++                    trait.getParam("PresentPlayer"));
++            p.present(trait.getParam("IsPresent2"), trait.getParam("PresentCompare2"), trait.getParam("PresentZone2"),
++                    trait.getParam("PresentPlayer2"));
++            p.svar(trait.getParam("CheckSVar"), trait.getParam("SVarCompare"));
++        }
++        // "put a counter on it. Then if it has five or more, you win": one more than it has now
++        p.ahead = win != root && (trait != null || root.isActivatedAbility()) ? 1 : 0;
++        for (SpellAbility sa = root; sa != null; sa = sa.getSubAbility()) {
++            if (sa.getApi() == ApiType.Branch && winPart(sa.getAdditionalAbility("TrueSubAbility")) == win) {
++                p.svar(sa.getParam("BranchConditionSVar"), sa.getParam("BranchConditionSVarCompare"));
++                break;
++            }
++            if (sa == win) {
++                break;
++            }
++        }
++        if (!win.hasParam("ConditionDefined")) {
++            p.present(win.getParam("ConditionPresent"), win.getParam("ConditionCompare"), win.getParam("ConditionZone"),
++                    null);
++        }
++        p.svar(win.getParam("ConditionCheckSVar"), win.getParam("ConditionSVarCompare"));
++        return p;
++    }
++
++    /** What an activated win costs, from the board: mana sources, loyalty, creatures to tap or untap (Door to Nothingness). */
++    private static void cost(final Progress p, final SpellAbility root, final Card host) {
++        p.ahead = 0;
++        final CardCollectionView board = host.getController().getCardsIn(ZoneType.Battlefield);
++        for (final CostPart part : root.getPayCosts().getCostParts()) {
++            if (part instanceof CostPartMana mana) {
++                if (mana.getMana().getCMC() > 0) {
++                    p.add(CardLists.count(board, c -> !c.getManaAbilities().isEmpty()), "GE" + mana.getMana().getCMC());
++                }
++            } else if (part instanceof CostRemoveCounter counters && counters.payCostFromSource()) {
++                p.add(host.getCounters(counters.counter), "GE" + counters.getAbilityAmount(root));
++            } else if (part instanceof CostUntapType || part instanceof CostTapType) {
++                p.add(host.getController().getCreaturesInPlay().size(), "GE" + part.getAbilityAmount(root));
++            }
++        }
++    }
++
++    /** Collects the conditions of one ability; the win is as close as the one that is furthest from being met. */
++    private static final class Progress {
++        private final Card host;
++        private final CardTraitBase trait;
++        private double least = 1;
++        private boolean found;
++        private int ahead;
++
++        private Progress(final Card host, final CardTraitBase trait) {
++            this.host = host;
++            this.trait = trait;
++        }
++
++        private void life(final String who, final String compare) {
++            if ("You".equals(who) && compare != null) {
++                add(host.getController().getLife(), compare);
++            }
++        }
++
++        private void svar(final String name, final String compare) {
++            if (name != null) {
++                add(AbilityUtils.calculateAmount(host, name, trait), compare == null ? "GE1" : compare);
++            }
++        }
++
++        private void present(final String valid, final String compare, final String zone, final String player) {
++            if (valid == null) {
++                return;
++            }
++            final Matcher m = COUNTERS.matcher(valid);
++            if (valid.contains("Self") && m.find()) {
++                add(host.getCounters(CounterType.getType(m.group(3))), m.group(1) + m.group(2));
++                return;
++            }
++            final Player you = host.getController();
++            final CardCollection cards = new CardCollection();
++            for (final Player p : host.getGame().getPlayers()) {
++                if ("You".equals(player) && p != you || "Opponent".equals(player) && !p.isOpponentOf(you)) {
++                    continue;
++                }
++                cards.addAll(p.getCardsIn(zone == null ? java.util.List.of(ZoneType.Battlefield) : ZoneType.listValueOf(zone)));
++            }
++            add(CardLists.getValidCards(cards, valid, you, host, trait).size(), compare == null ? "GE1" : compare);
++        }
++
++        private void add(final int have, final String compare) {
++            found = true;
++            final int need = AbilityUtils.calculateAmount(host, compare.substring(2), trait);
++            int left = have;
++            if (left < need) {
++                left = need > 1 ? Math.min(need, left + ahead) : left; // not "a creature with power 20" (Mayael's Aria)
++            } else if (left > need) {
++                left = compare.startsWith("GE") || compare.startsWith("GT") ? left : Math.max(need, left - ahead);
++            }
++            if (Expressions.compare(left, compare, need)) {
++                return;
++            }
++            final int low = Math.max(0, Math.min(left, need));
++            final int high = Math.max(left, need);
++            // "no cards in your library" (EQ0) has nothing to divide by: it gets closer as the number falls
++            final double part = need == 0 ? 1.0 / (1 + high) : high <= 0 ? 0 : (double) low / high;
++            least = Math.min(least, part);
++            least = Math.min(least, 0.99);
++        }
++    }
++}
+diff --git a/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAllAi.java b/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAllAi.java
+index 1e4842d3..7f201ff6 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAllAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/ChangeZoneAllAi.java
+@@ -146,6 +146,11 @@ public class ChangeZoneAllAi extends SpellAbilityAi {
+                 computerType = new CardCollection();
+             }
+ 
++            // mtg-sim: a wipe that takes out a permanent about to win the game for an opponent is worth any board
++            if (!sa.usesTargeting() && WinThreat.wipeStopsWin(ai, oppType, false)) {
++                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
++            }
++
+             int creatureEvalThreshold; // value difference (in evaluateCreatureList units)
+             int nonCreatureEvalThreshold; // CMC difference
+             if (destination == ZoneType.Hand) {
+diff --git a/forge-ai/src/main/java/forge/ai/ability/CounterAi.java b/forge-ai/src/main/java/forge/ai/ability/CounterAi.java
+index 5a73dbcb..a1424fba 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/CounterAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/CounterAi.java
+@@ -235,6 +235,10 @@ public class CounterAi extends SpellAbilityAi {
+             }
+         }
+ 
++        if (WinThreat.worthCountering(ai, tgtSA)) {
++            dontCounter = false; // mtg-sim: it wins the game now or from the battlefield
++        }
++
+         if (dontCounter) {
+             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+         }
+diff --git a/forge-ai/src/main/java/forge/ai/ability/DestroyAllAi.java b/forge-ai/src/main/java/forge/ai/ability/DestroyAllAi.java
+index 067a38da..66f3dc8b 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/DestroyAllAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/DestroyAllAi.java
+@@ -66,6 +66,12 @@ public class DestroyAllAi extends SpellAbilityAi {
+             ComputerUtilCost.setMaxXValue(sa, ai, sa.isTrigger());
+         }
+ 
++        // mtg-sim: a wipe that takes out a permanent about to win the game for an opponent is worth any board
++        if (!sa.usesTargeting() && WinThreat.wipeStopsWin(ai, CardLists.filter(CardLists.getValidCards(
++                ai.getOpponents().getCardsIn(ZoneType.Battlefield), valid, source.getController(), source, sa), predicate), true)) {
++            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
++        }
++
+         // TODO should probably sort results when targeted to use on biggest threat instead of first match
+         // mtg-sim: the decision is made against one opponent's board (the first that has something to hit); with
+         // threat scoring that is the most dangerous opponent's, not the next in turn order
+diff --git a/forge-ai/src/main/java/forge/ai/ability/GameWinAi.java b/forge-ai/src/main/java/forge/ai/ability/GameWinAi.java
+index 079be0d5..cabff0b2 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/GameWinAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/GameWinAi.java
+@@ -4,6 +4,7 @@ package forge.ai.ability;
+ import forge.ai.AiAbilityDecision;
+ import forge.ai.AiPlayDecision;
+ import forge.ai.SpellAbilityAi;
++import forge.ai.WinThreat;
+ import forge.game.player.Player;
+ import forge.game.spellability.SpellAbility;
+ 
+@@ -19,7 +20,10 @@ public class GameWinAi extends SpellAbilityAi {
+         // If the AI can win the game, it should play this ability.
+         // This is a special case where the AI should always play the ability if it can win.
+ 
+-        // TODO Check conditions are met on card (e.g. Coalition Victory)
++        // mtg-sim: Coalition Victory without the lands and creatures does nothing
++        if (!WinThreat.conditionMet(sa)) {
++            return new AiAbilityDecision(0, AiPlayDecision.ConditionsNotMet);
++        }
+ 
+         // TODO Consider likelihood of SA getting countered
+ 
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/AntiCombo.java b/forge-ai/src/main/java/forge/ai/simulation/AntiCombo.java
+index 83ad0b25..40f19acf 100644
+--- a/forge-ai/src/main/java/forge/ai/simulation/AntiCombo.java
++++ b/forge-ai/src/main/java/forge/ai/simulation/AntiCombo.java
+@@ -61,7 +61,8 @@ public final class AntiCombo {
+             return DonateCombo.targetRank(ai, c); // our donated Illusions is the preferred removal target
+         }
+         // a card that fills a slot of a known combo (ComboCatalog) is aimed at as well, more so when it completes one
+-        return Math.max(weight(c) * RANK_BONUS / KEY_WEIGHT, ComboCatalog.rankPercent(ai, c) * RANK_BONUS / 100);
++        final int win = forge.ai.WinThreat.danger(ai, c) * 10; // mtg-sim: a card about to win the game is a key card
++        return Math.max(Math.max(win, weight(c) * RANK_BONUS / KEY_WEIGHT), ComboCatalog.rankPercent(ai, c) * RANK_BONUS / 100);
+     }
+ 
+     /** The visible threat of the opponents, 0 when none. */
+-- 
+2.43.0
+
