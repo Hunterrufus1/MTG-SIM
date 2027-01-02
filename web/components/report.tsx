@@ -5,6 +5,13 @@ import { interval, pct, type CardImpact, type CardRow, type Rate, type Report } 
 import { Card } from "./ui";
 
 const DECK_COLORS = ["var(--deck-1)", "var(--deck-2)", "var(--deck-3)", "var(--deck-4)"];
+/** End reasons of games the engine didn't play to the end. The report counts them as draws. */
+const STOPPED_LABEL: Record<string, string> = {
+  error: "engine errors",
+  timeout: "time limit",
+  event_limit: "event limit",
+};
+
 const WIN_TYPE_LABEL: Record<string, string> = {
   combat: "Combat damage",
   commander_damage: "Commander damage",
@@ -313,6 +320,9 @@ export function ReportView({ rep }: { rep: Report }) {
   if (n === 0) return <Card>No finished games yet.</Card>;
   const names = rep.decks;
   const sig = rep.significance;
+  const stopped = Object.entries(STOPPED_LABEL)
+    .filter(([reason]) => rep.end_reasons[reason] > 0)
+    .map(([reason, label]) => `${label} ${rep.end_reasons[reason].toLocaleString()}`);
   return (
     <div className="space-y-5">
       {rep.rough && (
@@ -372,6 +382,11 @@ export function ReportView({ rep }: { rep: Report }) {
             {rep.game_length.mean_rounds?.toFixed(1) ?? "–"} rounds, {rep.game_length.mean_seconds?.toFixed(0) ?? "–"} s
             to simulate
           </p>
+          {stopped.length > 0 && (
+            <p className="text-sm text-ink-2 tabular">
+              Draws include games the simulator stopped: {stopped.join(", ")}. These aren&apos;t real draws.
+            </p>
+          )}
         </Section>
       </div>
 

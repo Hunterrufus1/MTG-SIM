@@ -1,0 +1,33 @@
+From 683c6f91c1584c3f5e975868801c621d3cc90359 Mon Sep 17 00:00:00 2001
+From: mtg-sim <build@mtg-sim>
+Date: Sat, 2 Jan 2027 15:37:14 +0000
+Subject: [PATCH] mtg-sim: a card copy made for a snapshot doesn't keep the
+ snapshots before it
+
+---
+ .../java/forge/game/replacement/ReplacementEffect.java   | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/forge-game/src/main/java/forge/game/replacement/ReplacementEffect.java b/forge-game/src/main/java/forge/game/replacement/ReplacementEffect.java
+index fa5ebf3f..f6e35ce4 100644
+--- a/forge-game/src/main/java/forge/game/replacement/ReplacementEffect.java
++++ b/forge-game/src/main/java/forge/game/replacement/ReplacementEffect.java
+@@ -196,6 +196,15 @@ public abstract class ReplacementEffect extends TriggerReplacementBase {
+             final SpellAbility overridingAbilityCopy = sa.copy(host, lki);
+             if (overridingAbilityCopy != null) {
+                 res.setOverridingAbility(overridingAbilityCopy);
++                if (lki) {
++                    // mtg-sim: the ability keeps the board as it was when it last ran. In a copy of the card made for
++                    // the next such snapshot that is never read, and it chained every snapshot of the game together: a
++                    // token doubler (Doubling Season) next to many token makers filled the memory.
++                    for (SpellAbility part = overridingAbilityCopy; part != null; part = part.getSubAbility()) {
++                        part.clearLastState();
++                        part.setReplacingObjects(AbilityKey.newMap());
++                    }
++                }
+             }
+         }
+ 
+-- 
+2.43.0
+

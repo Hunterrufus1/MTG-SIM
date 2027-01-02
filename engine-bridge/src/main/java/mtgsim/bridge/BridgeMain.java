@@ -104,13 +104,17 @@ public final class BridgeMain {
                                 send(wrap);
                             }
                         });
+                        String restart = EngineHealth.restartReason(runner.isUnhealthy(), EngineHealth.heapHeld());
+                        if (restart != null) {
+                            result.put("restart", restart); // the client starts a fresh engine for the next game
+                        }
                         send(result);
                     } catch (Exception e) {
                         e.printStackTrace();
-                        error(gameId, e.getMessage() == null ? e.toString() : e.getMessage());
+                        error(gameId, e.getMessage() == null ? e.toString() : e.getMessage(), badRequest(e));
                     }
                     if (runner.isUnhealthy()) {
-                        fatal("game thread is stuck; exiting so the pool can restart the bridge");
+                        System.err.println("mtgsim: a game thread is stuck; exiting so the client starts a new engine");
                         System.exit(3);
                     }
                 }
@@ -160,13 +164,26 @@ public final class BridgeMain {
         }
     }
 
+    /** Whether a game failed because of what was asked for (an unknown card, bad rules): it would fail again. */
+    static boolean badRequest(Exception e) {
+        return e instanceof IllegalArgumentException || e.getCause() instanceof IllegalArgumentException
+                || e instanceof com.fasterxml.jackson.core.JsonProcessingException;
+    }
+
     private static void error(String gameId, String message) {
+        error(gameId, message, false);
+    }
+
+    private static void error(String gameId, String message, boolean badRequest) {
         ObjectNode n = JSON.createObjectNode();
         n.put("type", "error");
         if (gameId != null) {
             n.put("game_id", gameId);
         }
         n.put("message", message);
+        if (badRequest) {
+            n.put("bad_request", true);
+        }
         send(n);
     }
 

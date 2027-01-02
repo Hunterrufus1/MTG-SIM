@@ -28,6 +28,14 @@ class BridgeError(RuntimeError):
     """The bridge rejected a request (bad deck, bad rules) or failed while running it."""
 
 
+class BadRequest(BridgeError):
+    """The request itself is wrong (an unknown card, bad rules): the same game would fail on any engine."""
+
+
+class GameHung(BridgeError):
+    """The game never finished and its engine was killed at the deadline."""
+
+
 # Java's throughput collector: a game is one busy thread with short-lived garbage, and the parallel
 # collector used 8% less CPU than the default G1 on the benchmark pod (docs/forge-notes.md). One GC thread
 # and two JIT compiler threads per engine: by default every engine starts one of each per core, so a dozen
@@ -95,6 +103,12 @@ def no_window_flags() -> int:
     return int(getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
 
 
+# An engine is replaced by a fresh one after this many games, and sooner when it says its memory is filling up
+# (EngineHealth in the bridge). In a 10,000-game run each engine plays hundreds of games, and whatever builds
+# up in it could crash every later game (KI-F50). Starting one takes seconds, so this costs well under 1%.
+RESTART_AFTER_GAMES = 200
+
+
 class Bridge:
     def __init__(self, config: BridgeConfig, stderr_path: Path | None = None):
         self._aborted = False
@@ -102,6 +116,7 @@ class Bridge:
         self._stderr_path = stderr_path
         self._proc: subprocess.Popen[str] | None = None
         self.engine_version: str = ""
+        self.games_played = 0  # by the current JVM
         self.start()
 
     def start(self) -> None:
@@ -113,6 +128,7 @@ class Bridge:
             "-jar",
             str(self.config.jar),
         ]
+        self.games_played = 0
         stderr = open(self._stderr_path, "a") if self._stderr_path else subprocess.DEVNULL  # noqa: SIM115
         self._proc = subprocess.Popen(
             cmd,
@@ -189,7 +205,13 @@ class Bridge:
         self, msg: Json, done_type: str, on_event: EventSink | None, deadline_s: float | None = None
     ) -> Json:
         if not self.alive():
-            self.start()
+            try:
+                self.start()
+            except BridgeError:
+                if self._aborted:
+                    self._aborted = False
+                    raise BridgeError(f"{STOPPED}: the run was cancelled") from None
+                self.start()  # usually starts on a second try (KI-16)
         if self._aborted:  # cancelled while the JVM was starting
             self._aborted = False
             self.abort_proc()
@@ -219,7 +241,7 @@ class Bridge:
                 raise BridgeError(f"{STOPPED}: the run was cancelled") from e
             if fired.is_set():
                 self._proc = None
-                raise BridgeError(
+                raise GameHung(
                     f"game did not finish within {deadline_s:.0f} s, so its bridge was restarted ({e})"
                 ) from e
             raise
@@ -237,14 +259,22 @@ class Bridge:
             elif kind == done_type:
                 return reply
             elif kind == "error":
-                raise BridgeError(str(reply.get("message")))
+                raise (BadRequest if reply.get("bad_request") else BridgeError)(str(reply.get("message")))
             elif kind == "fatal":
                 self.close()
                 raise BridgeError(f"bridge failed: {reply.get('message')}")
 
     def run_game(self, request: Json, on_event: EventSink | None = None) -> Json:
         msg = {"cmd": "run_game", **request, "events": on_event is not None}
-        return self._request(msg, "result", on_event, game_deadline(request))
+        try:
+            result = self._request(msg, "result", on_event, game_deadline(request))
+        finally:
+            self.games_played += 1
+        why = result.pop("restart", None)
+        if why or self.games_played >= RESTART_AFTER_GAMES:
+            log.info("replacing an engine after %s games (%s)", self.games_played, why or "routine")
+            self.close()  # the next game starts a new one
+        return result
 
     def run_puzzle(self, request: Json, on_event: EventSink | None = None) -> Json:
         msg = {"cmd": "run_puzzle", **request, "events": on_event is not None}
@@ -257,7 +287,7 @@ class Bridge:
             if self._proc.poll() is None:
                 self._send({"cmd": "quit"})
                 self._proc.wait(timeout=10)
-        except (OSError, subprocess.TimeoutExpired, AssertionError):
+        except (OSError, subprocess.TimeoutExpired, AssertionError, BridgeError):
             self._proc.kill()
         self._proc = None
 
@@ -308,6 +338,19 @@ class BridgePool:
                     raise BridgeError(f"{STOPPED}: the run was cancelled")
                 b._aborted = False  # a stale abort from a game that finished as it was cancelled
                 self._busy.add(b)
+            return self._play(b, request, on_event)
+        finally:
+            with self._busy_lock:
+                self._busy.discard(b)
+            self._free.put(b)
+
+    def _play(self, b: Bridge, request: Json, on_event: Callable[[Json], EventSink | None] | None) -> Json:
+        """Play a game, and once more on a fresh engine if it crashed on one that had played others: the
+        engine may have been the problem (out of memory), and then every later game would crash too. A game
+        that crashes on a fresh engine as well is a real crash and is returned as it is. The seed is the
+        same, so the replay is the game the run asked for."""
+
+        def attempt() -> Json:
             sink = on_event(request) if on_event else None
             try:
                 return b.run_game(request, sink)
@@ -317,10 +360,25 @@ class BridgePool:
                 finished = getattr(sink, "finished", None)
                 if callable(finished):
                     finished()
-        finally:
-            with self._busy_lock:
-                self._busy.discard(b)
-            self._free.put(b)
+
+        # a game can't be blamed on earlier ones if the engine hasn't played any (it is fresh, or about to be)
+        used = b.alive() and b.games_played > 0
+        try:
+            result = attempt()
+            if not used or result.get("end_reason") != "error":
+                return result
+            why = str(result.get("error"))
+        except (BadRequest, GameHung):
+            raise
+        except BridgeError as e:
+            if not used or self._stopping.is_set() or str(e).startswith(STOPPED):
+                raise
+            why = str(e)
+        if self._stopping.is_set():
+            raise BridgeError(f"{STOPPED}: the run was cancelled")
+        log.warning("game %s crashed; playing it again on a fresh engine: %s", request.get("game_id"), why)
+        b.close()
+        return attempt()
 
     def abort(self) -> None:
         """Stop the games in progress now (a cancelled run): their JVMs are killed and restart on the

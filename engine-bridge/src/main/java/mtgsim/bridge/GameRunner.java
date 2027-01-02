@@ -134,7 +134,18 @@ public final class GameRunner {
             f.cancel(true);
             unhealthy = true;
             throw new IllegalStateException("game thread did not stop after max_seconds", e);
+        } finally {
+            forgetGame();
         }
+    }
+
+    /**
+     * Lets go of the finished game. Forge's AI cache is global and is emptied only when an AI next plays, so it kept
+     * the last game in memory while the next one started. After a game that had filled the heap that left no room, so
+     * every later game crashed before its first turn (KI-F50).
+     */
+    static void forgetGame() {
+        forge.ai.AiCache.clear();
     }
 
     private ObjectNode play(Request req, Consumer<ObjectNode> events) throws Exception {
