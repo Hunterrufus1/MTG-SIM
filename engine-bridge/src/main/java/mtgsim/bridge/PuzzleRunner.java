@@ -141,6 +141,9 @@ public final class PuzzleRunner {
             if (req.rules.aiAltWins) {
                 profile = GameRunner.derivedProfile(profile, "altwins", forge.ai.AiProps.ALT_WIN_DEFENSE, "true");
             }
+            if (req.rules.aiLifelinkSources) {
+                profile = GameRunner.derivedProfile(profile, "lifelinksources", forge.ai.AiProps.LIFELINK_SOURCES, "true");
+            }
             rp.setPlayer(GamePlayerUtil.createAiPlayer("P" + seat, seat, profile));
             players.add(rp);
         }

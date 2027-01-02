@@ -142,6 +142,10 @@ public final class RulesConfig {
     @JsonProperty("ai_alt_wins")
     public boolean aiAltWins = true;
 
+    /** Removal counts the lifelink a permanent gives its controller's other creatures (Forge patch 0046). */
+    @JsonProperty("ai_lifelink_sources")
+    public boolean aiLifelinkSources = true;
+
     /**
      * Seconds the AI may think per decision; past that it passes and the game goes on. Forge's default is 5; a
      * deadline that fires changes the game, so batches use a large value to stay deterministic under load. It must

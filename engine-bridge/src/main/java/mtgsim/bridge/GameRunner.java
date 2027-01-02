@@ -212,6 +212,9 @@ public final class GameRunner {
             if (req.rules.aiAltWins) {
                 profile = derivedProfile(profile, "altwins", AiProps.ALT_WIN_DEFENSE, "true");
             }
+            if (req.rules.aiLifelinkSources) {
+                profile = derivedProfile(profile, "lifelinksources", AiProps.LIFELINK_SOURCES, "true");
+            }
             String forced = spec.forcedArchetype();
             if (forced != null) {
                 profile = forcedProfile(profile, forced);
